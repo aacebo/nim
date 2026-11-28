@@ -1,4 +1,4 @@
-use crate::ChatMessageContent;
+use crate::ChatStringOrContentPart;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ChatMessageEvent {
@@ -11,7 +11,7 @@ pub struct ChatMessageEvent {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ChatMessageEventContent {
-    Append { content: ChatMessageContent },
+    Append { content: ChatStringOrContentPart },
     Complete,
     Error { error: String },
 }

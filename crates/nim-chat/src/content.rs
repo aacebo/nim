@@ -71,6 +71,8 @@ pub enum ChatMessageContentPart {
 }
 
 #[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, serde_valid::Validate)]
+#[serde(untagged)]
 pub enum ChatStringOrContentPart {
     String(String),
     Part(ChatMessageContentPart),

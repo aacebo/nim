@@ -166,7 +166,7 @@ pub async fn transcribe<M: Transcribe + ?Sized>(
     Ok(output)
 }
 
-pub(crate) fn classification(labels: &[String], index: usize, score: f64, text: &str) -> Classification {
+pub fn classification(labels: &[String], index: usize, score: f64, text: &str) -> Classification {
     let sentiment = labels.len() == 2
         && labels
             .iter()
@@ -188,7 +188,7 @@ pub(crate) fn classification(labels: &[String], index: usize, score: f64, text: 
     }
 }
 
-pub(crate) fn decode_entities(words: Vec<Word>, text: &str, labels: &[String]) -> Vec<Classification> {
+pub fn decode_entities(words: Vec<Word>, text: &str, labels: &[String]) -> Vec<Classification> {
     match labels.iter().any(|label| label.starts_with("E-") || label.starts_with("S-")) {
         true => bioes::entities(words, text, 0.0),
         false => aggregation::entities(words, text),
@@ -201,7 +201,7 @@ pub(crate) fn char_offset(text: &str, byte_offset: usize) -> u32 {
     text.char_indices().take_while(|(index, _)| *index < byte_offset).count() as u32
 }
 
-pub(crate) fn response_text(content: Option<nim_chat::ChatMessageContent>) -> String {
+pub fn response_text(content: Option<nim_chat::ChatMessageContent>) -> String {
     match content {
         Some(nim_chat::ChatMessageContent::String(text)) => text,
         Some(nim_chat::ChatMessageContent::Parts(parts)) => parts

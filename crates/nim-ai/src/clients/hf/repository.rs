@@ -5,7 +5,7 @@ use hf_hub::{Cache, CacheRepo, Repo};
 
 use crate::clients::download::Download;
 use crate::models::ModelId;
-use crate::resources::{Asset, AssetData, Repository, Resource, Uri, cache};
+use crate::resources::{Asset, AssetData, AssetFile, Repository, Resource, Uri, cache};
 
 pub struct HuggingFaceRepository {
     repo: Box<ApiRepo>,
@@ -28,22 +28,23 @@ impl HuggingFaceRepository {
             id,
         })
     }
-
-    pub async fn files(&self) -> nim_error::Result<Vec<String>> {
-        Ok(self
-            .repo
-            .info()
-            .await?
-            .siblings
-            .into_iter()
-            .map(|file| file.rfilename)
-            .collect())
-    }
 }
 
 impl Repository for HuggingFaceRepository {
     fn exists<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, bool> {
         Box::pin(async move { self.resolve(path).await.is_ok() })
+    }
+
+    fn list<'a>(&'a self) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Asset>>> {
+        Box::pin(async move {
+            let mut assets = Vec::new();
+
+            for file in self.repo.info().await?.siblings {
+                assets.push(Asset::File(AssetFile::new(self.repo.get(&file.rfilename).await?)));
+            }
+
+            Ok(assets)
+        })
     }
 
     fn get<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<Asset>> {

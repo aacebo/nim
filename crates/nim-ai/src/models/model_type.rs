@@ -12,21 +12,28 @@ pub enum ModelType {
     Mistral,
     Qwen2,
     Qwen3,
+    T5,
+
     #[serde(rename = "gemma3_text")]
     Gemma3Text,
-    T5,
+
     #[cfg(feature = "vision")]
     #[serde(rename = "mobilenet_v2")]
     MobileNetV2,
+
     #[cfg(feature = "vision")]
     Detr,
+
     #[cfg(feature = "vision")]
     Git,
+
     #[cfg(feature = "audio")]
     Whisper,
+
     #[cfg(feature = "audio")]
     #[serde(rename = "parler_tts")]
     ParlerTTS,
+
     #[default]
     Unknown,
 }
@@ -46,16 +53,22 @@ impl ModelType {
             Self::Qwen3 => "qwen3",
             Self::Gemma3Text => "gemma3_text",
             Self::T5 => "t5",
+
             #[cfg(feature = "vision")]
             Self::MobileNetV2 => "mobilenet_v2",
+
             #[cfg(feature = "vision")]
             Self::Detr => "detr",
+
             #[cfg(feature = "vision")]
             Self::Git => "git",
+
             #[cfg(feature = "audio")]
             Self::Whisper => "whisper",
+
             #[cfg(feature = "audio")]
             Self::ParlerTTS => "parler_tts",
+
             Self::Unknown => "??",
         }
     }
@@ -66,7 +79,6 @@ impl std::str::FromStr for ModelType {
 
     fn from_str(value: &str) -> nim_error::Result<Self> {
         let value = value.to_lowercase();
-
         let model = match value.as_str() {
             "bart" => Self::Bart,
             "bert" => Self::Bert,
@@ -80,16 +92,22 @@ impl std::str::FromStr for ModelType {
             "qwen3" => Self::Qwen3,
             "gemma3_text" => Self::Gemma3Text,
             "t5" => Self::T5,
+
             #[cfg(feature = "vision")]
             "mobilenet_v2" => Self::MobileNetV2,
+
             #[cfg(feature = "vision")]
             "detr" => Self::Detr,
+
             #[cfg(feature = "vision")]
             "git" => Self::Git,
+
             #[cfg(feature = "audio")]
             "whisper" => Self::Whisper,
+
             #[cfg(feature = "audio")]
             "parler_tts" => Self::ParlerTTS,
+
             _ => Self::Unknown,
         };
 

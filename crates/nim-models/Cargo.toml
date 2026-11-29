@@ -1,0 +1,46 @@
+[package]
+name = "nim-models"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+authors.workspace = true
+categories.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+audio = ["dep:hound", "dep:rustfft", "nim-ai/audio"]
+vision = ["dep:image", "nim-ai/vision"]
+
+[dependencies]
+nim-ai = { workspace = true }
+nim-error = { workspace = true }
+nim-chat = { workspace = true }
+
+serde = { workspace = true, features = ["rc"] }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+futures-util = { workspace = true }
+
+candle-core = { version = "0.11" }
+candle-nn = { version = "0.11" }
+tokenizers = { version = "0.22" }
+rand = { version = "0.10" }
+
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tiff", "webp"], optional = true }
+hound = { version = "3.5", optional = true }
+rustfft = { version = "6", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+candle-core = { version = "0.11", features = ["accelerate", "metal"] }
+candle-nn = { version = "0.11", features = ["accelerate", "metal"] }
+candle-transformers = { version = "0.11", features = ["accelerate", "metal"] }
+
+[target.'cfg(all(target_arch = "x86_64", target_os = "linux"))'.dependencies]
+candle-core = { version = "0.11", features = ["mkl"] }
+candle-nn = { version = "0.11", features = ["mkl"] }
+candle-transformers = { version = "0.11", features = ["mkl"] }

@@ -2574,6 +2574,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "nim-models"
+version = "0.0.0"
+dependencies = [
+ "candle-core",
+ "candle-nn",
+ "candle-transformers",
+ "futures-util",
+ "hound",
+ "image",
+ "nim-ai",
+ "nim-chat",
+ "nim-error",
+ "rand 0.10.3",
+ "rustfft",
+ "serde",
+ "serde_json",
+ "tokenizers 0.22.2",
+ "tracing",
+]
+
+[[package]]
+name = "nim-pipelines"
+version = "0.0.0"
+dependencies = [
+ "nim-ai",
+ "nim-chat",
+ "nim-error",
+ "nim-models",
+ "tracing",
+]
+
+[[package]]
 name = "nim-runtime"
 version = "0.0.0"
 dependencies = [

@@ -8,14 +8,42 @@ use tokenizers::pre_tokenizers::bert::BertPreTokenizer;
 use tokenizers::pre_tokenizers::byte_level::ByteLevel;
 use tokenizers::processors::bert::BertProcessing;
 use tokenizers::processors::template::TemplateProcessing;
-use tokenizers::{AddedToken, Model, Tokenizer};
+use tokenizers::{AddedToken, Model};
 
-pub fn from_file(path: impl AsRef<Path>) -> nim_error::Result<Tokenizer> {
-    Tokenizer::from_file(path.as_ref()).map_err(nim_error::Diagnostic::message)
+pub struct Tokenizer(tokenizers::Tokenizer);
+
+impl Tokenizer {
+    pub fn from_file(path: impl AsRef<Path>) -> nim_error::Result<Self> {
+        Ok(Self(
+            tokenizers::Tokenizer::from_file(path.as_ref()).map_err(nim_error::Diagnostic::message)?,
+        ))
+    }
+
+    pub fn from_vocab(path: impl AsRef<Path>, lowercase: bool) -> nim_error::Result<Self> {
+        Ok(Self(from_vocab(path, lowercase)?))
+    }
+}
+
+impl std::ops::Deref for Tokenizer {
+    type Target = tokenizers::Tokenizer;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Tokenizer {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+pub fn from_file(path: impl AsRef<Path>) -> nim_error::Result<tokenizers::Tokenizer> {
+    tokenizers::Tokenizer::from_file(path.as_ref()).map_err(nim_error::Diagnostic::message)
 }
 
 /// The SST-2 and CoNLL-03 checkpoints ship a WordPiece `vocab.txt` and no `tokenizer.json`.
-pub fn from_vocab(path: impl AsRef<Path>, lowercase: bool) -> nim_error::Result<Tokenizer> {
+pub fn from_vocab(path: impl AsRef<Path>, lowercase: bool) -> nim_error::Result<tokenizers::Tokenizer> {
     let wordpiece = WordPiece::from_file(&path.as_ref().to_string_lossy())
         .build()
         .map_err(nim_error::Diagnostic::message)?;
@@ -26,7 +54,7 @@ pub fn from_vocab(path: impl AsRef<Path>, lowercase: bool) -> nim_error::Result<
         .token_to_id("[SEP]")
         .ok_or_else(|| nim_error::Diagnostic::message("vocab is missing [SEP]"))?;
 
-    let mut tokenizer = Tokenizer::new(wordpiece);
+    let mut tokenizer = tokenizers::Tokenizer::new(wordpiece);
 
     tokenizer
         .with_normalizer(Some(BertNormalizer::new(true, true, None, lowercase)))
@@ -44,11 +72,11 @@ pub fn from_bpe(
     merges: impl AsRef<Path>,
     added: Option<&Path>,
     special: Option<&Path>,
-) -> nim_error::Result<Tokenizer> {
+) -> nim_error::Result<tokenizers::Tokenizer> {
     let bpe = BPE::from_file(&vocab.as_ref().to_string_lossy(), &merges.as_ref().to_string_lossy())
         .build()
         .map_err(nim_error::Diagnostic::message)?;
-    let mut tokenizer = Tokenizer::new(bpe);
+    let mut tokenizer = tokenizers::Tokenizer::new(bpe);
 
     if let Some(added) = added {
         let mut added: Vec<(String, u32)> = serde_json::from_slice::<HashMap<String, u32>>(&std::fs::read(added)?)?

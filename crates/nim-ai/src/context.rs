@@ -1,20 +1,20 @@
 use candle_core::Device;
 use tokenizers::Tokenizer;
 
-use crate::models::Batch;
+use crate::models::{Batch, ModelRef};
 
 pub struct Context<'a> {
-    name: &'a str,
+    name: &'a ModelRef,
     device: &'a Device,
     tokenizer: Option<&'a Tokenizer>,
 }
 
 impl<'a> Context<'a> {
-    pub fn new(tokenizer: Option<&'a Tokenizer>, device: &'a Device, name: &'a str) -> Self {
+    pub fn new(tokenizer: Option<&'a Tokenizer>, device: &'a Device, name: &'a ModelRef) -> Self {
         Self { tokenizer, device, name }
     }
 
-    pub fn name(&self) -> &str {
+    pub fn name(&self) -> &ModelRef {
         self.name
     }
 

@@ -13,12 +13,11 @@ pub struct Body {
 pub async fn route(ctx: HttpContext, body: axum::extract::Json<Body>) -> nim::error::Result<impl axum::response::IntoResponse> {
     let body = body.0;
     let artifacts = ctx
-        .runtime()
         .pipelines()
         .text()
         .embed(
             &[&body.text],
-            nim::runtime::ai::TextEmbedOptions {
+            nim::pipelines::TextEmbedOptions {
                 embedding: nim::ai::EmbedOptions {
                     mode: nim::ai::EmbedMode::Query,
                     dimensions: Some(768),

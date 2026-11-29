@@ -12,8 +12,9 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-rand = "0.10"
 nim-error.workspace = true
+
+rand.workspace = true
 url.workspace = true
 serde.workspace = true
 serde_json.workspace = true

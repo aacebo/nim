@@ -1,16 +1,19 @@
-pub mod captions;
-pub mod classify;
+mod captions;
+mod classify;
 
-/// Default models, one per capability. A model that cannot serve the routine you called is an
-/// error -- the empty cells of the capability matrix.
-pub mod defaults {
-    use nim_ai::models;
+pub use captions::*;
+pub use classify::*;
 
-    pub fn classify() -> models::ModelRef {
-        models::refer("google/mobilenet_v2_1.0_224").expect("built-in model ids are valid")
-    }
+pub struct ImagePipelines<'a> {
+    _signals: std::sync::Arc<nim_signals::Client>,
+    _services: nim_state::Services<'a>,
+}
 
-    pub fn captions() -> models::ModelRef {
-        models::refer("microsoft/git-base").expect("built-in model ids are valid")
+impl<'a> ImagePipelines<'a> {
+    pub fn new(pool: &'a nim_store::PgPool, signals: std::sync::Arc<nim_signals::Client>) -> Self {
+        Self {
+            _signals: signals,
+            _services: nim_state::Services::new(pool),
+        }
     }
 }

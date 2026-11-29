@@ -43,5 +43,4 @@ trace actions to linked stored data.
 ## AI
 
 - split `nim-ai` into `nim-models` and `nim-pipelines`, keeping ai crate as the core.
-- refactor to remove `nim-runtime` into `nim-pipelines`.
 - add streaming support.

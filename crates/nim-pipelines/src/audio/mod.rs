@@ -1,26 +1,23 @@
-pub mod captions;
-pub mod classify;
-pub mod synthesize;
-pub mod transcribe;
+mod captions;
+mod classify;
+mod synthesize;
+mod transcribe;
 
-/// Default models, one per capability. A model that cannot serve the routine you called is an
-/// error -- the empty cells of the capability matrix.
-pub mod defaults {
-    use nim_ai::models;
+pub use captions::*;
+pub use classify::*;
+pub use synthesize::*;
+pub use transcribe::*;
 
-    pub fn classify() -> models::ModelRef {
-        models::refer("wsntxxn/cnn8rnn-audioset-sed").expect("built-in model ids are valid")
-    }
+pub struct AudioPipelines<'a> {
+    _signals: std::sync::Arc<nim_signals::Client>,
+    _services: nim_state::Services<'a>,
+}
 
-    pub fn transcribe() -> models::ModelRef {
-        models::refer("openai/whisper-base").expect("built-in model ids are valid")
-    }
-
-    pub fn synthesize() -> models::ModelRef {
-        models::refer(nim_models::parler::MODEL).expect("built-in model ids are valid")
-    }
-
-    pub fn captions() -> models::ModelRef {
-        models::refer("wsntxxn/cnn14rnn-tempgru-audiocaps-captioning").expect("built-in model ids are valid")
+impl<'a> AudioPipelines<'a> {
+    pub fn new(pool: &'a nim_store::PgPool, signals: std::sync::Arc<nim_signals::Client>) -> Self {
+        Self {
+            _signals: signals,
+            _services: nim_state::Services::new(pool),
+        }
     }
 }

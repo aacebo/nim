@@ -2447,7 +2447,6 @@ dependencies = [
  "nim-error",
  "nim-models",
  "nim-pipelines",
- "nim-runtime",
  "nim-signals",
  "nim-state",
  "nim-store",
@@ -2594,30 +2593,15 @@ dependencies = [
 name = "nim-pipelines"
 version = "0.0.0"
 dependencies = [
- "nim-ai",
- "nim-chat",
- "nim-error",
- "nim-models",
- "tracing",
-]
-
-[[package]]
-name = "nim-runtime"
-version = "0.0.0"
-dependencies = [
  "chrono",
- "futures-util",
- "mime_guess",
  "nim-ai",
  "nim-chat",
  "nim-error",
  "nim-models",
- "nim-pipelines",
  "nim-signals",
  "nim-state",
  "nim-store",
  "serde_json",
- "tokio",
  "tracing",
  "url",
 ]

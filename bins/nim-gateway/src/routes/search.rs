@@ -24,12 +24,11 @@ pub async fn route(
     query: axum::extract::Query<Query>,
 ) -> nim::error::Result<impl axum::response::IntoResponse> {
     let artifacts = ctx
-        .runtime()
         .pipelines()
         .text()
         .embed(
             &[&query.text],
-            nim::runtime::ai::TextEmbedOptions {
+            nim::pipelines::TextEmbedOptions {
                 embedding: nim::ai::EmbedOptions {
                     mode: nim::ai::EmbedMode::Query,
                     dimensions: Some(768),

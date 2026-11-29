@@ -18,15 +18,14 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
     let mut documents = Vec::new();
 
     for item in &messages {
-        history.push(nim::runtime::render_message(&ctx.services(), item).await?);
-        documents.extend(item.artifacts.iter().map(nim::runtime::render_document));
+        history.push(nim::pipelines::render_message(&ctx.services(), item).await?);
+        documents.extend(item.artifacts.iter().map(nim::pipelines::render_document));
     }
 
     let assistant = ctx
-        .runtime()
         .pipelines()
         .text()
-        .complete(nim::runtime::ai::TextCompleteOptions {
+        .complete(nim::pipelines::TextCompleteOptions {
             model: "Qwen/Qwen3-1.7B-GGUF".parse()?,
             instructions: Some(vec![
                 "You are a neural intelligence mesh named `nim`.".into(),

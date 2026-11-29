@@ -25,13 +25,12 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
 
     tracing::debug!("summarizing...");
     let artifacts = ctx
-        .runtime()
         .pipelines()
         .text()
         .summarize(
             &[&text],
-            nim::runtime::ai::TextSummarizeOptions {
-                embedding: nim::pipelines::text::embeddings::Options {
+            nim::pipelines::TextSummarizeOptions {
+                embedding: nim::pipelines::EmbeddingOptions {
                     model: nim::ai::models::refer("unsloth/embeddinggemma-300m")?,
                     embedding: nim::ai::EmbedOptions {
                         mode: nim::ai::EmbedMode::Document,
@@ -39,7 +38,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                         ..Default::default()
                     },
                 },
-                task: nim::runtime::TaskOptions {
+                task: nim::pipelines::TaskOptions {
                     sources: vec![signal.content.id.into()],
                     ..Default::default()
                 },
@@ -134,13 +133,12 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
     tracing::debug!("extracting entities...");
 
     let classifications = ctx
-        .runtime()
         .pipelines()
         .text()
         .classify(
             &[&text],
-            nim::runtime::ai::TextClassifyOptions {
-                task: nim::runtime::TaskOptions {
+            nim::pipelines::TextClassifyOptions {
+                task: nim::pipelines::TaskOptions {
                     sources: vec![signal.content.id.into()],
                     ..Default::default()
                 },
@@ -158,13 +156,12 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
     tracing::debug!("extracting keywords...");
 
     let keywords = ctx
-        .runtime()
         .pipelines()
         .text()
         .classify(
             &[&text],
-            nim::runtime::ai::TextClassifyOptions {
-                task: nim::runtime::TaskOptions {
+            nim::pipelines::TextClassifyOptions {
+                task: nim::pipelines::TaskOptions {
                     sources: vec![signal.content.id.into()],
                     ..Default::default()
                 },
@@ -188,18 +185,17 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
 
         tracing::debug!("generating label embeddings...");
         let embeddings = ctx
-            .runtime()
             .pipelines()
             .text()
             .embed(
                 &labels,
-                nim::runtime::ai::TextEmbedOptions {
+                nim::pipelines::TextEmbedOptions {
                     embedding: nim::ai::EmbedOptions {
                         mode: nim::ai::EmbedMode::Document,
                         dimensions: Some(768),
                         ..Default::default()
                     },
-                    task: nim::runtime::TaskOptions {
+                    task: nim::pipelines::TaskOptions {
                         sources: vec![signal.content.id.into()],
                         ..Default::default()
                     },
@@ -212,13 +208,12 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
 
         tracing::debug!("generating label categories...");
         let label_classifications = ctx
-            .runtime()
             .pipelines()
             .text()
             .classify(
                 &labels,
-                nim::runtime::ai::TextClassifyOptions {
-                    task: nim::runtime::TaskOptions {
+                nim::pipelines::TextClassifyOptions {
+                    task: nim::pipelines::TaskOptions {
                         sources: vec![signal.content.id.into()],
                         ..Default::default()
                     },

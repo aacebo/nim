@@ -14,9 +14,8 @@ workspace = true
 [features]
 default = []
 ai = ["dep:nim-ai", "dep:nim-models", "dep:nim-pipelines"]
-runtime = ["dep:nim-runtime"]
-audio = ["nim-ai?/audio", "nim-models?/audio", "nim-pipelines?/audio", "nim-runtime?/audio"]
-vision = ["nim-ai?/vision", "nim-models?/vision", "nim-pipelines?/vision", "nim-runtime?/vision"]
+audio = ["nim-ai?/audio", "nim-models?/audio", "nim-pipelines?/audio"]
+vision = ["nim-ai?/vision", "nim-models?/vision", "nim-pipelines?/vision"]
 signals = ["dep:nim-signals"]
 
 [dependencies]
@@ -28,4 +27,3 @@ nim-error = { workspace = true }
 nim-state = { workspace = true }
 nim-store = { workspace = true }
 nim-signals = { workspace = true, optional = true }
-nim-runtime = { workspace = true, optional = true }

@@ -21,8 +21,8 @@ impl Context {
         nim::state::Services::new(&self.pool)
     }
 
-    pub fn runtime(&self) -> nim::runtime::Runtime<'_> {
-        nim::runtime::Runtime::new(&self.pool, self.signals.clone())
+    pub fn pipelines(&self) -> nim::pipelines::Pipelines<'_> {
+        nim::pipelines::Pipelines::new(&self.pool, self.signals.clone())
     }
 
     pub fn signals(&self) -> &nim::signals::Client {

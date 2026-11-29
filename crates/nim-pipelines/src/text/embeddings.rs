@@ -1,46 +1,74 @@
-use nim_ai::tasks;
-use nim_ai::types::{Artifact, ArtifactContent};
-use nim_ai::{EmbedOptions, models::ModelRef};
+use nim_ai::{EmbedOptions, models::ModelRef, types::Artifact};
+
+use crate::{TaskOptions, TaskSource, task_run, text::TextPipelines};
 
 #[derive(Debug, Clone)]
-pub struct Options {
+pub struct EmbeddingOptions {
     pub model: ModelRef,
     pub embedding: EmbedOptions,
 }
 
-impl Default for Options {
+impl Default for EmbeddingOptions {
     fn default() -> Self {
         Self {
-            model: super::defaults::embed(),
+            model: nim_ai::models::refer("sentence-transformers/all-MiniLM-L6-v2").expect("built-in model ids are valid"),
             embedding: Default::default(),
         }
     }
 }
 
-#[tracing::instrument(skip_all, fields(batch_size = input.len()))]
-pub async fn run(input: &[&[u8]]) -> nim_error::Result<Vec<Artifact>> {
-    run_with(input, Default::default()).await
+#[derive(Debug, Clone)]
+pub struct TextEmbedOptions {
+    pub model: ModelRef,
+    pub embedding: EmbedOptions,
+    pub task: TaskOptions,
 }
 
-#[tracing::instrument(skip_all, fields(batch_size = input.len()), err)]
-pub async fn run_with(input: &[&[u8]], options: Options) -> nim_error::Result<Vec<Artifact>> {
-    let text = input
-        .iter()
-        .map(|bytes| std::str::from_utf8(bytes).map_err(nim_error::Diagnostic::from))
-        .collect::<Result<Vec<_>, _>>()?;
-    let model = nim_models::load(&options.model).await?;
-    let capable = model.as_embed().ok_or_else(|| model.cannot("embed"))?;
-    let out = tasks::embed_with(capable, &model.context(), input, &options.embedding).await?;
-    let artifacts: Vec<Artifact> = out
-        .into_iter()
-        .zip(text)
-        .map(|(vector, text)| Artifact {
-            name: "embedding".to_string(),
-            value: ArtifactContent::text(text),
-            vector: Some(vector),
-            confidence: None,
-        })
-        .collect();
+impl Default for TextEmbedOptions {
+    fn default() -> Self {
+        Self {
+            model: nim_ai::models::refer("sentence-transformers/all-MiniLM-L6-v2").expect("built-in model ids are valid"),
+            embedding: Default::default(),
+            task: Default::default(),
+        }
+    }
+}
 
-    Ok(artifacts)
+impl<'a> TextPipelines<'a> {
+    pub async fn embed<T>(&self, input: &[T], options: TextEmbedOptions) -> nim_error::Result<Vec<Artifact>>
+    where
+        T: AsRef<str>,
+    {
+        let model = crate::models::assert(&self._services, &options.model).await?;
+        let mut options = options;
+
+        if !options.task.sources.contains(&TaskSource::Model(model.id)) {
+            options.task.sources.push(TaskSource::Model(model.id));
+        }
+
+        let out = task_run!(self, "text_embeddings", &options, {
+            let input = input.iter().map(|v| v.as_ref().as_bytes()).collect::<Vec<_>>();
+            let text = input
+                .iter()
+                .map(|bytes| std::str::from_utf8(bytes).map_err(nim_error::Diagnostic::from))
+                .collect::<Result<Vec<_>, _>>()?;
+            let model = nim_models::load(&options.model).await?;
+            let capable = model.as_embed().ok_or_else(|| model.cannot("embed"))?;
+            let vectors = nim_ai::tasks::embed_with(capable, &model.context(), &input, &options.embedding).await?;
+            let artifacts = vectors
+                .into_iter()
+                .zip(text)
+                .map(|(vector, text)| Artifact {
+                    name: "embedding".to_string(),
+                    value: nim_ai::types::ArtifactContent::text(text),
+                    vector: Some(vector),
+                    confidence: None,
+                })
+                .collect();
+
+            Ok::<_, nim_error::Diagnostic>(artifacts)
+        })?;
+
+        Ok(out)
+    }
 }

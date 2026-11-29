@@ -25,12 +25,12 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 futures-util = { workspace = true }
+rand = { workspace = true }
 
 candle-core = { version = "0.11" }
 candle-nn = { version = "0.11" }
 candle-transformers = { version = "0.11" }
 tokenizers = { version = "0.22" }
-rand = { version = "0.10" }
 
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tiff", "webp"], optional = true }
 hound = { version = "3.5", optional = true }

@@ -2569,6 +2569,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nim-io"
+version = "0.0.0"
+
+[[package]]
 name = "nim-models"
 version = "0.0.0"
 dependencies = [

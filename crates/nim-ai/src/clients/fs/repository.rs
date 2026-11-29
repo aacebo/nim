@@ -38,7 +38,7 @@ impl Repository for FileSystemRepository {
     fn get<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<Asset>> {
         Box::pin(async move {
             let resource = self.resolve(path).await?;
-            let path = resource.local_path()?;
+            let path = resource.path()?;
 
             match tokio::fs::metadata(path).await?.is_dir() {
                 true => Ok(Asset::directory(path)),
@@ -50,7 +50,7 @@ impl Repository for FileSystemRepository {
     fn read<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<AssetData>> {
         Box::pin(async move {
             let resource = self.resolve(path).await?;
-            let path = resource.local_path()?;
+            let path = resource.path()?;
 
             if !tokio::fs::metadata(path).await?.is_dir() {
                 return Ok(AssetData::File(tokio::fs::read(path).await?));

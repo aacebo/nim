@@ -6,7 +6,7 @@ use crate::resources::{Resource, Uri};
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ModelRef {
     Hub(ModelId),
-    Path(Resource),
+    Resource(Resource),
 }
 
 impl ModelRef {
@@ -14,14 +14,14 @@ impl ModelRef {
         Self::Hub(id)
     }
 
-    pub fn path(uri: Uri) -> Self {
-        Self::Path(Resource::new(uri))
+    pub fn resource(uri: Uri) -> Self {
+        Self::Resource(Resource::new(uri))
     }
 
     pub fn name(&self) -> String {
         match self {
             Self::Hub(v) => v.to_string(),
-            Self::Path(v) => v.name().to_string(),
+            Self::Resource(v) => v.name().to_string(),
         }
     }
 }
@@ -30,7 +30,7 @@ impl std::fmt::Display for ModelRef {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Hub(id) => write!(f, "{id}"),
-            Self::Path(resource) => write!(f, "{resource}"),
+            Self::Resource(resource) => write!(f, "{resource}"),
         }
     }
 }
@@ -42,7 +42,7 @@ impl FromStr for ModelRef {
         let scheme = model.starts_with("file://") || model.starts_with("http://") || model.starts_with("https://");
 
         if scheme || std::path::Path::new(model).is_dir() {
-            Ok(Self::path(model.parse::<Uri>()?))
+            Ok(Self::resource(model.parse::<Uri>()?))
         } else {
             Ok(Self::hub(model.parse::<ModelId>()?))
         }

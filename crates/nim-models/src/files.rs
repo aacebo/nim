@@ -10,7 +10,7 @@ pub fn repository(model: &nim_ai::models::ModelRef) -> nim_error::Result<Box<dyn
 
     match model {
         ModelRef::Hub(id) => Ok(Box::new(nim_ai::clients::hf::HuggingFaceRepository::new(id)?)),
-        ModelRef::Path(resource) => match &resource.uri {
+        ModelRef::Resource(resource) => match &resource.uri {
             Uri::Local(path) => Ok(Box::new(nim_ai::clients::fs::FileSystemRepository::new(path))),
             Uri::Http(_) => Ok(Box::new(nim_ai::clients::http::HttpRepository::new(resource.uri.clone()))),
         },
@@ -50,7 +50,7 @@ pub async fn gguf(repo: &dyn Repository, model: &nim_ai::models::ModelRef) -> ni
 }
 
 pub async fn resolve(repo: &dyn Repository, name: &str) -> nim_error::Result<PathBuf> {
-    Ok(repo.resolve(Path::new(name)).await?.local_path()?.to_path_buf())
+    Ok(repo.resolve(Path::new(name)).await?.path()?.to_path_buf())
 }
 
 pub async fn json<T: serde::de::DeserializeOwned>(repo: &dyn Repository, name: &str) -> nim_error::Result<T> {

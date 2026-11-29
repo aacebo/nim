@@ -48,13 +48,13 @@ impl Repository for HuggingFaceRepository {
     }
 
     fn get<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<Asset>> {
-        Box::pin(async move { Ok(Asset::file(self.resolve(path).await?.local_path()?)) })
+        Box::pin(async move { Ok(Asset::file(self.resolve(path).await?.path()?)) })
     }
 
     fn read<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<AssetData>> {
         Box::pin(async move {
             let path = self.resolve(path).await?;
-            Ok(AssetData::File(tokio::fs::read(path.local_path()?).await?))
+            Ok(AssetData::File(tokio::fs::read(path.path()?).await?))
         })
     }
 

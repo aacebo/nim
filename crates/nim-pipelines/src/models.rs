@@ -21,7 +21,7 @@ pub(crate) async fn assert(
                 }),
             })
         }
-        nim_ai::models::ModelRef::Path(resource) => nim_state::ModelSource::Local(nim_state::LocalModelSource::Path {
+        nim_ai::models::ModelRef::Resource(resource) => nim_state::ModelSource::Local(nim_state::LocalModelSource::Path {
             uri: resource.uri.to_string(),
             format: resource.format.to_string(),
             path: resource.path.clone(),

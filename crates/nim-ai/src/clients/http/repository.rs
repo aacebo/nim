@@ -1,11 +1,19 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use reqwest::StatusCode;
+use reqwest::header::{
+    ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_RANGE, ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED,
+};
 use sha2::{Digest, Sha256};
+use tokio::io::AsyncWriteExt;
 
 use crate::{
     clients::download::Download,
-    resources::{Asset, AssetData, Repository, Resource, Uri, cache},
+    resources::{Asset, AssetData, Repository, Resource, Uri},
 };
+
+use super::cache::{Cache, Entry};
 
 pub struct HttpRepository {
     base: Uri,
@@ -44,46 +52,163 @@ impl Repository for HttpRepository {
                 .ok_or_else(|| nim_error::Diagnostic::message(format!("{path:?} is not utf-8")))?;
             let uri = self.base.join(filename)?;
             let key = format!("{:x}", Sha256::digest(uri.to_string().as_bytes()));
-            let cached = cache::dir().unwrap_or_else(std::env::temp_dir).join("urls").join(key);
+            let cache = Cache::new(&key);
             let mut progress = Download::new(&self.base.to_string(), filename);
+            let _lock = cache.lock().await?;
+            let cached = cache.get().await?;
+            let client = reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .read_timeout(Duration::from_secs(120))
+                .no_gzip()
+                .no_brotli()
+                .no_deflate()
+                .no_zstd()
+                .build()?;
+            let mut request = client.get(uri.to_string()).header(ACCEPT_ENCODING, "identity");
+            let mut conditional = false;
 
-            if tokio::fs::try_exists(&cached).await? {
-                progress.cached();
-                return Ok(Resource::new(uri).resolved(cached.clone(), tokio::fs::metadata(cached).await?.len()));
+            if let Some((entry, _)) = &cached {
+                if let Some(etag) = &entry.etag {
+                    request = request.header(IF_NONE_MATCH, etag);
+                    conditional = true;
+                } else if let Some(last_modified) = &entry.last_modified {
+                    request = request.header(IF_MODIFIED_SINCE, last_modified);
+                    conditional = true;
+                }
             }
 
             progress.start();
 
-            let result: nim_error::Result<PathBuf> = async {
-                let url = uri.to_string();
-                let mut response = reqwest::get(&url).await?.error_for_status()?;
+            let result: nim_error::Result<(PathBuf, u64, bool)> = async {
+                let mut response = match request.send().await {
+                    Ok(response) => response,
+                    Err(error) => {
+                        if (error.is_connect() || error.is_timeout())
+                            && let Some((entry, path)) = &cached
+                        {
+                            return Ok((path.clone(), entry.size, true));
+                        }
+
+                        return Err(error.into());
+                    }
+                };
 
                 if response.url().path().ends_with('/') {
                     return Err(nim_error::Diagnostic::message("HTTP repository listing is not supported"));
                 }
 
-                progress.reset(response.content_length());
+                if response.status() == StatusCode::NOT_MODIFIED {
+                    if !conditional {
+                        return Err(nim_error::Diagnostic::message(
+                            "HTTP server returned an unexpected 304 response",
+                        ));
+                    }
 
-                if let Some(dir) = cached.parent() {
-                    tokio::fs::create_dir_all(dir).await?;
+                    let (entry, path) = cached
+                        .as_ref()
+                        .ok_or_else(|| nim_error::Diagnostic::message("HTTP server returned 304 without a valid cache entry"))?;
+                    return Ok((path.clone(), entry.size, true));
                 }
 
-                let mut bytes = Vec::new();
+                response = response.error_for_status()?;
 
-                while let Some(chunk) = response.chunk().await? {
+                if !response.status().is_success()
+                    || response.status() == StatusCode::PARTIAL_CONTENT
+                    || response.headers().contains_key(CONTENT_RANGE)
+                {
+                    return Err(nim_error::Diagnostic::message(format!(
+                        "HTTP response {} does not contain a complete resource",
+                        response.status()
+                    )));
+                }
+
+                if let Some(encoding) = response.headers().get(CONTENT_ENCODING)
+                    && !encoding.as_bytes().eq_ignore_ascii_case(b"identity")
+                {
+                    return Err(nim_error::Diagnostic::message(
+                        "HTTP response has an unsupported content encoding",
+                    ));
+                }
+
+                let size = response
+                    .headers()
+                    .get(CONTENT_LENGTH)
+                    .map(|value| {
+                        value
+                            .to_str()
+                            .map_err(nim_error::Diagnostic::from)?
+                            .parse::<u64>()
+                            .map_err(nim_error::Diagnostic::from)
+                    })
+                    .transpose()?;
+                let etag = response
+                    .headers()
+                    .get(ETAG)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_string);
+                let last_modified = response
+                    .headers()
+                    .get(LAST_MODIFIED)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_string);
+                progress.reset(size);
+                let temporary = cache.temporary()?;
+                let mut file = tokio::fs::File::from_std(temporary.reopen()?);
+                let mut hash = Sha256::new();
+                let mut downloaded = 0u64;
+
+                loop {
+                    let chunk = match response.chunk().await {
+                        Ok(Some(chunk)) => chunk,
+                        Ok(None) => break,
+                        Err(error) => {
+                            if error.is_timeout()
+                                && let Some((entry, path)) = &cached
+                            {
+                                return Ok((path.clone(), entry.size, true));
+                            }
+
+                            return Err(error.into());
+                        }
+                    };
+                    file.write_all(&chunk).await?;
+                    hash.update(&chunk);
+                    downloaded = downloaded
+                        .checked_add(chunk.len() as u64)
+                        .ok_or_else(|| nim_error::Diagnostic::message("HTTP resource size overflow"))?;
                     progress.update(chunk.len());
-                    bytes.extend_from_slice(&chunk);
                 }
 
-                tokio::fs::write(&cached, bytes).await?;
-                Ok(cached)
+                if size.is_some_and(|size| size != downloaded) {
+                    return Err(nim_error::Diagnostic::message(
+                        "HTTP response length does not match Content-Length",
+                    ));
+                }
+
+                file.flush().await?;
+                file.sync_all().await?;
+                drop(file);
+                let entry = Entry {
+                    hash: format!("{:x}", hash.finalize()),
+                    size: downloaded,
+                    etag,
+                    last_modified,
+                };
+                let path = cache.publish(temporary, &entry).await?;
+
+                Ok((path, downloaded, false))
             }
             .await;
 
             match result {
-                Ok(cached) => {
-                    progress.complete();
-                    Ok(Resource::new(uri).resolved(cached.clone(), tokio::fs::metadata(cached).await?.len()))
+                Ok((path, size, from_cache)) => {
+                    if from_cache {
+                        progress.cached();
+                    } else {
+                        progress.complete();
+                    }
+
+                    Ok(Resource::new(uri).resolved(path, size))
                 }
                 Err(error) => {
                     progress.failed();

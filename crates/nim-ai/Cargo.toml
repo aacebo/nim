@@ -30,8 +30,9 @@ reqwest = { workspace = true, features = ["default-tls", "http2", "system-proxy"
 url = { workspace = true }
 tracing = { workspace = true }
 futures-util = { workspace = true }
-tokio = { workspace = true, features = ["fs", "rt"] }
+tokio = { workspace = true, features = ["fs", "io-util", "rt"] }
 sha2 = "0.10"
+tempfile = "3"
 
 candle-core = { version = "0.11" }
 tokenizers = { version = "0.22" }

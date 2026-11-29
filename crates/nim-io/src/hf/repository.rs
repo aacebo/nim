@@ -1,7 +1,10 @@
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
-use hf_hub::api::tokio::{ApiBuilder, ApiRepo, Progress};
-use hf_hub::{Cache, CacheRepo, Repo};
+use futures_util::{StreamExt, pin_mut};
+use hf_hub::progress::{DownloadEvent, ProgressEvent, ProgressHandler};
+use hf_hub::repository::RepoTreeEntry;
+use hf_hub::{HFClient, HFError, HFRepository, RepoTypeModel};
 
 use nim_ai::models::ModelId;
 use nim_ai::resources::{Asset, AssetData, Repository, Resource, Uri, cache};
@@ -9,24 +12,27 @@ use nim_ai::resources::{Asset, AssetData, Repository, Resource, Uri, cache};
 use crate::Download;
 
 pub struct HuggingFaceRepository {
-    repo: Box<ApiRepo>,
-    cache: CacheRepo,
+    repo: HFRepository<RepoTypeModel>,
+    endpoint: String,
     id: String,
 }
 
 impl HuggingFaceRepository {
     pub fn new(id: &ModelId) -> nim_error::Result<Self> {
-        let cache = cache::dir().map(Cache::new).unwrap_or_default();
-        let api = ApiBuilder::from_cache(cache.clone())
-            .with_token(std::env::var("HF_TOKEN").ok())
-            .with_progress(false)
-            .build()?;
-        let id = id.to_string();
+        let mut builder = HFClient::builder();
+
+        if let Some(dir) = cache::dir() {
+            builder = builder.cache_dir(dir);
+        }
+
+        let client = builder.build()?;
+        let endpoint = client.endpoint().to_string();
+        let repo = client.model(id.group().unwrap_or(""), id.name());
 
         Ok(Self {
-            repo: Box::new(api.model(id.clone())),
-            cache: cache.repo(Repo::model(id.clone())),
-            id,
+            repo,
+            endpoint,
+            id: id.to_string(),
         })
     }
 }
@@ -46,97 +52,113 @@ impl Repository for HuggingFaceRepository {
                 .to_str()
                 .ok_or_else(|| nim_error::Diagnostic::message(format!("{path:?} is not utf-8")))?;
 
-            if !name.is_empty()
-                && let Some(cached) = self.cache.get(name)
-                && tokio::fs::metadata(&cached).await?.is_file()
-            {
-                return Ok(AssetData::File(tokio::fs::read(cached).await?));
-            }
-
-            let mut assets = std::collections::BTreeMap::new();
-            let mut is_file = false;
-
-            for file in self.repo.info().await?.siblings {
-                let file = Path::new(&file.rfilename);
-
-                if file == path {
-                    is_file = true;
-                    break;
+            if !name.is_empty() {
+                match self.repo.download_file().filename(name).local_files_only(true).send().await {
+                    Ok(cached) if tokio::fs::metadata(&cached).await?.is_file() => {
+                        return Ok(AssetData::File(tokio::fs::read(cached).await?));
+                    }
+                    Ok(_) | Err(HFError::LocalEntryNotFound { .. } | HFError::EntryNotFound { .. }) => {}
+                    Err(error) => return Err(error.into()),
                 }
 
-                let Ok(relative) = file.strip_prefix(path) else {
-                    continue;
-                };
+                let entries = self.repo.get_paths_info().paths(vec![name.to_string()]).send().await?;
 
-                let mut components = relative.components();
-                let Some(first) = components.next() else {
-                    continue;
-                };
-
-                let child = path.join(first.as_os_str());
-                let asset = match components.next() {
-                    Some(_) => Asset::directory(&child),
-                    None => Asset::file(&child),
-                };
-
-                assets.insert(child, asset);
+                match entries.into_iter().find(|entry| match entry {
+                    RepoTreeEntry::File { path: entry, .. } | RepoTreeEntry::Directory { path: entry, .. } => {
+                        Path::new(entry) == path
+                    }
+                }) {
+                    Some(RepoTreeEntry::File { .. }) => {
+                        let resource = self.resolve(path).await?;
+                        return Ok(AssetData::File(tokio::fs::read(resource.path()?).await?));
+                    }
+                    Some(RepoTreeEntry::Directory { .. }) => {}
+                    None => {
+                        return Err(nim_error::Diagnostic::from(std::io::Error::new(
+                            std::io::ErrorKind::NotFound,
+                            format!("{path:?} not found in {}", self.id),
+                        )));
+                    }
+                }
             }
 
-            if is_file {
-                let resource = self.resolve(path).await?;
-                return Ok(AssetData::File(tokio::fs::read(resource.path()?).await?));
+            let stream = self.repo.list_tree().path_in_repo(name).send()?;
+            pin_mut!(stream);
+            let mut assets = Vec::new();
+
+            while let Some(entry) = stream.next().await {
+                assets.push(match entry? {
+                    RepoTreeEntry::File { path, .. } => Asset::file(path),
+                    RepoTreeEntry::Directory { path, .. } => Asset::directory(path),
+                });
             }
 
-            if !name.is_empty() && assets.is_empty() {
-                return Err(nim_error::Diagnostic::from(std::io::Error::new(
-                    std::io::ErrorKind::NotFound,
-                    format!("{path:?} not found in {}", self.id),
-                )));
-            }
+            assets.sort_by(|left, right| left.path().cmp(right.path()));
+            assets.dedup_by(|left, right| left.path() == right.path());
 
-            Ok(AssetData::Directory(assets.into_values().collect()))
+            Ok(AssetData::Directory(assets))
         })
     }
 
     fn resolve<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<Resource>> {
         Box::pin(async move {
-            if path.as_os_str().is_empty() {
-                let cached = self.cache.get("").ok_or_else(|| {
-                    nim_error::Diagnostic::from(std::io::Error::new(
-                        std::io::ErrorKind::NotFound,
-                        format!("{} has no cached repository", self.id),
-                    ))
-                })?;
+            let name = path
+                .to_str()
+                .ok_or_else(|| nim_error::Diagnostic::message(format!("{path:?} is not utf-8")))?;
 
+            if name.is_empty() {
+                let cached = self.repo.download_file().filename("").local_files_only(true).send().await?;
                 return Resource::from_path(cached).await;
             }
 
-            let path = path
-                .to_str()
-                .ok_or_else(|| nim_error::Diagnostic::message(format!("{path:?} is not utf-8")))?;
-            let uri = Uri::parse(&self.repo.url(path))?;
-            let progress = Download::new(&self.id, path);
+            let mut url = url::Url::parse(&self.endpoint)?;
 
-            if let Some(cached) = self.cache.get(path) {
-                progress.cached();
-                return Ok(Resource::new(uri).resolved(cached.clone(), tokio::fs::metadata(cached).await?.len()));
+            {
+                let mut segments = url
+                    .path_segments_mut()
+                    .map_err(|_| nim_error::Diagnostic::message("invalid Hugging Face endpoint"))?;
+                segments.pop_if_empty();
+                segments.extend(self.id.split('/'));
+                segments.extend(["resolve", "main"]);
+                segments.extend(name.split('/'));
+            }
+
+            let uri = Uri::parse(url.as_str())?;
+            let progress = Download::new(&self.id, name);
+
+            match self.repo.download_file().filename(name).local_files_only(true).send().await {
+                Ok(cached) => {
+                    progress.cached();
+                    return Ok(Resource::new(uri).resolved(cached.clone(), tokio::fs::metadata(cached).await?.len()));
+                }
+                Err(HFError::LocalEntryNotFound { .. } | HFError::EntryNotFound { .. }) => {}
+                Err(error) => return Err(error.into()),
             }
 
             progress.start();
 
-            let progress = DownloadProgress(std::sync::Arc::new(std::sync::Mutex::new(progress)));
+            let progress = Arc::new(DownloadProgress {
+                state: Mutex::new((progress, 0)),
+            });
 
-            match self.repo.download_with_progress(path, progress.clone()).await {
+            match self
+                .repo
+                .download_file()
+                .filename(name)
+                .progress(progress.clone())
+                .send()
+                .await
+            {
                 Ok(cached) => {
-                    if let Ok(progress) = progress.0.lock() {
-                        progress.complete();
+                    if let Ok(state) = progress.state.lock() {
+                        state.0.complete();
                     }
 
                     Ok(Resource::new(uri).resolved(cached.clone(), tokio::fs::metadata(cached).await?.len()))
                 }
                 Err(error) => {
-                    if let Ok(progress) = progress.0.lock() {
-                        progress.failed();
+                    if let Ok(state) = progress.state.lock() {
+                        state.0.failed();
                     }
 
                     Err(error.into())
@@ -146,27 +168,31 @@ impl Repository for HuggingFaceRepository {
     }
 }
 
-#[derive(Clone)]
-struct DownloadProgress(std::sync::Arc<std::sync::Mutex<Download>>);
+struct DownloadProgress {
+    state: Mutex<(Download, u64)>,
+}
 
-impl Progress for DownloadProgress {
-    fn init(&mut self, size: usize, _filename: &str) -> impl Future<Output = ()> + Send {
-        if let Ok(mut progress) = self.0.lock() {
-            progress.reset(Some(size as u64));
-        }
+impl ProgressHandler for DownloadProgress {
+    fn on_progress(&self, event: &ProgressEvent) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
 
-        std::future::ready(())
-    }
+        let completed = match event {
+            ProgressEvent::Download(DownloadEvent::Start { total_bytes, .. }) => {
+                state.0.reset(Some(*total_bytes));
+                state.1 = 0;
+                return;
+            }
+            ProgressEvent::Download(DownloadEvent::Progress { files }) => {
+                files.iter().map(|file| file.bytes_completed).max().unwrap_or(0)
+            }
+            ProgressEvent::Download(DownloadEvent::AggregateProgress { bytes_completed, .. }) => *bytes_completed,
+            _ => return,
+        };
 
-    fn update(&mut self, size: usize) -> impl Future<Output = ()> + Send {
-        if let Ok(mut progress) = self.0.lock() {
-            progress.update(size);
-        }
-
-        std::future::ready(())
-    }
-
-    fn finish(&mut self) -> impl Future<Output = ()> + Send {
-        std::future::ready(())
+        let delta = completed.saturating_sub(state.1);
+        state.1 = state.1.max(completed);
+        state.0.update(usize::try_from(delta).unwrap_or(usize::MAX));
     }
 }

@@ -13,13 +13,14 @@ workspace = true
 
 [features]
 default = []
-ai = ["dep:nim-ai", "dep:nim-models", "dep:nim-pipelines"]
+ai = ["dep:nim-ai", "dep:nim-models", "dep:nim-pipelines", "dep:nim-io"]
 audio = ["nim-ai?/audio", "nim-models?/audio", "nim-pipelines?/audio"]
 vision = ["nim-ai?/vision", "nim-models?/vision", "nim-pipelines?/vision"]
 signals = ["dep:nim-signals"]
 
 [dependencies]
 nim-ai = { workspace = true, optional = true }
+nim-io = { workspace = true, optional = true }
 nim-models = { workspace = true, optional = true }
 nim-pipelines = { workspace = true, optional = true }
 nim-chat = { workspace = true }

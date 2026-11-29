@@ -615,9 +615,9 @@ checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
 
 [[package]]
 name = "constant_time_eq"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9eb6feb175df65d0a3ccd3e73484e940d0ac664e8034f0519fd49a93db3071d9"
+checksum = "144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7"
 dependencies = [
  "rustversion",
 ]
@@ -1688,6 +1688,7 @@ checksum = "aef3982638978efa195ff11b305f51f1f22f4f0a6cabee7af79b383ebee6a213"
 dependencies = [
  "dirs",
  "futures",
+ "http",
  "indicatif",
  "libc",
  "log",
@@ -2445,6 +2446,7 @@ dependencies = [
  "nim-ai",
  "nim-chat",
  "nim-error",
+ "nim-io",
  "nim-models",
  "nim-pipelines",
  "nim-signals",
@@ -2572,6 +2574,20 @@ dependencies = [
 [[package]]
 name = "nim-io"
 version = "0.0.0"
+dependencies = [
+ "futures-util",
+ "hf-hub",
+ "nim-ai",
+ "nim-error",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "url",
+]
 
 [[package]]
 name = "nim-models"
@@ -3613,6 +3629,7 @@ checksum = "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029"
 dependencies = [
  "base64 0.23.1",
  "bytes",
+ "encoding_rs",
  "futures-core",
  "h2",
  "http",
@@ -3623,6 +3640,7 @@ dependencies = [
  "hyper-util",
  "js-sys",
  "log",
+ "mime",
  "percent-encoding",
  "pin-project-lite",
  "quinn",

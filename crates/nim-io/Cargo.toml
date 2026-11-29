@@ -13,14 +13,15 @@ workspace = true
 
 [features]
 default = []
-http = ["dep:reqwest", "dep:tempfile"]
+http = ["dep:hex", "dep:reqwest", "dep:tempfile"]
 hf = ["dep:hf-hub"]
 
 [dependencies]
 nim-ai = { workspace = true }
 nim-error = { workspace = true }
 
-sha2 = { version = "0.10" }
+sha2 = { version = "0.11" }
+hex = { version = "0.4", optional = true }
 tempfile = { version = "3", optional = true }
 hf-hub = { version = "1", optional = true }
 

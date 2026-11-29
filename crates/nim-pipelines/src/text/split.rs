@@ -24,6 +24,7 @@ impl Default for TextSplitOptions {
 }
 
 impl<'a> TextPipelines<'a> {
+    #[tracing::instrument(skip(self, input))]
     pub async fn split(&self, input: &str, options: TextSplitOptions) -> nim_error::Result<Vec<TextOutput>> {
         let model = crate::models::assert(&self.services, &options.model).await?;
         let mut options = options;
@@ -41,6 +42,7 @@ impl<'a> TextPipelines<'a> {
         Ok(out)
     }
 
+    #[tracing::instrument(skip(self, input))]
     pub async fn split_delimited(&self, input: &str, options: TextSplitOptions) -> nim_error::Result<Vec<Word>> {
         let model = crate::models::assert(&self.services, &options.model).await?;
         let mut options = options;

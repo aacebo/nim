@@ -23,6 +23,7 @@ impl Default for TextCompleteOptions {
 }
 
 impl<'a> TextPipelines<'a> {
+    #[tracing::instrument(skip(self))]
     pub async fn complete(&self, options: TextCompleteOptions) -> nim_error::Result<ChatAgentMessage> {
         let model = crate::models::assert(&self.services, &options.model).await?;
         let mut options = options;

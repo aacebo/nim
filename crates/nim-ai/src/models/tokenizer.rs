@@ -30,6 +30,7 @@ pub fn from_vocab(path: impl AsRef<Path>, lowercase: bool) -> nim_error::Result<
 
     tokenizer
         .with_normalizer(Some(BertNormalizer::new(true, true, None, lowercase)))
+        .map_err(nim_error::Diagnostic::message)?
         .with_pre_tokenizer(Some(BertPreTokenizer))
         .with_post_processor(Some(BertProcessing::new(
             ("[SEP]".to_string(), sep),
@@ -56,13 +57,12 @@ pub fn from_bpe(
             .collect();
 
         added.sort_by_key(|(_, id)| *id);
-        tokenizer.add_special_tokens(&[AddedToken::from("<|endoftext|>", true)]);
-        tokenizer.add_special_tokens(
-            &added
-                .into_iter()
-                .map(|(token, _)| AddedToken::from(token, true))
-                .collect::<Vec<_>>(),
-        );
+        tokenizer
+            .add_special_tokens([AddedToken::from("<|endoftext|>", true)])
+            .map_err(nim_error::Diagnostic::message)?;
+        tokenizer
+            .add_special_tokens(added.into_iter().map(|(token, _)| AddedToken::from(token, true)))
+            .map_err(nim_error::Diagnostic::message)?;
     } else if let Some(special) = special {
         #[derive(serde::Deserialize)]
         #[serde(untagged)]
@@ -87,13 +87,14 @@ pub fn from_bpe(
             SpecialToken::Name(value) | SpecialToken::Config { content: value } => value.clone(),
         });
 
-        tokenizer.add_special_tokens(
-            &special
-                .into_values()
-                .map(SpecialToken::content)
-                .map(|token| AddedToken::from(token, true))
-                .collect::<Vec<_>>(),
-        );
+        tokenizer
+            .add_special_tokens(
+                special
+                    .into_values()
+                    .map(SpecialToken::content)
+                    .map(|token| AddedToken::from(token, true)),
+            )
+            .map_err(nim_error::Diagnostic::message)?;
 
         if let (Some(bos), Some(eos)) = (bos, eos) {
             let bos_id = tokenizer

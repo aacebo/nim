@@ -119,6 +119,6 @@ impl Entry {
             hash.update(&buffer[..count]);
         }
 
-        Ok(format!("{:x}", hash.finalize()) == self.hash)
+        Ok(hex::encode(hash.finalize()) == self.hash)
     }
 }

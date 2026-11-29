@@ -24,6 +24,7 @@ impl Default for AudioCaptionsOptions {
 }
 
 impl<'a> AudioPipelines<'a> {
+    #[tracing::instrument(skip(self, input))]
     pub async fn captions<T>(&self, input: &[T], options: AudioCaptionsOptions) -> nim_error::Result<Vec<Artifact>>
     where
         T: AsRef<[u8]>,

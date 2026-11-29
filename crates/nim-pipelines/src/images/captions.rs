@@ -24,6 +24,7 @@ impl Default for ImageCaptionsOptions {
 }
 
 impl<'a> ImagePipelines<'a> {
+    #[tracing::instrument(skip(self, input))]
     pub async fn captions<T>(&self, input: &[T], options: ImageCaptionsOptions) -> nim_error::Result<Vec<Artifact>>
     where
         T: AsRef<[u8]>,

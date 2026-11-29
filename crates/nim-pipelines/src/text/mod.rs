@@ -16,6 +16,7 @@ pub struct TextPipelines<'a> {
 }
 
 impl<'a> TextPipelines<'a> {
+    #[tracing::instrument(skip_all)]
     pub fn new(pool: &'a nim_store::PgPool, signals: std::sync::Arc<nim_signals::Client>) -> Self {
         Self {
             signals,

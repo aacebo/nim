@@ -42,5 +42,7 @@ trace actions to linked stored data.
 
 ## AI
 
-- split `nim-ai` into `nim-models` and `nim-pipelines`, keeping ai crate as the core.
 - add streaming support.
+- add event dispatch to context.
+- add ability to specify DataSource to use for all retrival of model files.
+- pass `Context<'_>` through all layers of AI crates.

@@ -26,18 +26,13 @@ nim-chat = { workspace = true }
 
 serde = { workspace = true }
 serde_json = { workspace = true }
-reqwest = { workspace = true, features = ["default-tls", "http2", "system-proxy"] }
 url = { workspace = true }
-tracing = { workspace = true }
 futures-util = { workspace = true }
 tokio = { workspace = true, features = ["fs", "io-util", "rt"] }
-sha2 = "0.10"
-tempfile = "3"
 
 candle-core = { version = "0.11" }
-tokenizers = { version = "0.22" }
+tokenizers = { version = "0.23" }
 unicode_categories = "0.1"
-hf-hub = { version = "0.5", default-features = false, features = ["tokio", "default-tls"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 candle-core = { version = "0.11", features = ["accelerate", "metal"] }

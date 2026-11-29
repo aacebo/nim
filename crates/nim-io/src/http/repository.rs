@@ -50,7 +50,7 @@ impl Repository for HttpRepository {
                 .to_str()
                 .ok_or_else(|| nim_error::Diagnostic::message(format!("{path:?} is not utf-8")))?;
             let uri = self.base.join(filename)?;
-            let key = format!("{:x}", Sha256::digest(uri.to_string().as_bytes()));
+            let key = hex::encode(Sha256::digest(uri.to_string().as_bytes()));
             let cache = Cache::new(&key);
             let mut progress = Download::new(&self.base.to_string(), filename);
             let _lock = cache.lock().await?;
@@ -188,7 +188,7 @@ impl Repository for HttpRepository {
                 file.sync_all().await?;
                 drop(file);
                 let entry = Entry {
-                    hash: format!("{:x}", hash.finalize()),
+                    hash: hex::encode(hash.finalize()),
                     size: downloaded,
                     etag,
                     last_modified,

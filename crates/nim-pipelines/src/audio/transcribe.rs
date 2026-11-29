@@ -24,6 +24,7 @@ impl Default for AudioTranscribeOptions {
 }
 
 impl<'a> AudioPipelines<'a> {
+    #[tracing::instrument(skip(self, input))]
     pub async fn transcribe<T>(&self, input: &[T], options: AudioTranscribeOptions) -> nim_error::Result<Vec<Artifact>>
     where
         T: AsRef<[u8]>,

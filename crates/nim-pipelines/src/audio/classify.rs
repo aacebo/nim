@@ -30,6 +30,7 @@ impl Default for AudioClassifyOptions {
 }
 
 impl<'a> AudioPipelines<'a> {
+    #[tracing::instrument(skip(self, input))]
     pub async fn classify<T>(&self, input: &[T], options: AudioClassifyOptions) -> nim_error::Result<Vec<Vec<Classification>>>
     where
         T: AsRef<[u8]>,

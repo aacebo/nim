@@ -31,6 +31,7 @@ impl Default for TextClassifyOptions {
 }
 
 impl<'a> TextPipelines<'a> {
+    #[tracing::instrument(skip(self, input))]
     pub async fn classify<T>(&self, input: &[T], options: TextClassifyOptions) -> nim_error::Result<Vec<Vec<Classification>>>
     where
         T: AsRef<str>,

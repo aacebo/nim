@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use candle_core::{DType, Device};
 use candle_nn::VarBuilder;
-use nim_ai::resources::Repository;
+use nim_ai::resources::{Asset, AssetData, Repository};
 
 pub fn repository(model: &nim_ai::models::ModelRef) -> nim_error::Result<Box<dyn Repository>> {
     use nim_ai::models::ModelRef;
@@ -29,11 +29,36 @@ pub async fn gguf(repo: &dyn Repository, model: &nim_ai::models::ModelRef) -> ni
         return Ok(name.to_string());
     }
 
-    repo.list()
-        .await?
+    let mut directories = vec![PathBuf::new()];
+    let mut files = Vec::new();
+
+    while let Some(directory) = directories.pop() {
+        let assets = match repo.read(&directory).await? {
+            AssetData::Directory(assets) => assets,
+            AssetData::File(_) => {
+                return Err(nim_error::Diagnostic::message(format!(
+                    "{} is not a directory",
+                    directory.display()
+                )));
+            }
+        };
+
+        for asset in assets {
+            match asset {
+                Asset::Directory(directory) => directories.push(directory.path().to_path_buf()),
+                Asset::File(file) => {
+                    let name = file.path().to_string_lossy().to_string();
+
+                    if name.to_ascii_lowercase().ends_with(".gguf") && !name.contains("-of-") {
+                        files.push(name);
+                    }
+                }
+            }
+        }
+    }
+
+    files
         .into_iter()
-        .map(|asset| asset.path().to_string_lossy().to_string())
-        .filter(|name| name.to_ascii_lowercase().ends_with(".gguf") && !name.contains("-of-"))
         .min_by_key(|name| {
             let name = name.to_ascii_lowercase();
             let rank = if name.ends_with("q4_k_m.gguf") {

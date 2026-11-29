@@ -35,26 +35,65 @@ impl Repository for HuggingFaceRepository {
         Box::pin(async move { self.resolve(path).await.is_ok() })
     }
 
-    fn list<'a>(&'a self) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Asset>>> {
-        Box::pin(async move {
-            let mut assets = Vec::new();
-
-            for file in self.repo.info().await?.siblings {
-                assets.push(Asset::file(file.rfilename));
-            }
-
-            Ok(assets)
-        })
-    }
-
     fn get<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<Asset>> {
         Box::pin(async move { Ok(Asset::file(self.resolve(path).await?.path()?)) })
     }
 
     fn read<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<AssetData>> {
         Box::pin(async move {
-            let path = self.resolve(path).await?;
-            Ok(AssetData::File(tokio::fs::read(path.path()?).await?))
+            let name = path
+                .to_str()
+                .ok_or_else(|| nim_error::Diagnostic::message(format!("{path:?} is not utf-8")))?;
+
+            if !name.is_empty()
+                && let Some(cached) = self.cache.get(name)
+                && tokio::fs::metadata(&cached).await?.is_file()
+            {
+                return Ok(AssetData::File(tokio::fs::read(cached).await?));
+            }
+
+            let mut assets = std::collections::BTreeMap::new();
+            let mut is_file = false;
+
+            for file in self.repo.info().await?.siblings {
+                let file = Path::new(&file.rfilename);
+
+                if file == path {
+                    is_file = true;
+                    break;
+                }
+
+                let Ok(relative) = file.strip_prefix(path) else {
+                    continue;
+                };
+
+                let mut components = relative.components();
+                let Some(first) = components.next() else {
+                    continue;
+                };
+
+                let child = path.join(first.as_os_str());
+                let asset = match components.next() {
+                    Some(_) => Asset::directory(&child),
+                    None => Asset::file(&child),
+                };
+
+                assets.insert(child, asset);
+            }
+
+            if is_file {
+                let resource = self.resolve(path).await?;
+                return Ok(AssetData::File(tokio::fs::read(resource.path()?).await?));
+            }
+
+            if !name.is_empty() && assets.is_empty() {
+                return Err(nim_error::Diagnostic::from(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    format!("{path:?} not found in {}", self.id),
+                )));
+            }
+
+            Ok(AssetData::Directory(assets.into_values().collect()))
         })
     }
 

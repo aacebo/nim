@@ -18,10 +18,6 @@ impl HttpRepository {
 }
 
 impl Repository for HttpRepository {
-    fn list<'a>(&'a self) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Asset>>> {
-        Box::pin(async move { Err(nim_error::Diagnostic::message("HTTP repository listing is not supported")) })
-    }
-
     fn exists<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, bool> {
         Box::pin(async move { self.resolve(path).await.is_ok() })
     }
@@ -32,6 +28,10 @@ impl Repository for HttpRepository {
 
     fn read<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<AssetData>> {
         Box::pin(async move {
+            if path.as_os_str().is_empty() || path.as_os_str().to_string_lossy().ends_with('/') {
+                return Err(nim_error::Diagnostic::message("HTTP repository listing is not supported"));
+            }
+
             let path = self.resolve(path).await?;
             Ok(AssetData::File(tokio::fs::read(path.path()?).await?))
         })
@@ -57,6 +57,11 @@ impl Repository for HttpRepository {
             let result: nim_error::Result<PathBuf> = async {
                 let url = uri.to_string();
                 let mut response = reqwest::get(&url).await?.error_for_status()?;
+
+                if response.url().path().ends_with('/') {
+                    return Err(nim_error::Diagnostic::message("HTTP repository listing is not supported"));
+                }
+
                 progress.reset(response.content_length());
 
                 if let Some(dir) = cached.parent() {

@@ -10,7 +10,9 @@ use nim_chat::{
 };
 
 use nim_ai::types::TextOutput;
-use nim_ai::{Complete, Context, Summarize, SummarizeOptions, models::qwen::QwenSampler};
+use nim_ai::{Complete, Context, Summarize, SummarizeOptions};
+
+use crate::qwen::QwenSampler;
 
 pub struct Qwen3Generator {
     model: Mutex<Qwen3Runtime>,

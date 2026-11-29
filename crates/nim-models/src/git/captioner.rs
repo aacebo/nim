@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use candle_nn::VarBuilder;
 
 use nim_ai::types::TextOutput;
-use nim_ai::{Caption, CaptionOptions, Context};
+use nim_ai::{Caption, CaptionOptions, Context, MediaType};
 
 use super::config::GitConfig;
 use super::model::GitModel;
@@ -95,6 +95,10 @@ impl GitCaptioner {
 }
 
 impl Caption for GitCaptioner {
+    fn media_type(&self) -> MediaType {
+        MediaType::Image
+    }
+
     fn caption<'a>(
         &'a self,
         ctx: &'a Context<'_>,

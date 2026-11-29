@@ -1,7 +1,4 @@
-use nim_ai::{
-    SynthesizeOptions,
-    models::{ModelRef, load},
-};
+use nim_ai::{SynthesizeOptions, models::ModelRef};
 
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -24,7 +21,7 @@ pub async fn run(input: &[&str]) -> nim_error::Result<Vec<u8>> {
 
 pub async fn run_with(input: &[&str], options: Options) -> nim_error::Result<Vec<u8>> {
     options.synthesize.validate()?;
-    let model = load(&options.model).await?;
+    let model = nim_models::load(&options.model).await?;
     let capable = model.as_synthesize().ok_or_else(|| model.cannot("synthesize"))?;
     capable.synthesize(&model.context(), input, options.synthesize).await
 }

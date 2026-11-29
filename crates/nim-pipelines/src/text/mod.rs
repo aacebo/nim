@@ -30,7 +30,7 @@ pub mod defaults {
     }
 
     pub fn summarize() -> models::ModelRef {
-        models::refer(models::qwen2::QUANTIZED_MODEL).expect("built-in model ids are valid")
+        models::refer(nim_models::qwen2::QUANTIZED_MODEL).expect("built-in model ids are valid")
     }
 
     pub fn split() -> models::ModelRef {
@@ -38,6 +38,6 @@ pub mod defaults {
     }
 
     pub fn complete() -> models::ModelRef {
-        models::refer(models::qwen2::QUANTIZED_MODEL).expect("built-in model ids are valid")
+        models::refer(nim_models::qwen2::QUANTIZED_MODEL).expect("built-in model ids are valid")
     }
 }

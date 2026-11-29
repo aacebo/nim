@@ -1,9 +1,11 @@
 use crate::{
-    Context,
+    Context, MediaType,
     types::{Classification, Span},
 };
 
 pub trait Classify: Send + Sync {
+    fn media_type(&self) -> MediaType;
+
     fn classify<'a>(
         &'a self,
         ctx: &'a Context<'_>,
@@ -17,15 +19,6 @@ pub enum ClassifyMode {
     #[default]
     Whole,
     Regions,
-}
-
-#[derive(Debug, Copy, Clone)]
-pub enum ClassifyMedia {
-    Text,
-    #[cfg(feature = "vision")]
-    Image,
-    #[cfg(feature = "audio")]
-    Audio,
 }
 
 #[derive(Debug, Clone)]

@@ -18,6 +18,10 @@ impl HttpRepository {
 }
 
 impl Repository for HttpRepository {
+    fn list<'a>(&'a self) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Asset>>> {
+        Box::pin(async move { Err(nim_error::Diagnostic::message("HTTP repository listing is not supported")) })
+    }
+
     fn exists<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, bool> {
         Box::pin(async move { self.resolve(path).await.is_ok() })
     }

@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use candle_nn::VarBuilder;
 
 use nim_ai::types::{Classification, Span, TimeRange};
-use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context};
+use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, MediaType};
 
 use super::config::Cnn8RnnConfig;
 use super::model::Cnn8RnnModel;
@@ -25,6 +25,10 @@ impl Cnn8RnnClassifier {
 }
 
 impl Classify for Cnn8RnnClassifier {
+    fn media_type(&self) -> MediaType {
+        MediaType::Audio
+    }
+
     fn classify<'a>(
         &'a self,
         ctx: &'a Context<'_>,

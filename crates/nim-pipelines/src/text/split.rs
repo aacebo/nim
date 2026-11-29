@@ -1,8 +1,5 @@
 use nim_ai::types::{TextOutput, Word};
-use nim_ai::{
-    SplitOptions,
-    models::{ModelRef, load},
-};
+use nim_ai::{SplitOptions, models::ModelRef};
 
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -24,7 +21,7 @@ pub async fn run(input: &str) -> nim_error::Result<Vec<TextOutput>> {
 }
 
 pub async fn run_with(input: &str, options: Options) -> nim_error::Result<Vec<TextOutput>> {
-    let model = load(&options.model).await?;
+    let model = nim_models::load(&options.model).await?;
     let capable = model.as_split().ok_or_else(|| model.cannot("split"))?;
     capable.split(&model.context(), input, options.split).await
 }
@@ -34,7 +31,7 @@ pub async fn run_delimited(input: &str) -> nim_error::Result<Vec<Word>> {
 }
 
 pub async fn run_delimited_with(input: &str, options: Options) -> nim_error::Result<Vec<Word>> {
-    let model = load(&options.model).await?;
+    let model = nim_models::load(&options.model).await?;
     let capable = model.as_split().ok_or_else(|| model.cannot("split"))?;
     capable.split_delimited(&model.context(), input, options.split).await
 }

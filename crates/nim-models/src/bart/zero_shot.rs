@@ -6,7 +6,7 @@ use tokenizers::{TruncationParams, TruncationStrategy};
 
 use nim_ai::tasks::zero_shot::{self, softmax};
 use nim_ai::types::{Classification, Offset, Span};
-use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, models::Forward};
+use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, MediaType, models::Forward};
 
 use super::config::BartConfig;
 use super::decoder::BartDecoder;
@@ -212,6 +212,10 @@ impl Forward for BartZeroShotClassifier {
 }
 
 impl Classify for BartZeroShotClassifier {
+    fn media_type(&self) -> MediaType {
+        MediaType::Text
+    }
+
     fn classify<'a>(
         &'a self,
         ctx: &'a Context<'_>,

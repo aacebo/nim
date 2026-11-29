@@ -13,8 +13,8 @@ workspace = true
 
 [features]
 default = []
-audio = ["nim-ai/audio"]
-vision = ["nim-ai/vision"]
+audio = ["nim-ai/audio", "nim-pipelines/audio", "nim-models/audio"]
+vision = ["nim-ai/vision", "nim-pipelines/vision", "nim-models/vision"]
 
 [dependencies]
 chrono = { workspace = true }
@@ -26,6 +26,8 @@ mime_guess = { workspace = true }
 serde_json = { workspace = true }
 
 nim-ai = { workspace = true }
+nim-models = { workspace = true }
+nim-pipelines = { workspace = true }
 nim-chat = { workspace = true }
 nim-error = { workspace = true }
 nim-state = { workspace = true }

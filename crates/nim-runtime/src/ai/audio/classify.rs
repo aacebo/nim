@@ -1,10 +1,11 @@
-use nim_ai::{models::ModelRef, types::Classification};
+use nim_ai::{ClassifyMode, models::ModelRef, types::Classification};
 
 use crate::{TaskOptions, TaskSource, ai::AudioPipelines, task_run};
 
 #[derive(Debug, Clone)]
 pub struct AudioClassifyOptions {
     pub model: ModelRef,
+    pub mode: ClassifyMode,
     pub min_score: f64,
     pub limit: Option<usize>,
     pub labels: Option<Vec<String>>,
@@ -15,10 +16,11 @@ pub struct AudioClassifyOptions {
 
 impl Default for AudioClassifyOptions {
     fn default() -> Self {
-        let options = nim_ai::pipelines::audio::classify::Options::default();
+        let options = nim_pipelines::audio::classify::Options::default();
 
         Self {
             model: options.model,
+            mode: options.mode,
             min_score: options.min_score,
             limit: options.limit,
             labels: options.labels,
@@ -29,10 +31,11 @@ impl Default for AudioClassifyOptions {
     }
 }
 
-impl From<AudioClassifyOptions> for nim_ai::pipelines::audio::classify::Options {
+impl From<AudioClassifyOptions> for nim_pipelines::audio::classify::Options {
     fn from(options: AudioClassifyOptions) -> Self {
         Self {
             model: options.model,
+            mode: options.mode,
             min_score: options.min_score,
             limit: options.limit,
             labels: options.labels,
@@ -56,7 +59,7 @@ impl<'a> AudioPipelines<'a> {
 
         let out = task_run!(self, "audio_classify", &options, {
             let input = input.iter().map(|v| v.as_ref()).collect::<Vec<_>>();
-            nim_ai::pipelines::audio::classify::run_with(&input, options.into()).await
+            nim_pipelines::audio::classify::run_with(&input, options.into()).await
         })?;
 
         Ok(out)

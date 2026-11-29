@@ -1,5 +1,5 @@
 use nim_ai::SummarizeOptions;
-use nim_ai::models::{ModelRef, load};
+use nim_ai::models::ModelRef;
 use nim_ai::tasks;
 use nim_ai::types::Artifact;
 
@@ -32,7 +32,7 @@ pub async fn run(input: &[&[u8]]) -> nim_error::Result<Vec<Artifact>> {
 
 #[tracing::instrument(skip_all, fields(batch_size = input.len()), err)]
 pub async fn run_with(input: &[&[u8]], options: Options) -> nim_error::Result<Vec<Artifact>> {
-    let model = load(&options.model).await?;
+    let model = nim_models::load(&options.model).await?;
     let capable = model.as_summarize().ok_or_else(|| model.cannot("summarize"))?;
     let summary_options = SummarizeOptions {
         beams: options.beams,

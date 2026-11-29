@@ -14,7 +14,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         .summarize(
             &[content.as_str()],
             nim::runtime::ai::TextSummarizeOptions {
-                embedding: nim::ai::pipelines::text::embeddings::Options {
+                embedding: nim::pipelines::text::embeddings::Options {
                     model: nim::ai::models::refer("unsloth/embeddinggemma-300m")?,
                     embedding: nim::ai::EmbedOptions {
                         mode: nim::ai::EmbedMode::Document,
@@ -63,6 +63,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
                         ..Default::default()
                     },
                     model: nim::ai::models::refer("dbmdz/bert-base-cased-finetuned-conll03-english")?,
+                    mode: nim::ai::ClassifyMode::Regions,
                     min_score: 0.7,
                     ..Default::default()
                 },
@@ -86,6 +87,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
                         ..Default::default()
                     },
                     model: nim::ai::models::refer("sentence-transformers/all-MiniLM-L6-v2")?,
+                    mode: nim::ai::ClassifyMode::Regions,
                     min_score: 0.7,
                     ..Default::default()
                 },
@@ -137,6 +139,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
                             ..Default::default()
                         },
                         model: nim::ai::models::refer("valhalla/distilbart-mnli-12-3")?,
+                        mode: nim::ai::ClassifyMode::Regions,
                         labels: Some(vec![
                             nim::state::Label::Entity.as_classify_label().to_string(),
                             nim::state::Label::Valence.as_classify_label().to_string(),

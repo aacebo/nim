@@ -257,7 +257,8 @@ mod capability_tests {
     #[tokio::test]
     async fn complete_and_summarize_validate_options_and_batch_size() {
         let device = Device::Cpu;
-        let ctx = Context::new(None, &device, "test");
+        let model = crate::models::refer("test").unwrap();
+        let ctx = Context::new(None, &device, &model);
         let input = [b"input".as_slice()];
         let options = Chat::default();
         assert!(complete(&TestModel, &ctx, options).await.is_ok());

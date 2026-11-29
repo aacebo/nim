@@ -5,7 +5,7 @@ use crate::{TaskOptions, TaskSource, ai::AudioPipelines, task_run};
 #[derive(Debug, Clone)]
 pub struct AudioCaptionsOptions {
     pub model: ModelRef,
-    pub embedding: nim_ai::pipelines::text::embeddings::Options,
+    pub embedding: nim_pipelines::text::embeddings::Options,
     pub beams: Option<usize>,
     pub max_tokens: Option<usize>,
     pub task: TaskOptions,
@@ -13,7 +13,7 @@ pub struct AudioCaptionsOptions {
 
 impl Default for AudioCaptionsOptions {
     fn default() -> Self {
-        let options = nim_ai::pipelines::audio::captions::Options::default();
+        let options = nim_pipelines::audio::captions::Options::default();
 
         Self {
             model: options.model,
@@ -25,7 +25,7 @@ impl Default for AudioCaptionsOptions {
     }
 }
 
-impl From<AudioCaptionsOptions> for nim_ai::pipelines::audio::captions::Options {
+impl From<AudioCaptionsOptions> for nim_pipelines::audio::captions::Options {
     fn from(options: AudioCaptionsOptions) -> Self {
         Self {
             model: options.model,
@@ -50,7 +50,7 @@ impl<'a> AudioPipelines<'a> {
 
         let out = task_run!(self, "audio_captions", &options, {
             let input = input.iter().map(|v| v.as_ref()).collect::<Vec<_>>();
-            nim_ai::pipelines::audio::captions::run_with(&input, options.into()).await
+            nim_pipelines::audio::captions::run_with(&input, options.into()).await
         })?;
 
         Ok(out)

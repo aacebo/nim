@@ -11,7 +11,9 @@ use nim_chat::{
     format::chatml::ChatML,
 };
 
-use nim_ai::{Complete, Context, Summarize, SummarizeOptions, models::qwen::QwenSampler, types::TextOutput};
+use nim_ai::{Complete, Context, Summarize, SummarizeOptions, types::TextOutput};
+
+use crate::qwen::QwenSampler;
 
 pub struct Qwen2Generator {
     model: Mutex<Qwen2Runtime>,

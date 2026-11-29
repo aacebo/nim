@@ -1,9 +1,6 @@
 use nim_ai::tasks;
 use nim_ai::types::Artifact;
-use nim_ai::{
-    TranscribeOptions,
-    models::{ModelRef, load},
-};
+use nim_ai::{TranscribeOptions, models::ModelRef};
 
 use crate::text;
 
@@ -33,7 +30,7 @@ pub async fn run(input: &[&[u8]]) -> nim_error::Result<Vec<Artifact>> {
 
 #[tracing::instrument(skip_all, fields(batch_size = input.len()), err)]
 pub async fn run_with(input: &[&[u8]], options: Options) -> nim_error::Result<Vec<Artifact>> {
-    let model = load(&options.model).await?;
+    let model = nim_models::load(&options.model).await?;
     let capable = model.as_transcribe().ok_or_else(|| model.cannot("transcribe"))?;
     let transcript_options = TranscribeOptions {
         beams: options.beams,

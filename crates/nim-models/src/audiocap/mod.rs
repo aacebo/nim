@@ -1,3 +1,8 @@
+use std::sync::Arc;
+
+use nim_ai::models::{Model, ModelBuilder, ModelRef};
+use nim_ai::resources::Repository;
+
 mod captioner;
 mod config;
 mod model;
@@ -6,15 +11,17 @@ mod processor;
 pub use captioner::AudioCapCaptioner;
 pub use config::AudioCapConfig;
 
-use nim_ai::clients::hf::HuggingFace;
-use nim_ai::models::ModelId;
-use nim_ai::models::Tokenizer;
-use nim_ai::resources::{DataSource, Repository};
-
-pub async fn tokenizer() -> nim_error::Result<Tokenizer> {
-    use std::path::Path;
-
-    let id = "wsntxxn/audiocaps-simple-tokenizer".parse::<ModelId>()?;
-    let repo = HuggingFace.load(&id)?;
-    Tokenizer::from_file(repo.resolve(Path::new("tokenizer.json")).await?.local_path()?)
+pub async fn load(model: &ModelRef, repo: &dyn Repository) -> nim_error::Result<Model> {
+    let device = crate::files::device()?;
+    let meta = crate::files::json(repo, "config.json").await?;
+    let config = crate::files::json(repo, "config.json").await?;
+    let capable = AudioCapCaptioner::new(config, crate::files::vars(repo, &device).await?)?;
+    let id = "wsntxxn/audiocaps-simple-tokenizer".parse()?;
+    let tokenizer_repo = nim_ai::clients::hf::HuggingFaceRepository::new(&id)?;
+    Ok(ModelBuilder::new(model.clone())
+        .device(device)
+        .config(meta)
+        .tokenizer(crate::files::tokenizer(&tokenizer_repo).await?)
+        .captioner(Arc::new(capable))
+        .build())
 }

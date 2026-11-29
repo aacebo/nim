@@ -3,8 +3,6 @@ use std::str::FromStr;
 use crate::models::ModelId;
 use crate::resources::{Resource, Uri};
 
-/// A model whose weights we load and run ourselves. Every variant has weights, so `repository`
-/// and `loader` are total -- a model with no weights cannot be built as a `LocalModel`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ModelRef {
     Hub(ModelId),

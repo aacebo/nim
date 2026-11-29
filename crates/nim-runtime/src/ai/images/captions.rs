@@ -5,7 +5,7 @@ use crate::{TaskOptions, TaskSource, ai::ImagePipelines, task_run};
 #[derive(Debug, Clone)]
 pub struct ImageCaptionsOptions {
     pub model: ModelRef,
-    pub embedding: nim_ai::pipelines::text::embeddings::Options,
+    pub embedding: nim_pipelines::text::embeddings::Options,
     pub beams: Option<usize>,
     pub max_tokens: Option<usize>,
     pub task: TaskOptions,
@@ -13,7 +13,7 @@ pub struct ImageCaptionsOptions {
 
 impl Default for ImageCaptionsOptions {
     fn default() -> Self {
-        let options = nim_ai::pipelines::images::captions::Options::default();
+        let options = nim_pipelines::images::captions::Options::default();
 
         Self {
             model: options.model,
@@ -25,7 +25,7 @@ impl Default for ImageCaptionsOptions {
     }
 }
 
-impl From<ImageCaptionsOptions> for nim_ai::pipelines::images::captions::Options {
+impl From<ImageCaptionsOptions> for nim_pipelines::images::captions::Options {
     fn from(options: ImageCaptionsOptions) -> Self {
         Self {
             model: options.model,
@@ -50,7 +50,7 @@ impl<'a> ImagePipelines<'a> {
 
         let out = task_run!(self, "images_captions", &options, {
             let input = input.iter().map(|v| v.as_ref()).collect::<Vec<_>>();
-            nim_ai::pipelines::images::captions::run_with(&input, options.into()).await
+            nim_pipelines::images::captions::run_with(&input, options.into()).await
         })?;
 
         Ok(out)

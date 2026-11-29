@@ -15,7 +15,7 @@ pub struct TextSplitOptions {
 
 impl Default for TextSplitOptions {
     fn default() -> Self {
-        let options = nim_ai::pipelines::text::split::Options::default();
+        let options = nim_pipelines::text::split::Options::default();
 
         Self {
             model: options.model,
@@ -25,7 +25,7 @@ impl Default for TextSplitOptions {
     }
 }
 
-impl From<TextSplitOptions> for nim_ai::pipelines::text::split::Options {
+impl From<TextSplitOptions> for nim_pipelines::text::split::Options {
     fn from(options: TextSplitOptions) -> Self {
         Self {
             model: options.model,
@@ -44,7 +44,7 @@ impl<'a> TextPipelines<'a> {
         }
 
         let out = task_run!(self, "text_split", &options, {
-            nim_ai::pipelines::text::split::run_with(input, options.into()).await
+            nim_pipelines::text::split::run_with(input, options.into()).await
         })?;
 
         Ok(out)
@@ -59,7 +59,7 @@ impl<'a> TextPipelines<'a> {
         }
 
         let out = task_run!(self, "text_split_delimited", &options, {
-            nim_ai::pipelines::text::split::run_delimited_with(input, options.into()).await
+            nim_pipelines::text::split::run_delimited_with(input, options.into()).await
         })?;
 
         Ok(out)

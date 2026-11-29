@@ -2,7 +2,7 @@ use candle_core::Tensor;
 use candle_nn::{Linear, Module, VarBuilder, linear, ops};
 
 use nim_ai::types::{Classification, Span};
-use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, models::Forward};
+use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, MediaType, models::Forward};
 
 use super::config::MobileNetConfig;
 use super::model::MobileNetV2;
@@ -39,6 +39,10 @@ impl Forward for MobileNetClassifier {
 }
 
 impl Classify for MobileNetClassifier {
+    fn media_type(&self) -> MediaType {
+        MediaType::Image
+    }
+
     fn classify<'a>(
         &'a self,
         ctx: &'a Context<'_>,

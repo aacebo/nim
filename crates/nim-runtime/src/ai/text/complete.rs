@@ -13,7 +13,7 @@ pub struct TextCompleteOptions {
 
 impl Default for TextCompleteOptions {
     fn default() -> Self {
-        let options = nim_ai::pipelines::text::complete::Options::default();
+        let options = nim_pipelines::text::complete::Options::default();
 
         Self {
             model: options.model,
@@ -24,7 +24,7 @@ impl Default for TextCompleteOptions {
     }
 }
 
-impl From<TextCompleteOptions> for nim_ai::pipelines::text::complete::Options {
+impl From<TextCompleteOptions> for nim_pipelines::text::complete::Options {
     fn from(options: TextCompleteOptions) -> Self {
         Self {
             model: options.model,
@@ -58,7 +58,7 @@ impl<'a> TextPipelines<'a> {
         }
 
         let out = task_run!(self, "text_complete", &options, {
-            nim_ai::pipelines::text::complete::run(options.into()).await
+            nim_pipelines::text::complete::run(options.into()).await
         })?;
 
         Ok(out)

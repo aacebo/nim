@@ -3,7 +3,7 @@ use candle_nn::{Linear, Module, VarBuilder, ops};
 
 use nim_ai::tasks::{aggregation, classification, decode_entities};
 use nim_ai::types::Classification;
-use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, models::Forward};
+use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, MediaType, models::Forward};
 
 use super::config::BertConfig;
 use super::model::Bert;
@@ -97,6 +97,10 @@ impl Forward for BertClassifier {
 }
 
 impl Classify for BertClassifier {
+    fn media_type(&self) -> MediaType {
+        MediaType::Text
+    }
+
     fn classify<'a>(
         &'a self,
         ctx: &'a Context<'_>,

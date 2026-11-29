@@ -31,7 +31,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
         .captions(
             &[bytes.as_slice()],
             nim::runtime::ai::AudioCaptionsOptions {
-                embedding: nim::ai::pipelines::text::embeddings::Options {
+                embedding: nim::pipelines::text::embeddings::Options {
                     model: nim::ai::models::refer("unsloth/embeddinggemma-300m")?,
                     embedding: nim::ai::EmbedOptions {
                         mode: nim::ai::EmbedMode::Document,
@@ -192,6 +192,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                         ..Default::default()
                     },
                     model: nim::ai::models::refer("valhalla/distilbart-mnli-12-3")?,
+                    mode: nim::ai::ClassifyMode::Regions,
                     labels: Some(vec![
                         nim::state::Label::Entity.as_classify_label().to_string(),
                         nim::state::Label::Valence.as_classify_label().to_string(),

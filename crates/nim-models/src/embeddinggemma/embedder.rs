@@ -1,6 +1,6 @@
 use candle_core::Tensor;
 
-use nim_ai::{Context, Embed, EmbedMode, EmbedOptions, models::Loader};
+use nim_ai::{Context, Embed, EmbedMode, EmbedOptions, resources::Repository};
 
 use super::model;
 
@@ -11,9 +11,9 @@ pub struct EmbeddingGemmaEmbedder {
 }
 
 impl EmbeddingGemmaEmbedder {
-    pub async fn new(loader: &Loader) -> nim_error::Result<Self> {
-        let config: model::EmbeddingGemmaConfig = loader.config().await?;
-        let vars = loader.vars().await?;
+    pub async fn new(repo: &dyn Repository, device: &candle_core::Device) -> nim_error::Result<Self> {
+        let config: model::EmbeddingGemmaConfig = crate::files::json(repo, "config.json").await?;
+        let vars = crate::files::vars(repo, device).await?;
         let vars = if vars.contains_tensor("embed_tokens.weight") {
             vars.rename_f(|name: &str| name.strip_prefix("model.").unwrap_or(name).to_string())
         } else {
@@ -30,12 +30,9 @@ impl EmbeddingGemmaEmbedder {
                 bias: bool,
             }
 
-            let config: DenseConfig = loader.json(&format!("{path}/config.json")).await?;
-            let file = loader
-                .resolve(std::path::Path::new(&format!("{path}/model.safetensors")))
-                .await?;
-            let vars =
-                unsafe { candle_nn::VarBuilder::from_mmaped_safetensors(&[file], candle_core::DType::F32, loader.device()) }?;
+            let config: DenseConfig = crate::files::json(repo, &format!("{path}/config.json")).await?;
+            let file = crate::files::resolve(repo, &format!("{path}/model.safetensors")).await?;
+            let vars = unsafe { candle_nn::VarBuilder::from_mmaped_safetensors(&[file], candle_core::DType::F32, device) }?;
             dense.push(candle_nn::linear_b(
                 config.in_features,
                 config.out_features,

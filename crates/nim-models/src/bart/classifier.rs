@@ -5,7 +5,7 @@ use candle_nn::{Embedding, Linear, Module, VarBuilder, embedding, ops};
 
 use nim_ai::tasks::{aggregation, classification, decode_entities};
 use nim_ai::types::Classification;
-use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, models::Forward};
+use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, MediaType, models::Forward};
 
 use super::config::BartConfig;
 use super::encoder::BartEncoder;
@@ -108,6 +108,10 @@ impl Forward for BartClassifier {
 }
 
 impl Classify for BartClassifier {
+    fn media_type(&self) -> MediaType {
+        MediaType::Text
+    }
+
     fn classify<'a>(
         &'a self,
         ctx: &'a Context<'_>,

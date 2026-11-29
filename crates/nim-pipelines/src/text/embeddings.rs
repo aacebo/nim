@@ -1,9 +1,6 @@
 use nim_ai::tasks;
 use nim_ai::types::{Artifact, ArtifactContent};
-use nim_ai::{
-    EmbedOptions,
-    models::{ModelRef, load},
-};
+use nim_ai::{EmbedOptions, models::ModelRef};
 
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -31,7 +28,7 @@ pub async fn run_with(input: &[&[u8]], options: Options) -> nim_error::Result<Ve
         .iter()
         .map(|bytes| std::str::from_utf8(bytes).map_err(nim_error::Diagnostic::from))
         .collect::<Result<Vec<_>, _>>()?;
-    let model = load(&options.model).await?;
+    let model = nim_models::load(&options.model).await?;
     let capable = model.as_embed().ok_or_else(|| model.cannot("embed"))?;
     let out = tasks::embed_with(capable, &model.context(), input, &options.embedding).await?;
     let artifacts: Vec<Artifact> = out

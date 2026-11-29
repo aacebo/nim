@@ -5,7 +5,7 @@ use hf_hub::{Cache, CacheRepo, Repo};
 
 use crate::clients::download::Download;
 use crate::models::ModelId;
-use crate::resources::{Asset, AssetData, AssetFile, Repository, Resource, Uri, cache};
+use crate::resources::{Asset, AssetData, Repository, Resource, Uri, cache};
 
 pub struct HuggingFaceRepository {
     repo: Box<ApiRepo>,
@@ -40,7 +40,7 @@ impl Repository for HuggingFaceRepository {
             let mut assets = Vec::new();
 
             for file in self.repo.info().await?.siblings {
-                assets.push(Asset::File(AssetFile::new(self.repo.get(&file.rfilename).await?)));
+                assets.push(Asset::file(file.rfilename));
             }
 
             Ok(assets)

@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use candle_nn::VarBuilder;
 
 use nim_ai::types::TextOutput;
-use nim_ai::{Caption, CaptionOptions, Context};
+use nim_ai::{Caption, CaptionOptions, Context, MediaType};
 
 use super::config::AudioCapConfig;
 use super::model::AudioCapModel;
@@ -111,6 +111,10 @@ impl AudioCapCaptioner {
 }
 
 impl Caption for AudioCapCaptioner {
+    fn media_type(&self) -> MediaType {
+        MediaType::Audio
+    }
+
     fn caption<'a>(
         &'a self,
         ctx: &'a Context<'_>,

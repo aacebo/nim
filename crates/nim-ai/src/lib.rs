@@ -31,6 +31,13 @@ pub use synthesize::*;
 #[cfg(feature = "audio")]
 pub use transcribe::*;
 
-pub trait Load {
-    fn load() -> models::Model;
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum MediaType {
+    Text,
+
+    #[cfg(feature = "vision")]
+    Image,
+
+    #[cfg(feature = "audio")]
+    Audio,
 }

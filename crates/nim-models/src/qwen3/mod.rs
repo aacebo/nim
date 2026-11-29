@@ -1,10 +1,12 @@
+use std::sync::Arc;
+
+use nim_ai::models::{Architecture, Model, ModelBuilder, ModelConfig, ModelRef};
+use nim_ai::resources::Repository;
+
+mod embedder;
 mod generator;
 
-use candle_core::Tensor;
-use candle_transformers::models::qwen3::Config;
-
-use nim_ai::{Context, Embed, EmbedMode, EmbedOptions, models::Loader};
-
+pub use embedder::Qwen3Embedder;
 pub use generator::Qwen3Generator;
 
 pub const MODEL: &str = "Qwen/Qwen3-32B";
@@ -14,105 +16,43 @@ pub const COMPLETION_MODEL: &str = "Qwen/Qwen3-8B";
 pub const COMPLETION_QUANTIZED_MODEL: &str = "Qwen/Qwen3-8B-GGUF";
 pub const COMPLETION_WEIGHTS: &str = "Qwen3-8B-Q4_K_M.gguf";
 
-pub struct Qwen3Embedder {
-    max_position_embeddings: usize,
-    model: candle_transformers::models::qwen3::Model,
-}
+pub async fn load(model: &ModelRef, repo: &dyn Repository) -> nim_error::Result<Model> {
+    let device = crate::files::device()?;
+    let companion;
+    let quantized = matches!(model, ModelRef::Hub(id) if id.to_string().ends_with("-GGUF"));
+    let source: &dyn Repository = if let ModelRef::Hub(id) = model
+        && let Some(base) = id.to_string().strip_suffix("-GGUF")
+    {
+        companion = crate::files::repository(&base.parse()?)?;
+        companion.as_ref()
+    } else {
+        repo
+    };
 
-impl Qwen3Embedder {
-    pub async fn new(loader: &Loader) -> nim_error::Result<Self> {
-        let config: Config = loader.config().await?;
-        let vars = loader.vars().await?;
-        let vars = if vars.contains_tensor("embed_tokens.weight") {
-            vars.rename_f(|name: &str| name.strip_prefix("model.").unwrap_or(name).to_string())
+    let meta: ModelConfig = crate::files::json(source, "config.json").await?;
+    let mut builder = ModelBuilder::new(model.clone())
+        .device(device.clone())
+        .config(meta.clone())
+        .tokenizer(crate::files::tokenizer(source).await?);
+
+    if meta.architectures.iter().any(|a| matches!(a, Architecture::Qwen3ForCausalLM)) {
+        let config: candle_transformers::models::qwen3::Config = crate::files::json(source, "config.json").await?;
+        let capable = if quantized {
+            let weights = crate::files::gguf(repo, model).await?;
+            Qwen3Generator::quantized(&config, crate::files::resolve(repo, &weights).await?, &device)?
         } else {
-            vars
+            Qwen3Generator::new(&config, crate::files::vars(repo, &device).await?)?
         };
 
-        Ok(Self {
-            max_position_embeddings: config.max_position_embeddings,
-            model: candle_transformers::models::qwen3::Model::new(&config, vars)?,
-        })
-    }
-}
-
-impl Embed for Qwen3Embedder {
-    fn embed<'a>(
-        &'a self,
-        ctx: &'a Context<'_>,
-        input: &'a [&'a [u8]],
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Vec<f32>>>> {
-        Box::pin(async move { self.embed_with(ctx, input, &EmbedOptions::default()).await })
+        let capable = Arc::new(capable);
+        builder = builder.completer(capable.clone()).summarizer(capable);
+    } else if meta.architectures.iter().any(|a| matches!(a, Architecture::Qwen3Model)) && !quantized {
+        builder = builder.embedder(Arc::new(Qwen3Embedder::new(repo, &device).await?));
+    } else {
+        return Err(nim_error::Diagnostic::message(format!(
+            "{model} has an unsupported Qwen3 architecture"
+        )));
     }
 
-    fn embed_with<'a>(
-        &'a self,
-        ctx: &'a Context<'_>,
-        input: &'a [&'a [u8]],
-        options: &'a EmbedOptions,
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Vec<f32>>>> {
-        Box::pin(async move {
-            options.validate()?;
-            let dimensions = options.dimensions.unwrap_or(1024);
-
-            if !(32..=1024).contains(&dimensions) {
-                return Err(nim_error::Diagnostic::message("unsupported embedding dimensions"));
-            }
-
-            let text = input
-                .iter()
-                .map(|bytes| std::str::from_utf8(bytes).map_err(nim_error::Diagnostic::from))
-                .collect::<Result<Vec<_>, _>>()?;
-            let mut tokenizer = ctx.tokenizer()?.clone();
-            tokenizer.with_padding(None);
-            tokenizer
-                .with_truncation(Some(tokenizers::TruncationParams {
-                    max_length: self.max_position_embeddings,
-                    ..Default::default()
-                }))
-                .map_err(nim_error::Diagnostic::message)?;
-            let mut output = Vec::with_capacity(text.len());
-
-            for text in text {
-                let text = match options.mode {
-                    EmbedMode::Raw => text.to_string(),
-                    EmbedMode::Query => format!(
-                        "Instruct: {}\nQuery: {text}",
-                        options
-                            .instruction
-                            .as_deref()
-                            .unwrap_or("Given a web search query, retrieve relevant passages that answer the query")
-                    ),
-                    EmbedMode::Document => text.to_string(),
-                };
-
-                let encoding = tokenizer.encode(text, true).map_err(nim_error::Diagnostic::message)?;
-                let length = encoding.get_ids().len();
-
-                if length == 0 {
-                    return Err(nim_error::Diagnostic::message("embedding input has no tokens"));
-                }
-
-                let ids = Tensor::new(encoding.get_ids(), ctx.device())?.unsqueeze(0)?;
-                let mut model = self.model.clone();
-                let hidden = model.forward(&ids, 0)?;
-                let vector = hidden.narrow(1, length - 1, 1)?;
-                let mut vector = vector.flatten_all()?.to_vec1::<f32>()?;
-                vector.truncate(dimensions);
-                let norm = vector.iter().map(|v| v * v).sum::<f32>().sqrt();
-
-                if !norm.is_finite() || norm == 0.0 {
-                    return Err(nim_error::Diagnostic::message("invalid embedding norm"));
-                }
-
-                for value in &mut vector {
-                    *value /= norm;
-                }
-
-                output.push(vector);
-            }
-
-            Ok(output)
-        })
-    }
+    Ok(builder.build())
 }

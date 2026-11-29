@@ -4,7 +4,7 @@ use candle_core::Tensor;
 use candle_nn::VarBuilder;
 
 use nim_ai::types::TextOutput;
-use nim_ai::{Caption, CaptionOptions, Context};
+use nim_ai::{Caption, CaptionOptions, Context, MediaType};
 
 use super::config::WhisperConfig;
 use super::model::WhisperModel;
@@ -142,6 +142,10 @@ impl WhisperCaptioner {
 }
 
 impl Caption for WhisperCaptioner {
+    fn media_type(&self) -> MediaType {
+        MediaType::Audio
+    }
+
     fn caption<'a>(
         &'a self,
         ctx: &'a Context<'_>,

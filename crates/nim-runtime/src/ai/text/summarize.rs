@@ -5,7 +5,7 @@ use crate::{TaskOptions, TaskSource, ai::TextPipelines, task_run};
 #[derive(Debug, Clone)]
 pub struct TextSummarizeOptions {
     pub model: ModelRef,
-    pub embedding: nim_ai::pipelines::text::embeddings::Options,
+    pub embedding: nim_pipelines::text::embeddings::Options,
     pub beams: Option<usize>,
     pub max_tokens: Option<usize>,
     pub task: TaskOptions,
@@ -13,7 +13,7 @@ pub struct TextSummarizeOptions {
 
 impl Default for TextSummarizeOptions {
     fn default() -> Self {
-        let options = nim_ai::pipelines::text::summarize::Options::default();
+        let options = nim_pipelines::text::summarize::Options::default();
 
         Self {
             model: options.model,
@@ -25,7 +25,7 @@ impl Default for TextSummarizeOptions {
     }
 }
 
-impl From<TextSummarizeOptions> for nim_ai::pipelines::text::summarize::Options {
+impl From<TextSummarizeOptions> for nim_pipelines::text::summarize::Options {
     fn from(options: TextSummarizeOptions) -> Self {
         Self {
             model: options.model,
@@ -50,7 +50,7 @@ impl<'a> TextPipelines<'a> {
 
         let out = task_run!(self, "text_summarize", &options, {
             let input = input.iter().map(|v| v.as_ref().as_bytes()).collect::<Vec<_>>();
-            nim_ai::pipelines::text::summarize::run_with(&input, options.into()).await
+            nim_pipelines::text::summarize::run_with(&input, options.into()).await
         })?;
 
         Ok(out)

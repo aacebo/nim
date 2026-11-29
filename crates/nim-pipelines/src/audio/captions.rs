@@ -1,9 +1,7 @@
+use nim_ai::MediaType;
 use nim_ai::tasks;
 use nim_ai::types::Artifact;
-use nim_ai::{
-    CaptionOptions,
-    models::{ModelRef, load},
-};
+use nim_ai::{CaptionOptions, models::ModelRef};
 
 use crate::text;
 use crate::text::embeddings::Options as EmbeddingOptions;
@@ -34,8 +32,12 @@ pub async fn run(input: &[&[u8]]) -> nim_error::Result<Vec<Artifact>> {
 
 #[tracing::instrument(skip_all, fields(batch_size = input.len()), err)]
 pub async fn run_with(input: &[&[u8]], options: Options) -> nim_error::Result<Vec<Artifact>> {
-    let model = load(&options.model).await?;
-    let capable = model.as_audio_caption().ok_or_else(|| model.cannot("caption"))?;
+    let model = nim_models::load(&options.model).await?;
+    let capable = model.as_caption().ok_or_else(|| model.cannot("caption"))?;
+
+    if capable.media_type() != MediaType::Audio {
+        return Err(model.cannot("caption"));
+    }
     let caption_options = CaptionOptions {
         beams: options.beams,
         max_tokens: options.max_tokens,

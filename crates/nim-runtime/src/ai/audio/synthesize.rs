@@ -11,7 +11,7 @@ pub struct AudioSynthesizeOptions {
 
 impl Default for AudioSynthesizeOptions {
     fn default() -> Self {
-        let options = nim_ai::pipelines::audio::synthesize::Options::default();
+        let options = nim_pipelines::audio::synthesize::Options::default();
 
         Self {
             model: options.model,
@@ -21,7 +21,7 @@ impl Default for AudioSynthesizeOptions {
     }
 }
 
-impl From<AudioSynthesizeOptions> for nim_ai::pipelines::audio::synthesize::Options {
+impl From<AudioSynthesizeOptions> for nim_pipelines::audio::synthesize::Options {
     fn from(options: AudioSynthesizeOptions) -> Self {
         Self {
             model: options.model,
@@ -44,7 +44,7 @@ impl<'a> AudioPipelines<'a> {
 
         let out = task_run!(self, "audio_synthesize", &options, {
             let input = input.iter().map(|value| value.as_ref()).collect::<Vec<_>>();
-            nim_ai::pipelines::audio::synthesize::run_with(&input, options.into()).await
+            nim_pipelines::audio::synthesize::run_with(&input, options.into()).await
         })?;
 
         Ok(out)

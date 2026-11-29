@@ -1,6 +1,6 @@
 use candle_transformers::models::parler_tts::Config;
 
-use nim_ai::models::{Loader, ModelRef};
+use nim_ai::{models::ModelRef, resources::Repository};
 
 #[derive(Debug, Clone)]
 pub struct ParlerConfig {
@@ -9,8 +9,8 @@ pub struct ParlerConfig {
 }
 
 impl ParlerConfig {
-    pub async fn new(loader: &Loader) -> nim_error::Result<Self> {
-        let mut value: serde_json::Value = loader.config().await?;
+    pub async fn new(repo: &dyn Repository) -> nim_error::Result<Self> {
+        let mut value: serde_json::Value = crate::files::json(repo, "config.json").await?;
         let encoder = value
             .get_mut("audio_encoder")
             .and_then(serde_json::Value::as_object_mut)

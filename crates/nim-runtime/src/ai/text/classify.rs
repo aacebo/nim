@@ -1,10 +1,11 @@
-use nim_ai::{models::ModelRef, types::Classification};
+use nim_ai::{ClassifyMode, models::ModelRef, types::Classification};
 
 use crate::{TaskOptions, TaskSource, ai::TextPipelines, task_run};
 
 #[derive(Debug, Clone)]
 pub struct TextClassifyOptions {
     pub model: ModelRef,
+    pub mode: ClassifyMode,
     pub min_score: f64,
     pub limit: Option<usize>,
     pub labels: Option<Vec<String>>,
@@ -15,10 +16,11 @@ pub struct TextClassifyOptions {
 
 impl Default for TextClassifyOptions {
     fn default() -> Self {
-        let options = nim_ai::pipelines::text::classify::Options::default();
+        let options = nim_pipelines::text::classify::Options::default();
 
         Self {
             model: options.model,
+            mode: options.mode,
             min_score: options.min_score,
             limit: options.limit,
             labels: options.labels,
@@ -29,10 +31,11 @@ impl Default for TextClassifyOptions {
     }
 }
 
-impl From<TextClassifyOptions> for nim_ai::pipelines::text::classify::Options {
+impl From<TextClassifyOptions> for nim_pipelines::text::classify::Options {
     fn from(options: TextClassifyOptions) -> Self {
         Self {
             model: options.model,
+            mode: options.mode,
             min_score: options.min_score,
             limit: options.limit,
             labels: options.labels,
@@ -56,7 +59,7 @@ impl<'a> TextPipelines<'a> {
 
         let out = task_run!(self, "text_classify", &options, {
             let input = input.iter().map(|v| v.as_ref().as_bytes()).collect::<Vec<_>>();
-            nim_ai::pipelines::text::classify::run_with(&input, options.into()).await
+            nim_pipelines::text::classify::run_with(&input, options.into()).await
         })?;
 
         Ok(out)

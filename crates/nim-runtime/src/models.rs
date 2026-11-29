@@ -1,12 +1,15 @@
+use nim_ai::resources::Repository;
+
 pub(crate) async fn assert(
     services: &nim_state::Services<'_>,
     model_ref: &nim_ai::models::ModelRef,
 ) -> nim_error::Result<nim_state::Model> {
-    let model = nim_ai::models::load(model_ref).await?;
+    let model = nim_models::load(model_ref).await?;
     let config = model.config().cloned();
     let source = match model_ref {
-        nim_ai::models::ModelRef::Local(local @ nim_ai::models::LocalModel::Hub(id)) => {
-            let resource = local.repository()?.resolve(std::path::Path::new("")).await?;
+        nim_ai::models::ModelRef::Hub(id) => {
+            let repo = nim_ai::clients::hf::HuggingFaceRepository::new(id)?;
+            let resource = repo.resolve(std::path::Path::new("")).await?;
 
             nim_state::ModelSource::Local(nim_state::LocalModelSource::Hub {
                 id: id.to_string(),
@@ -18,19 +21,12 @@ pub(crate) async fn assert(
                 }),
             })
         }
-        nim_ai::models::ModelRef::Local(nim_ai::models::LocalModel::Path(resource)) => {
-            nim_state::ModelSource::Local(nim_state::LocalModelSource::Path {
-                uri: resource.uri.to_string(),
-                format: resource.format.to_string(),
-                path: resource.path.clone(),
-                size: resource.size,
-            })
-        }
-        nim_ai::models::ModelRef::Remote(remote) => nim_state::ModelSource::Remote {
-            provider: remote.provider.to_string(),
-            id: remote.id.to_string(),
-            base_url: remote.base_url.clone(),
-        },
+        nim_ai::models::ModelRef::Path(resource) => nim_state::ModelSource::Local(nim_state::LocalModelSource::Path {
+            uri: resource.uri.to_string(),
+            format: resource.format.to_string(),
+            path: resource.path.clone(),
+            size: resource.size,
+        }),
     };
 
     let model = services

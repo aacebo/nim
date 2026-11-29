@@ -49,7 +49,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         .summarize(
             &[&text],
             nim::runtime::ai::TextSummarizeOptions {
-                embedding: nim::ai::pipelines::text::embeddings::Options {
+                embedding: nim::pipelines::text::embeddings::Options {
                     model: nim::ai::models::refer("unsloth/embeddinggemma-300m")?,
                     embedding: nim::ai::EmbedOptions {
                         mode: nim::ai::EmbedMode::Document,

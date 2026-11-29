@@ -11,7 +11,7 @@ pub struct TextEmbedOptions {
 
 impl Default for TextEmbedOptions {
     fn default() -> Self {
-        let options = nim_ai::pipelines::text::embeddings::Options::default();
+        let options = nim_pipelines::text::embeddings::Options::default();
 
         Self {
             model: options.model,
@@ -21,7 +21,7 @@ impl Default for TextEmbedOptions {
     }
 }
 
-impl From<TextEmbedOptions> for nim_ai::pipelines::text::embeddings::Options {
+impl From<TextEmbedOptions> for nim_pipelines::text::embeddings::Options {
     fn from(options: TextEmbedOptions) -> Self {
         Self {
             model: options.model,
@@ -44,7 +44,7 @@ impl<'a> TextPipelines<'a> {
 
         let out = task_run!(self, "text_embeddings", &options, {
             let input = input.iter().map(|v| v.as_ref().as_bytes()).collect::<Vec<_>>();
-            nim_ai::pipelines::text::embeddings::run_with(&input, options.into()).await
+            nim_pipelines::text::embeddings::run_with(&input, options.into()).await
         })?;
 
         Ok(out)

@@ -109,7 +109,7 @@ prepared volumes. If an existing PostgreSQL container has data in an anonymous
 volume, back it up and restore it into the new named volume before recreating it.
 
 New dependencies, image changes, or uncached models require online preparation
-again. Remote providers and internet URLs still require connectivity. The offline
+again. Internet URLs still require connectivity. The offline
 override disables Cargo networking and image pulls; it preserves local service
 networking and does not block every application's outbound traffic.
 

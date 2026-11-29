@@ -1,4 +1,5 @@
 mod cache;
+mod files;
 
 #[cfg(feature = "audio")]
 pub mod audiocap;
@@ -22,22 +23,80 @@ pub mod qwen3;
 #[cfg(feature = "audio")]
 pub mod whisper;
 
-use cache::*;
+use std::sync::{Arc, LazyLock};
+
+use nim_ai::models::{Architecture, Model, ModelConfig, ModelRef, ModelType};
+
+use cache::Cache;
 
 pub const DEFAULT_MAX_TOKENS: usize = 1024;
-static MODELS: std::sync::LazyLock<Cache<nim_ai::models::Model>> = std::sync::LazyLock::new(Cache::new);
+static MODELS: LazyLock<Cache<Model>> = LazyLock::new(Cache::new);
 
-/// One cache of loaded models, keyed by `(model, api_key)` -- not one per capability. A model used
-/// for two routines now loads its weights once.
 #[tracing::instrument]
-pub async fn load(model: &nim_ai::models::ModelRef) -> nim_error::Result<std::sync::Arc<nim_ai::models::Model>> {
+pub async fn load(model: &ModelRef) -> nim_error::Result<Arc<Model>> {
     MODELS
-        .get_or_build(Key::new(model), async {
-            let device = device()?;
+        .get_or_build(model, async {
+            let repo = files::repository(model)?;
+            let companion;
+            let source = if let ModelRef::Hub(id) = model
+                && let Some(base) = id.to_string().strip_suffix("-GGUF")
+            {
+                companion = files::repository(&base.parse()?)?;
+                companion.as_ref()
+            } else {
+                repo.as_ref()
+            };
 
-            Ok(std::sync::Arc::new(
-                nim_ai::models::Model::new(model, device, candle_core::DType::F32).await?,
-            ))
+            let config: ModelConfig = files::json(source, "config.json").await?;
+
+            #[cfg(feature = "audio")]
+            if config.is_cnn8rnn_audio_classification() {
+                return Ok(Arc::new(cnn8rnn::load(model, repo.as_ref()).await?));
+            }
+
+            #[cfg(feature = "audio")]
+            if config.is_cnn14_audio_captioning() {
+                return Ok(Arc::new(audiocap::load(model, repo.as_ref()).await?));
+            }
+
+            let loaded = match config.model_type {
+                ModelType::Bert => bert::load(model, repo.as_ref()).await?,
+                ModelType::Unknown
+                    if config.architectures.iter().all(|a| {
+                        matches!(
+                            a,
+                            Architecture::BertModel
+                                | Architecture::BertForTokenClassification
+                                | Architecture::BertForSequenceClassification
+                                | Architecture::Other(_)
+                        )
+                    }) =>
+                {
+                    bert::load(model, repo.as_ref()).await?
+                }
+                ModelType::Bart => bart::load(model, repo.as_ref()).await?,
+                ModelType::DistilBert => distilbert::load(model, repo.as_ref()).await?,
+                ModelType::Qwen2 => qwen2::load(model, repo.as_ref()).await?,
+                ModelType::Qwen3 => qwen3::load(model, repo.as_ref()).await?,
+                ModelType::Gemma3Text => embeddinggemma::load(model, repo.as_ref()).await?,
+                #[cfg(feature = "audio")]
+                ModelType::Whisper => whisper::load(model, repo.as_ref()).await?,
+                #[cfg(feature = "audio")]
+                ModelType::ParlerTTS => parler::load(model, repo.as_ref()).await?,
+                #[cfg(feature = "vision")]
+                ModelType::MobileNetV2 => mobilenet::load(model, repo.as_ref()).await?,
+                #[cfg(feature = "vision")]
+                ModelType::Detr => detr::load(model, repo.as_ref()).await?,
+                #[cfg(feature = "vision")]
+                ModelType::Git => git::load(model, repo.as_ref()).await?,
+                other => {
+                    return Err(nim_error::Diagnostic::message(format!(
+                        "{model} has unsupported architecture `{other}`"
+                    )));
+                }
+            };
+
+            Ok(Arc::new(loaded))
         })
         .await
 }

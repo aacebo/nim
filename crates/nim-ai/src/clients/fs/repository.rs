@@ -13,6 +13,24 @@ impl FileSystemRepository {
 }
 
 impl Repository for FileSystemRepository {
+    fn list<'a>(&'a self) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Asset>>> {
+        Box::pin(async move {
+            let mut entries = tokio::fs::read_dir(&self.root).await?;
+            let mut assets = Vec::new();
+
+            while let Some(entry) = entries.next_entry().await? {
+                let path = entry.file_name();
+
+                assets.push(match entry.file_type().await?.is_dir() {
+                    true => Asset::directory(path),
+                    false => Asset::file(path),
+                });
+            }
+
+            Ok(assets)
+        })
+    }
+
     fn exists<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, bool> {
         Box::pin(async move { tokio::fs::try_exists(self.root.join(path)).await.unwrap_or(false) })
     }

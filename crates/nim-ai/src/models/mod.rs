@@ -1,6 +1,5 @@
 mod architecture;
 mod batch;
-mod cache;
 mod model_config;
 mod model_id;
 mod model_ref;
@@ -9,7 +8,6 @@ mod tokenizer;
 
 pub use architecture::*;
 pub use batch::Batch;
-use cache::*;
 pub use model_config::*;
 pub use model_id::*;
 pub use model_ref::*;
@@ -22,8 +20,6 @@ use crate::{Caption, Classify, Complete, Context, Embed, Split, Summarize};
 
 #[cfg(feature = "audio")]
 use crate::{Synthesize, Transcribe};
-
-static MODELS: std::sync::LazyLock<Cache<Model>> = std::sync::LazyLock::new(Cache::new);
 
 pub trait Forward: Send + Sync {
     type Input;
@@ -38,6 +34,15 @@ pub fn id(value: impl AsRef<str>) -> nim_error::Result<ModelId> {
 
 pub fn refer(value: impl AsRef<str>) -> nim_error::Result<ModelRef> {
     value.as_ref().parse::<ModelRef>()
+}
+
+pub fn output_limit(model: &str, context: usize, prompt: usize, requested: Option<usize>) -> nim_error::Result<usize> {
+    let remaining = context
+        .checked_sub(prompt)
+        .filter(|remaining| *remaining > 0)
+        .ok_or_else(|| nim_error::Diagnostic::message(format!("{model} prompt exceeds the available context")))?;
+
+    Ok(requested.unwrap_or(1024).min(remaining))
 }
 
 /// A loaded model plus the tokenizer and device it needs to see text. Lends a [`Context`] per
@@ -90,7 +95,6 @@ impl Model {
         self.summarizer.as_deref()
     }
 
-    #[cfg(any(feature = "audio", feature = "vision"))]
     pub fn as_caption(&self) -> Option<&dyn Caption> {
         self.captioner.as_deref()
     }
@@ -149,7 +153,9 @@ impl ModelBuilder {
             summarizer: None,
             completer: None,
             splitter: None,
+            #[cfg(feature = "audio")]
             transcriber: None,
+            #[cfg(feature = "audio")]
             synthesizer: None,
         }
     }

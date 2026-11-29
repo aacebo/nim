@@ -1,6 +1,6 @@
 use nim_ai::tasks;
 use nim_ai::types::{Classification, Span};
-use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, Embed};
+use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, Embed, MediaType};
 
 pub struct KeyBert<E: Embed> {
     embedder: E,
@@ -23,6 +23,10 @@ impl<E: Embed> Embed for KeyBert<E> {
 }
 
 impl<E: Embed> Classify for KeyBert<E> {
+    fn media_type(&self) -> MediaType {
+        MediaType::Text
+    }
+
     fn classify<'a>(
         &'a self,
         ctx: &'a Context<'_>,

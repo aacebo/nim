@@ -1,6 +1,8 @@
-use crate::{Context, types::TextOutput};
+use crate::{Context, MediaType, types::TextOutput};
 
 pub trait Caption: Send + Sync {
+    fn media_type(&self) -> MediaType;
+
     fn caption<'a>(
         &'a self,
         ctx: &'a Context<'_>,

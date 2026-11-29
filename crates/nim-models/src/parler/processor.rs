@@ -1,7 +1,6 @@
-use candle_core::{DType, Tensor};
+use candle_core::Tensor;
 use tokenizers::Tokenizer;
 
-use nim_ai::models::Loader;
 use nim_ai::{Context, SpeechRate, SynthesizeOptions};
 
 use super::config::ParlerConfig;
@@ -14,13 +13,9 @@ pub struct ParlerProcessor {
 }
 
 impl ParlerProcessor {
-    pub async fn new(loader: &Loader, config: &ParlerConfig, dtype: DType) -> nim_error::Result<Self> {
-        let description_tokenizer = config
-            .description_model
-            .local_or_err()?
-            .loader(loader.device().clone(), dtype)?
-            .tokenizer()
-            .await?;
+    pub async fn new(config: &ParlerConfig) -> nim_error::Result<Self> {
+        let repo = crate::files::repository(&config.description_model)?;
+        let description_tokenizer = crate::files::tokenizer(repo.as_ref()).await?;
 
         Ok(Self { description_tokenizer })
     }

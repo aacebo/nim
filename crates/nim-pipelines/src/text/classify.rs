@@ -1,13 +1,11 @@
 use nim_ai::tasks;
 use nim_ai::types::Classification;
-use nim_ai::{
-    ClassifyMedia, ClassifyOptions,
-    models::{ModelRef, load},
-};
+use nim_ai::{ClassifyMode, ClassifyOptions, MediaType, models::ModelRef};
 
 #[derive(Debug, Clone)]
 pub struct Options {
     pub model: ModelRef,
+    pub mode: ClassifyMode,
     pub min_score: f64,
     pub limit: Option<usize>,
     pub labels: Option<Vec<String>>,
@@ -19,6 +17,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             model: super::defaults::classify(),
+            mode: ClassifyMode::Whole,
             min_score: 0.2,
             limit: None,
             labels: None,
@@ -35,13 +34,13 @@ pub async fn run(input: &[&[u8]]) -> nim_error::Result<Vec<Vec<Classification>>>
 
 #[tracing::instrument(skip_all, fields(batch_size = input.len()), err)]
 pub async fn run_with(input: &[&[u8]], options: Options) -> nim_error::Result<Vec<Vec<Classification>>> {
-    let mut classify_options = ClassifyOptions {
+    let classify_options = ClassifyOptions {
+        mode: options.mode,
         min_score: options.min_score,
         limit: options.limit,
         labels: options.labels.as_deref(),
         multi_label: options.multi_label,
         hypothesis_template: options.hypothesis_template.as_deref().unwrap_or("This example is about {}."),
-        ..Default::default()
     };
 
     classify_options.validate()?;
@@ -50,9 +49,13 @@ pub async fn run_with(input: &[&[u8]], options: Options) -> nim_error::Result<Ve
         return Ok(Vec::new());
     }
 
-    let model = load(&options.model).await?;
-    classify_options.mode = model.classify_mode(ClassifyMedia::Text)?;
+    let model = nim_models::load(&options.model).await?;
     let capable = model.as_classify().ok_or_else(|| model.cannot("classify"))?;
+
+    if capable.media_type() != MediaType::Text {
+        return Err(model.cannot("classify"));
+    }
+
     let mut out = tasks::classify(capable, &model.context(), input, classify_options).await?;
 
     if options.labels.is_none() {

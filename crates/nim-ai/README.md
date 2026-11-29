@@ -1,7 +1,7 @@
 # AI
 
-Artificial intelligence pipelines/models for executing inference tasks on
-different input types like images/audio/text.
+Shared AI types, capabilities, tasks, and resource access for inference.
+Concrete models live in `nim-models`, and composed pipelines live in `nim-pipelines`.
 
 ## Pipelines
 

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use candle_nn::{VarBuilder, ops};
 
 use nim_ai::types::{BoundingBox, Classification, Span};
-use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context};
+use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, MediaType};
 
 use super::{DetrConfig, DetrModel, DetrProcessor};
 
@@ -67,6 +67,10 @@ impl DetrDetector {
 }
 
 impl Classify for DetrDetector {
+    fn media_type(&self) -> MediaType {
+        MediaType::Image
+    }
+
     fn classify<'a>(
         &'a self,
         ctx: &'a Context<'_>,

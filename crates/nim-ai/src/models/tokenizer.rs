@@ -10,34 +10,6 @@ use tokenizers::processors::bert::BertProcessing;
 use tokenizers::processors::template::TemplateProcessing;
 use tokenizers::{AddedToken, Model};
 
-pub struct Tokenizer(tokenizers::Tokenizer);
-
-impl Tokenizer {
-    pub fn from_file(path: impl AsRef<Path>) -> nim_error::Result<Self> {
-        Ok(Self(
-            tokenizers::Tokenizer::from_file(path.as_ref()).map_err(nim_error::Diagnostic::message)?,
-        ))
-    }
-
-    pub fn from_vocab(path: impl AsRef<Path>, lowercase: bool) -> nim_error::Result<Self> {
-        Ok(Self(from_vocab(path, lowercase)?))
-    }
-}
-
-impl std::ops::Deref for Tokenizer {
-    type Target = tokenizers::Tokenizer;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl std::ops::DerefMut for Tokenizer {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
-    }
-}
-
 pub fn from_file(path: impl AsRef<Path>) -> nim_error::Result<tokenizers::Tokenizer> {
     tokenizers::Tokenizer::from_file(path.as_ref()).map_err(nim_error::Diagnostic::message)
 }

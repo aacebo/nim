@@ -6,7 +6,7 @@ mod uri;
 
 use std::path::Path;
 
-pub use asset::{Asset, AssetData, Directory as AssetDirectory, File as AssetFile};
+pub use asset::{Asset, AssetData, AssetDirectory, AssetFile};
 pub use format::Format;
 pub use resource::Resource;
 pub use uri::Uri;

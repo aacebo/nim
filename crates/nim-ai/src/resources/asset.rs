@@ -3,17 +3,17 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Asset {
-    File(File),
-    Directory(Directory),
+    File(AssetFile),
+    Directory(AssetDirectory),
 }
 
 impl Asset {
     pub fn file(path: impl Into<PathBuf>) -> Self {
-        Self::File(File::new(path))
+        Self::File(AssetFile::new(path))
     }
 
     pub fn directory(path: impl Into<PathBuf>) -> Self {
-        Self::Directory(Directory::new(path))
+        Self::Directory(AssetDirectory::new(path))
     }
 
     pub fn path(&self) -> &Path {
@@ -38,14 +38,14 @@ impl Asset {
     }
 }
 
-impl From<File> for Asset {
-    fn from(file: File) -> Self {
+impl From<AssetFile> for Asset {
+    fn from(file: AssetFile) -> Self {
         Self::File(file)
     }
 }
 
-impl From<Directory> for Asset {
-    fn from(dir: Directory) -> Self {
+impl From<AssetDirectory> for Asset {
+    fn from(dir: AssetDirectory) -> Self {
         Self::Directory(dir)
     }
 }
@@ -66,13 +66,13 @@ impl AssetData {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub struct File {
+pub struct AssetFile {
     path: PathBuf,
     name: String,
     ext: Option<String>,
 }
 
-impl File {
+impl AssetFile {
     pub fn new(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
         let name = name_of(&path);
@@ -95,12 +95,12 @@ impl File {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub struct Directory {
+pub struct AssetDirectory {
     path: PathBuf,
     name: String,
 }
 
-impl Directory {
+impl AssetDirectory {
     pub fn new(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
         let name = name_of(&path);

@@ -28,14 +28,14 @@ impl<'a> AudioPipelines<'a> {
     where
         T: AsRef<[u8]>,
     {
-        let model = crate::models::assert(&self._services, &options.model).await?;
+        let model = crate::models::assert(&self.services, &options.model).await?;
         let mut options = options;
 
         if !options.task.sources.contains(&TaskSource::Model(model.id)) {
             options.task.sources.push(TaskSource::Model(model.id));
         }
 
-        let out = task_run!(self, "audio_captions", &options, {
+        let out = task_run!(self, "audio_captions", &options, |task| {
             let input = input.iter().map(|v| v.as_ref()).collect::<Vec<_>>();
             let model = nim_models::load(&options.model).await?;
             let capable = model.as_caption().ok_or_else(|| model.cannot("caption"))?;
@@ -50,20 +50,29 @@ impl<'a> AudioPipelines<'a> {
             };
 
             let captions = nim_ai::tasks::caption(capable, &model.context(), &input, caption_options).await?;
-            let embedding_options = options.embedding;
-            let embedding_model = nim_models::load(&embedding_options.model).await?;
-            let embedder = embedding_model.as_embed().ok_or_else(|| embedding_model.cannot("embed"))?;
-            let text = captions.iter().map(|value| value.text.as_bytes()).collect::<Vec<_>>();
-            let vectors =
-                nim_ai::tasks::embed_with(embedder, &embedding_model.context(), &text, &embedding_options.embedding).await?;
-            let artifacts = vectors
+
+            let text = captions.iter().map(|value| value.text.as_str()).collect::<Vec<_>>();
+            let artifacts = self
+                .text
+                .embed(
+                    &text,
+                    crate::TextEmbedOptions {
+                        model: options.embedding.model,
+                        embedding: options.embedding.embedding,
+                        task: TaskOptions {
+                            parent_id: Some(task.id),
+                            sources: options.task.sources.clone(),
+                        },
+                    },
+                )
+                .await?;
+
+            let artifacts = artifacts
                 .into_iter()
                 .zip(captions)
-                .map(|(vector, value)| nim_ai::types::Artifact {
-                    name: "embedding".to_string(),
-                    value: nim_ai::types::ArtifactContent::text(&value.text),
-                    vector: Some(vector),
-                    confidence: value.confidence,
+                .map(|(mut artifact, value)| {
+                    artifact.confidence = value.confidence;
+                    artifact
                 })
                 .collect::<Vec<_>>();
 

@@ -11,15 +11,15 @@ pub use split::*;
 pub use summarize::*;
 
 pub struct TextPipelines<'a> {
-    _signals: std::sync::Arc<nim_signals::Client>,
-    _services: nim_state::Services<'a>,
+    signals: std::sync::Arc<nim_signals::Client>,
+    services: nim_state::Services<'a>,
 }
 
 impl<'a> TextPipelines<'a> {
     pub fn new(pool: &'a nim_store::PgPool, signals: std::sync::Arc<nim_signals::Client>) -> Self {
         Self {
-            _signals: signals,
-            _services: nim_state::Services::new(pool),
+            signals,
+            services: nim_state::Services::new(pool),
         }
     }
 }

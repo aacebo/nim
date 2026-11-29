@@ -1,3 +1,5 @@
+use crate::text;
+
 mod captions;
 mod classify;
 mod synthesize;
@@ -9,15 +11,17 @@ pub use synthesize::*;
 pub use transcribe::*;
 
 pub struct AudioPipelines<'a> {
-    _signals: std::sync::Arc<nim_signals::Client>,
-    _services: nim_state::Services<'a>,
+    signals: std::sync::Arc<nim_signals::Client>,
+    services: nim_state::Services<'a>,
+    text: text::TextPipelines<'a>,
 }
 
 impl<'a> AudioPipelines<'a> {
     pub fn new(pool: &'a nim_store::PgPool, signals: std::sync::Arc<nim_signals::Client>) -> Self {
         Self {
-            _signals: signals,
-            _services: nim_state::Services::new(pool),
+            text: text::TextPipelines::new(pool, signals.clone()),
+            signals,
+            services: nim_state::Services::new(pool),
         }
     }
 }

@@ -39,9 +39,23 @@ impl From<ModelId> for TaskSource {
 }
 
 macro_rules! task_run {
+    ($runtime:expr, $name:expr, $options:expr, |$task:ident| $run:block) => {{
+        let services = &$runtime.services;
+        let signals = &$runtime.signals;
+        let task = $crate::tasks::start(services, signals, $name, &$options.task).await?;
+        let result: nim_error::Result<_> = async {
+            let $task = &task;
+            let output = $run?;
+            Ok(output)
+        }
+        .await;
+
+        $crate::tasks::complete(services, signals, task, result).await
+    }};
+
     ($runtime:expr, $name:expr, $options:expr, $run:block) => {{
-        let services = &$runtime._services;
-        let signals = &$runtime._signals;
+        let services = &$runtime.services;
+        let signals = &$runtime.signals;
         let task = $crate::tasks::start(services, signals, $name, &$options.task).await?;
         let result: nim_error::Result<_> = async {
             let output = $run?;

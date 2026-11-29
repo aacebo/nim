@@ -39,7 +39,7 @@ impl<'a> TextPipelines<'a> {
     where
         T: AsRef<str>,
     {
-        let model = crate::models::assert(&self._services, &options.model).await?;
+        let model = crate::models::assert(&self.services, &options.model).await?;
         let mut options = options;
 
         if !options.task.sources.contains(&TaskSource::Model(model.id)) {

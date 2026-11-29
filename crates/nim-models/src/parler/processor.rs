@@ -14,7 +14,7 @@ pub struct ParlerProcessor {
 
 impl ParlerProcessor {
     pub async fn new(config: &ParlerConfig) -> nim_error::Result<Self> {
-        let repo = crate::files::repository(&config.description_model)?;
+        let repo = crate::files::repository(&config.description_model).await?;
         let description_tokenizer = crate::files::tokenizer(repo.as_ref()).await?;
 
         Ok(Self { description_tokenizer })

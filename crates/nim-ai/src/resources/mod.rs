@@ -21,7 +21,8 @@ pub trait Repository: Send + Sync {
 }
 
 pub trait DataSource: Send + Sync {
-    type Repository: Repository;
-
-    fn load(&self, id: &ModelId) -> nim_error::Result<Self::Repository>;
+    fn load<'a>(
+        &'a self,
+        id: &'a ModelId,
+    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<std::sync::Arc<dyn Repository>>>;
 }

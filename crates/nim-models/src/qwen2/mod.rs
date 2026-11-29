@@ -18,7 +18,7 @@ pub async fn load(model: &ModelRef, repo: &dyn Repository) -> nim_error::Result<
     let source: &dyn Repository = if let ModelRef::Hub(id) = model
         && let Some(base) = id.to_string().strip_suffix("-GGUF")
     {
-        companion = crate::files::repository(&base.parse()?)?;
+        companion = crate::files::repository(&base.parse()?).await?;
         companion.as_ref()
     } else {
         repo

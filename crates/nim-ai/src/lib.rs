@@ -1,7 +1,6 @@
 mod caption;
 mod chat;
 mod classify;
-pub mod clients;
 mod context;
 mod embed;
 pub mod models;

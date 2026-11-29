@@ -1,5 +1,7 @@
+use std::sync::Arc;
+
 use nim_ai::models::ModelId;
-use nim_ai::resources::{DataSource, Uri};
+use nim_ai::resources::{DataSource, Repository, Uri};
 
 use crate::http::HttpRepository;
 
@@ -14,9 +16,7 @@ impl Http {
 }
 
 impl DataSource for Http {
-    type Repository = HttpRepository;
-
-    fn load(&self, id: &ModelId) -> nim_error::Result<Self::Repository> {
-        Ok(HttpRepository::new(self.base.join(&id.to_string())?))
+    fn load<'a>(&'a self, id: &'a ModelId) -> futures_util::future::BoxFuture<'a, nim_error::Result<Arc<dyn Repository>>> {
+        Box::pin(async move { Ok(Arc::new(HttpRepository::new(self.base.join(&id.to_string())?)) as Arc<dyn Repository>) })
     }
 }

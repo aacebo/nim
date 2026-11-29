@@ -36,12 +36,12 @@ static MODELS: LazyLock<Cache<Model>> = LazyLock::new(Cache::new);
 pub async fn load(model: &ModelRef) -> nim_error::Result<Arc<Model>> {
     MODELS
         .get_or_build(model, async {
-            let repo = files::repository(model)?;
+            let repo = files::repository(model).await?;
             let companion;
             let source = if let ModelRef::Hub(id) = model
                 && let Some(base) = id.to_string().strip_suffix("-GGUF")
             {
-                companion = files::repository(&base.parse()?)?;
+                companion = files::repository(&base.parse()?).await?;
                 companion.as_ref()
             } else {
                 repo.as_ref()

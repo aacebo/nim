@@ -16,6 +16,8 @@ default = []
 ai = ["dep:nim-ai", "dep:nim-models", "dep:nim-pipelines", "dep:nim-io"]
 audio = ["nim-ai?/audio", "nim-models?/audio", "nim-pipelines?/audio"]
 vision = ["nim-ai?/vision", "nim-models?/vision", "nim-pipelines?/vision"]
+hf = ["nim-io?/hf", "nim-models?/hf", "nim-pipelines?/hf"]
+http = ["nim-io?/http", "nim-models?/http", "nim-pipelines?/http"]
 signals = ["dep:nim-signals"]
 
 [dependencies]

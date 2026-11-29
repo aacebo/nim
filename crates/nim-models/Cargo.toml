@@ -15,9 +15,12 @@ workspace = true
 default = []
 audio = ["dep:hound", "dep:rustfft", "nim-ai/audio"]
 vision = ["dep:image", "nim-ai/vision"]
+hf = ["nim-io/hf"]
+http = ["nim-io/http"]
 
 [dependencies]
 nim-ai = { workspace = true }
+nim-io = { workspace = true }
 nim-error = { workspace = true }
 nim-chat = { workspace = true }
 

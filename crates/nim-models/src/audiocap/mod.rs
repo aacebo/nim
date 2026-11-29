@@ -17,11 +17,12 @@ pub async fn load(model: &ModelRef, repo: &dyn Repository) -> nim_error::Result<
     let config = crate::files::json(repo, "config.json").await?;
     let capable = AudioCapCaptioner::new(config, crate::files::vars(repo, &device).await?)?;
     let id = "wsntxxn/audiocaps-simple-tokenizer".parse()?;
-    let tokenizer_repo = nim_ai::clients::hf::HuggingFaceRepository::new(&id)?;
+    let tokenizer_repo = crate::files::repository(&ModelRef::Hub(id)).await?;
+
     Ok(ModelBuilder::new(model.clone())
         .device(device)
         .config(meta)
-        .tokenizer(crate::files::tokenizer(&tokenizer_repo).await?)
+        .tokenizer(crate::files::tokenizer(tokenizer_repo.as_ref()).await?)
         .captioner(Arc::new(capable))
         .build())
 }

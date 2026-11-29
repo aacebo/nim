@@ -1,7 +1,8 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use nim_ai::models::ModelId;
-use nim_ai::resources::DataSource;
+use nim_ai::resources::{DataSource, Repository};
 
 use crate::fs::FileSystemRepository;
 
@@ -16,9 +17,7 @@ impl FileSystem {
 }
 
 impl DataSource for FileSystem {
-    type Repository = FileSystemRepository;
-
-    fn load(&self, id: &ModelId) -> nim_error::Result<Self::Repository> {
-        Ok(FileSystemRepository::new(self.root.join(id.to_string())))
+    fn load<'a>(&'a self, id: &'a ModelId) -> futures_util::future::BoxFuture<'a, nim_error::Result<Arc<dyn Repository>>> {
+        Box::pin(async move { Ok(Arc::new(FileSystemRepository::new(self.root.join(id.to_string()))) as Arc<dyn Repository>) })
     }
 }

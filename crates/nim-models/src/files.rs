@@ -1,18 +1,40 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use candle_core::{DType, Device};
 use candle_nn::VarBuilder;
 use nim_ai::resources::{Asset, AssetData, Repository};
 
-pub fn repository(model: &nim_ai::models::ModelRef) -> nim_error::Result<Box<dyn Repository>> {
+pub async fn repository(model: &nim_ai::models::ModelRef) -> nim_error::Result<Arc<dyn Repository>> {
     use nim_ai::models::ModelRef;
     use nim_ai::resources::Uri;
 
     match model {
-        ModelRef::Hub(id) => Ok(Box::new(nim_ai::clients::hf::HuggingFaceRepository::new(id)?)),
+        ModelRef::Hub(id) => {
+            #[cfg(feature = "hf")]
+            {
+                use nim_ai::resources::DataSource;
+
+                nim_io::hf::HuggingFace.load(id).await
+            }
+            #[cfg(not(feature = "hf"))]
+            {
+                let _ = id;
+                Err(nim_error::Diagnostic::message("Hugging Face support is disabled"))
+            }
+        }
         ModelRef::Resource(resource) => match &resource.uri {
-            Uri::Local(path) => Ok(Box::new(nim_ai::clients::fs::FileSystemRepository::new(path))),
-            Uri::Http(_) => Ok(Box::new(nim_ai::clients::http::HttpRepository::new(resource.uri.clone()))),
+            Uri::Local(path) => Ok(Arc::new(nim_io::fs::FileSystemRepository::new(path))),
+            Uri::Http(_) => {
+                #[cfg(feature = "http")]
+                {
+                    Ok(Arc::new(nim_io::http::HttpRepository::new(resource.uri.clone())))
+                }
+                #[cfg(not(feature = "http"))]
+                {
+                    Err(nim_error::Diagnostic::message("HTTP support is disabled"))
+                }
+            }
         },
     }
 }

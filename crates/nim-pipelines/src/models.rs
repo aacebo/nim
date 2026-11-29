@@ -1,4 +1,5 @@
-use nim_ai::resources::Repository;
+#[cfg(feature = "hf")]
+use nim_ai::resources::DataSource;
 
 pub(crate) async fn assert(
     services: &nim_state::Services<'_>,
@@ -8,18 +9,27 @@ pub(crate) async fn assert(
     let config = model.config().cloned();
     let source = match model_ref {
         nim_ai::models::ModelRef::Hub(id) => {
-            let repo = nim_ai::clients::hf::HuggingFaceRepository::new(id)?;
-            let resource = repo.resolve(std::path::Path::new("")).await?;
+            #[cfg(feature = "hf")]
+            {
+                let repo = nim_io::hf::HuggingFace.load(id).await?;
+                let resource = repo.resolve(std::path::Path::new("")).await?;
 
-            nim_state::ModelSource::Local(nim_state::LocalModelSource::Hub {
-                id: id.to_string(),
-                resource: Some(nim_state::ModelResource {
-                    uri: resource.uri.to_string(),
-                    format: resource.format.to_string(),
-                    path: resource.path,
-                    size: resource.size,
-                }),
-            })
+                nim_state::ModelSource::Local(nim_state::LocalModelSource::Hub {
+                    id: id.to_string(),
+                    resource: Some(nim_state::ModelResource {
+                        uri: resource.uri.to_string(),
+                        format: resource.format.to_string(),
+                        path: resource.path,
+                        size: resource.size,
+                    }),
+                })
+            }
+
+            #[cfg(not(feature = "hf"))]
+            {
+                let _ = id;
+                return Err(nim_error::Diagnostic::message("Hugging Face support is disabled"));
+            }
         }
         nim_ai::models::ModelRef::Resource(resource) => nim_state::ModelSource::Local(nim_state::LocalModelSource::Path {
             uri: resource.uri.to_string(),

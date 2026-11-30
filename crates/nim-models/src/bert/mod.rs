@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use nim_ai::ClassifyMode;
-use nim_ai::models::{Model, ModelBuilder, ModelConfig, ModelRef};
+use nim_ai::models::{Model, ModelBuilder, ModelConfig, ModelId};
 use nim_ai::resources::Repository;
 
 mod classifier;
@@ -16,12 +16,12 @@ pub use embedder::BertEmbedder;
 pub use keybert::KeyBert;
 pub use model::Bert;
 
-pub async fn load(model: &ModelRef, repo: &dyn Repository) -> nim_error::Result<Model> {
+pub async fn load(id: &ModelId, repo: &dyn Repository) -> nim_error::Result<Model> {
     let device = crate::files::device()?;
     let meta: ModelConfig = crate::files::json(repo, "config.json").await?;
     let config: BertConfig = crate::files::json(repo, "config.json").await?;
     let vars = crate::files::vars(repo, &device).await?;
-    let mut builder = ModelBuilder::new(model.clone())
+    let mut builder = ModelBuilder::new(id.clone())
         .device(device)
         .config(meta.clone())
         .tokenizer(crate::files::tokenizer(repo).await?);

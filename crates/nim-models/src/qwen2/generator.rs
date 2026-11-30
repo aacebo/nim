@@ -193,7 +193,7 @@ impl Complete for Qwen2Generator {
         &'a self,
         ctx: &'a Context<'_>,
         chat: Chat,
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Response<ChatAgentMessage>>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Response<ChatAgentMessage>>> + Send + 'a>> {
         Box::pin(async move {
             chat.validate()?;
 
@@ -212,7 +212,7 @@ impl Summarize for Qwen2Generator {
         ctx: &'a Context<'_>,
         input: &'a [&'a [u8]],
         options: SummarizeOptions,
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<TextOutput>>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>> {
         Box::pin(async move {
             options.validate()?;
 

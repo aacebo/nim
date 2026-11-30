@@ -1,10 +1,10 @@
-use nim_ai::{models::ModelRef, types::Artifact};
+use nim_ai::{models::ModelId, types::Artifact};
 
 use crate::{TaskOptions, TaskSource, audio::AudioPipelines, task_run};
 
 #[derive(Debug, Clone)]
 pub struct AudioCaptionsOptions {
-    pub model: ModelRef,
+    pub model: ModelId,
     pub embedding: crate::EmbeddingOptions,
     pub beams: Option<usize>,
     pub max_tokens: Option<usize>,
@@ -14,7 +14,7 @@ pub struct AudioCaptionsOptions {
 impl Default for AudioCaptionsOptions {
     fn default() -> Self {
         Self {
-            model: nim_ai::models::refer("wsntxxn/cnn14rnn-tempgru-audiocaps-captioning").expect("built-in model ids are valid"),
+            model: nim_ai::models::id("wsntxxn/cnn14rnn-tempgru-audiocaps-captioning").expect("built-in model ids are valid"),
             embedding: Default::default(),
             beams: None,
             max_tokens: None,

@@ -1,10 +1,10 @@
-use nim_ai::{ClassifyMode, models::ModelRef, types::Classification};
+use nim_ai::{ClassifyMode, models::ModelId, types::Classification};
 
 use crate::{TaskOptions, TaskSource, images::ImagePipelines, task_run};
 
 #[derive(Debug, Clone)]
 pub struct ImageClassifyOptions {
-    pub model: ModelRef,
+    pub model: ModelId,
     pub mode: ClassifyMode,
     pub min_score: f64,
     pub limit: Option<usize>,
@@ -17,7 +17,7 @@ pub struct ImageClassifyOptions {
 impl Default for ImageClassifyOptions {
     fn default() -> Self {
         Self {
-            model: nim_ai::models::refer("google/mobilenet_v2_1.0_224").expect("built-in model ids are valid"),
+            model: nim_ai::models::id("google/mobilenet_v2_1.0_224").expect("built-in model ids are valid"),
             mode: ClassifyMode::Whole,
             min_score: 0.0,
             limit: Some(5),

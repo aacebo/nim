@@ -23,7 +23,7 @@ pub async fn route(ctx: HttpContext, body: axum::extract::Json<Body>) -> nim::er
                     dimensions: Some(768),
                     ..Default::default()
                 },
-                model: nim::ai::models::refer("unsloth/embeddinggemma-300m")?,
+                model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
                 ..Default::default()
             },
         )

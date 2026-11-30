@@ -25,7 +25,7 @@ pub mod whisper;
 
 use std::sync::{Arc, LazyLock};
 
-use nim_ai::models::{Architecture, Model, ModelConfig, ModelRef, ModelType};
+use nim_ai::models::{Architecture, Model, ModelConfig, ModelId, ModelType};
 
 use cache::Cache;
 
@@ -33,12 +33,12 @@ pub const DEFAULT_MAX_TOKENS: usize = 1024;
 static MODELS: LazyLock<Cache<Model>> = LazyLock::new(Cache::new);
 
 #[tracing::instrument]
-pub async fn load(model: &ModelRef) -> nim_error::Result<Arc<Model>> {
+pub async fn load(id: &ModelId) -> nim_error::Result<Arc<Model>> {
     MODELS
-        .get_or_build(model, async {
-            let repo = files::repository(model).await?;
+        .get_or_build(id, async {
+            let repo = files::repository(id).await?;
             let companion;
-            let source = if let ModelRef::Hub(id) = model
+            let source = if let ModelId::Id { .. } = id
                 && let Some(base) = id.to_string().strip_suffix("-GGUF")
             {
                 companion = files::repository(&base.parse()?).await?;
@@ -51,16 +51,16 @@ pub async fn load(model: &ModelRef) -> nim_error::Result<Arc<Model>> {
 
             #[cfg(feature = "audio")]
             if config.is_cnn8rnn_audio_classification() {
-                return Ok(Arc::new(cnn8rnn::load(model, repo.as_ref()).await?));
+                return Ok(Arc::new(cnn8rnn::load(id, repo.as_ref()).await?));
             }
 
             #[cfg(feature = "audio")]
             if config.is_cnn14_audio_captioning() {
-                return Ok(Arc::new(audiocap::load(model, repo.as_ref()).await?));
+                return Ok(Arc::new(audiocap::load(id, repo.as_ref()).await?));
             }
 
             let loaded = match config.model_type {
-                ModelType::Bert => bert::load(model, repo.as_ref()).await?,
+                ModelType::Bert => bert::load(id, repo.as_ref()).await?,
                 ModelType::Unknown
                     if config.architectures.iter().all(|a| {
                         matches!(
@@ -72,26 +72,26 @@ pub async fn load(model: &ModelRef) -> nim_error::Result<Arc<Model>> {
                         )
                     }) =>
                 {
-                    bert::load(model, repo.as_ref()).await?
+                    bert::load(id, repo.as_ref()).await?
                 }
-                ModelType::Bart => bart::load(model, repo.as_ref()).await?,
-                ModelType::DistilBert => distilbert::load(model, repo.as_ref()).await?,
-                ModelType::Qwen2 => qwen2::load(model, repo.as_ref()).await?,
-                ModelType::Qwen3 => qwen3::load(model, repo.as_ref()).await?,
-                ModelType::Gemma3Text => embeddinggemma::load(model, repo.as_ref()).await?,
+                ModelType::Bart => bart::load(id, repo.as_ref()).await?,
+                ModelType::DistilBert => distilbert::load(id, repo.as_ref()).await?,
+                ModelType::Qwen2 => qwen2::load(id, repo.as_ref()).await?,
+                ModelType::Qwen3 => qwen3::load(id, repo.as_ref()).await?,
+                ModelType::Gemma3Text => embeddinggemma::load(id, repo.as_ref()).await?,
                 #[cfg(feature = "audio")]
-                ModelType::Whisper => whisper::load(model, repo.as_ref()).await?,
+                ModelType::Whisper => whisper::load(id, repo.as_ref()).await?,
                 #[cfg(feature = "audio")]
-                ModelType::ParlerTTS => parler::load(model, repo.as_ref()).await?,
+                ModelType::ParlerTTS => parler::load(id, repo.as_ref()).await?,
                 #[cfg(feature = "vision")]
-                ModelType::MobileNetV2 => mobilenet::load(model, repo.as_ref()).await?,
+                ModelType::MobileNetV2 => mobilenet::load(id, repo.as_ref()).await?,
                 #[cfg(feature = "vision")]
-                ModelType::Detr => detr::load(model, repo.as_ref()).await?,
+                ModelType::Detr => detr::load(id, repo.as_ref()).await?,
                 #[cfg(feature = "vision")]
-                ModelType::Git => git::load(model, repo.as_ref()).await?,
+                ModelType::Git => git::load(id, repo.as_ref()).await?,
                 other => {
                     return Err(nim_error::Diagnostic::message(format!(
-                        "{model} has unsupported architecture `{other}`"
+                        "{id} has unsupported architecture `{other}`"
                     )));
                 }
             };

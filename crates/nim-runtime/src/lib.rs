@@ -27,7 +27,7 @@ impl RuntimeBuilder {
     pub fn new() -> Self {
         Self {
             tools: Default::default(),
-            data_source: std::sync::Arc::new(nim_io::fs::FileSystem::default()),
+            data_source: std::sync::Arc::new(nim_io::DefaultDataSource),
         }
     }
 

@@ -6,7 +6,7 @@ pub trait Caption: Send + Sync {
         ctx: &'a Context<'_>,
         input: &'a [&'a [u8]],
         options: CaptionOptions,
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<TextOutput>>>;
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>>;
 }
 
 #[derive(Debug, Clone)]

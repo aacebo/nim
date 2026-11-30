@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use nim_ai::models::{Architecture, Model, ModelBuilder, ModelConfig, ModelRef};
+use nim_ai::models::{Architecture, Model, ModelBuilder, ModelConfig, ModelId};
 use nim_ai::resources::Repository;
 
 mod embedder;
@@ -18,11 +18,11 @@ pub const COMPLETION_MODEL: &str = "Qwen/Qwen3-8B";
 pub const COMPLETION_QUANTIZED_MODEL: &str = "Qwen/Qwen3-8B-GGUF";
 pub const COMPLETION_WEIGHTS: &str = "Qwen3-8B-Q4_K_M.gguf";
 
-pub async fn load(model: &ModelRef, repo: &dyn Repository) -> nim_error::Result<Model> {
+pub async fn load(id: &ModelId, repo: &dyn Repository) -> nim_error::Result<Model> {
     let device = crate::files::device()?;
     let companion;
-    let quantized = matches!(model, ModelRef::Hub(id) if id.to_string().ends_with("-GGUF"));
-    let source: &dyn Repository = if let ModelRef::Hub(id) = model
+    let quantized = matches!(id, ModelId::Id { name, .. } if name.ends_with("-GGUF"));
+    let source: &dyn Repository = if let ModelId::Id { .. } = id
         && let Some(base) = id.to_string().strip_suffix("-GGUF")
     {
         companion = crate::files::repository(&base.parse()?).await?;
@@ -32,7 +32,7 @@ pub async fn load(model: &ModelRef, repo: &dyn Repository) -> nim_error::Result<
     };
 
     let meta: ModelConfig = crate::files::json(source, "config.json").await?;
-    let mut builder = ModelBuilder::new(model.clone())
+    let mut builder = ModelBuilder::new(id.clone())
         .device(device.clone())
         .config(meta.clone())
         .tokenizer(crate::files::tokenizer(source).await?);
@@ -40,7 +40,7 @@ pub async fn load(model: &ModelRef, repo: &dyn Repository) -> nim_error::Result<
     if meta.architectures.iter().any(|a| matches!(a, Architecture::Qwen3ForCausalLM)) {
         let config: candle_transformers::models::qwen3::Config = crate::files::json(source, "config.json").await?;
         let capable = if quantized {
-            let weights = crate::files::gguf(repo, model).await?;
+            let weights = crate::files::gguf(repo, id).await?;
             Qwen3Generator::quantized(&config, crate::files::resolve(repo, &weights).await?, &device)?
         } else {
             Qwen3Generator::new(&config, crate::files::vars(repo, &device).await?)?
@@ -52,7 +52,7 @@ pub async fn load(model: &ModelRef, repo: &dyn Repository) -> nim_error::Result<
         builder = builder.embedder(Arc::new(Qwen3Embedder::new(repo, &device).await?));
     } else {
         return Err(nim_error::Diagnostic::message(format!(
-            "{model} has an unsupported Qwen3 architecture"
+            "{id} has an unsupported Qwen3 architecture"
         )));
     }
 

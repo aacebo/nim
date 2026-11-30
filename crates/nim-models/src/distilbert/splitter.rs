@@ -30,7 +30,7 @@ impl Split for DistilBertSplitter {
         ctx: &'a Context<'_>,
         input: &'a str,
         options: SplitOptions,
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<TextOutput>>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>> {
         Box::pin(async move {
             let delimiters = self.split_delimited(ctx, input, options).await?;
             let mut start = 0;
@@ -60,7 +60,7 @@ impl Split for DistilBertSplitter {
         ctx: &'a Context<'_>,
         input: &'a str,
         options: SplitOptions,
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Word>>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Word>>> + Send + 'a>> {
         Box::pin(async move {
             if options.max_length == Some(0) {
                 return Err(nim_error::Diagnostic::message("max_length must be greater than zero"));

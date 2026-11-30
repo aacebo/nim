@@ -1,17 +1,17 @@
-use nim_ai::{EmbedOptions, models::ModelRef, types::Artifact};
+use nim_ai::{EmbedOptions, models::ModelId, types::Artifact};
 
 use crate::{TaskOptions, TaskSource, task_run, text::TextPipelines};
 
 #[derive(Debug, Clone)]
 pub struct EmbeddingOptions {
-    pub model: ModelRef,
+    pub model: ModelId,
     pub embedding: EmbedOptions,
 }
 
 impl Default for EmbeddingOptions {
     fn default() -> Self {
         Self {
-            model: nim_ai::models::refer("sentence-transformers/all-MiniLM-L6-v2").expect("built-in model ids are valid"),
+            model: nim_ai::models::id("sentence-transformers/all-MiniLM-L6-v2").expect("built-in model ids are valid"),
             embedding: Default::default(),
         }
     }
@@ -19,7 +19,7 @@ impl Default for EmbeddingOptions {
 
 #[derive(Debug, Clone)]
 pub struct TextEmbedOptions {
-    pub model: ModelRef,
+    pub model: ModelId,
     pub embedding: EmbedOptions,
     pub task: TaskOptions,
 }
@@ -27,7 +27,7 @@ pub struct TextEmbedOptions {
 impl Default for TextEmbedOptions {
     fn default() -> Self {
         Self {
-            model: nim_ai::models::refer("sentence-transformers/all-MiniLM-L6-v2").expect("built-in model ids are valid"),
+            model: nim_ai::models::id("sentence-transformers/all-MiniLM-L6-v2").expect("built-in model ids are valid"),
             embedding: Default::default(),
             task: Default::default(),
         }

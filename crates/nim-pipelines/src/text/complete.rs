@@ -1,11 +1,11 @@
-use nim_ai::models::ModelRef;
+use nim_ai::models::ModelId;
 use nim_chat::{Chat, ChatAgentMessage, ChatMessageContent, ChatMessageRole, ChatSystemMessage, Response};
 
 use crate::{TaskOptions, TaskSource, task_run, text::TextPipelines};
 
 #[derive(Debug, Clone)]
 pub struct TextCompleteOptions {
-    pub model: ModelRef,
+    pub model: ModelId,
     pub chat: Chat,
     pub task: TaskOptions,
     pub instructions: Option<Vec<String>>,
@@ -14,7 +14,7 @@ pub struct TextCompleteOptions {
 impl Default for TextCompleteOptions {
     fn default() -> Self {
         Self {
-            model: nim_ai::models::refer(nim_models::qwen2::QUANTIZED_MODEL).expect("built-in model ids are valid"),
+            model: nim_ai::models::id(nim_models::qwen2::QUANTIZED_MODEL).expect("built-in model ids are valid"),
             chat: Default::default(),
             instructions: None,
             task: Default::default(),

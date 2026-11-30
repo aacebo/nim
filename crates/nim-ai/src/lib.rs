@@ -21,6 +21,8 @@ pub use chat::*;
 pub use classify::*;
 pub use context::*;
 pub use embed::*;
+pub use models::Forward;
+pub use resources::{DataSource, Repository};
 pub use split::*;
 pub use summarize::*;
 

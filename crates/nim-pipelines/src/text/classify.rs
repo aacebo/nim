@@ -1,10 +1,10 @@
-use nim_ai::{ClassifyMode, models::ModelRef, types::Classification};
+use nim_ai::{ClassifyMode, models::ModelId, types::Classification};
 
 use crate::{TaskOptions, TaskSource, task_run, text::TextPipelines};
 
 #[derive(Debug, Clone)]
 pub struct TextClassifyOptions {
-    pub model: ModelRef,
+    pub model: ModelId,
     pub mode: ClassifyMode,
     pub min_score: f64,
     pub limit: Option<usize>,
@@ -17,8 +17,7 @@ pub struct TextClassifyOptions {
 impl Default for TextClassifyOptions {
     fn default() -> Self {
         Self {
-            model: nim_ai::models::refer("distilbert-base-uncased-finetuned-sst-2-english")
-                .expect("built-in model ids are valid"),
+            model: nim_ai::models::id("distilbert-base-uncased-finetuned-sst-2-english").expect("built-in model ids are valid"),
             mode: ClassifyMode::Whole,
             min_score: 0.2,
             limit: None,

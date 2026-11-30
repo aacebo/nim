@@ -31,7 +31,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
             &[bytes.as_slice()],
             nim::pipelines::AudioCaptionsOptions {
                 embedding: nim::pipelines::EmbeddingOptions {
-                    model: nim::ai::models::refer("unsloth/embeddinggemma-300m")?,
+                    model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
                     embedding: nim::ai::EmbedOptions {
                         mode: nim::ai::EmbedMode::Document,
                         dimensions: Some(768),
@@ -42,7 +42,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                     sources: vec![signal.content.id.into()],
                     ..Default::default()
                 },
-                model: nim::ai::models::refer("wsntxxn/cnn14rnn-tempgru-audiocaps-captioning")?,
+                model: nim::ai::models::id("wsntxxn/cnn14rnn-tempgru-audiocaps-captioning")?,
                 ..Default::default()
             },
         )
@@ -139,7 +139,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                     sources: vec![signal.content.id.into()],
                     ..Default::default()
                 },
-                model: nim::ai::models::refer("wsntxxn/cnn8rnn-audioset-sed")?,
+                model: nim::ai::models::id("wsntxxn/cnn8rnn-audioset-sed")?,
                 min_score: 0.2,
                 limit: Some(5),
                 ..Default::default()
@@ -165,7 +165,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                         dimensions: Some(768),
                         ..Default::default()
                     },
-                    model: nim::ai::models::refer("unsloth/embeddinggemma-300m")?,
+                    model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
                     task: nim::pipelines::TaskOptions {
                         sources: vec![signal.content.id.into()],
                         ..Default::default()
@@ -187,7 +187,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                         sources: vec![signal.content.id.into()],
                         ..Default::default()
                     },
-                    model: nim::ai::models::refer("valhalla/distilbart-mnli-12-3")?,
+                    model: nim::ai::models::id("valhalla/distilbart-mnli-12-3")?,
                     mode: nim::ai::ClassifyMode::Regions,
                     labels: Some(vec![
                         nim::state::Label::Entity.as_classify_label().to_string(),

@@ -25,15 +25,15 @@ impl HttpRepository {
 }
 
 impl Repository for HttpRepository {
-    fn exists<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, bool> {
+    fn exists<'a>(&'a self, path: &'a Path) -> std::pin::Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
         Box::pin(async move { self.resolve(path).await.is_ok() })
     }
 
-    fn get<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<Asset>> {
+    fn get<'a>(&'a self, path: &'a Path) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Asset>> + Send + 'a>> {
         Box::pin(async move { Ok(Asset::file(self.resolve(path).await?.path()?)) })
     }
 
-    fn read<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<AssetData>> {
+    fn read<'a>(&'a self, path: &'a Path) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<AssetData>> + Send + 'a>> {
         Box::pin(async move {
             if path.as_os_str().is_empty() || path.as_os_str().to_string_lossy().ends_with('/') {
                 return Err(nim_error::Diagnostic::message("HTTP repository listing is not supported"));
@@ -44,7 +44,7 @@ impl Repository for HttpRepository {
         })
     }
 
-    fn resolve<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<Resource>> {
+    fn resolve<'a>(&'a self, path: &'a Path) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Resource>> + Send + 'a>> {
         Box::pin(async move {
             let filename = path
                 .to_str()

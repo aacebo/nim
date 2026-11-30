@@ -30,7 +30,7 @@ impl Embed for Qwen3Embedder {
         &'a self,
         ctx: &'a Context<'_>,
         input: &'a [&'a [u8]],
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Vec<f32>>>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<f32>>>> + Send + 'a>> {
         Box::pin(async move { self.embed_with(ctx, input, &EmbedOptions::default()).await })
     }
 
@@ -39,7 +39,7 @@ impl Embed for Qwen3Embedder {
         ctx: &'a Context<'_>,
         input: &'a [&'a [u8]],
         options: &'a EmbedOptions,
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Vec<f32>>>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<f32>>>> + Send + 'a>> {
         Box::pin(async move {
             options.validate()?;
             let dimensions = options.dimensions.unwrap_or(1024);

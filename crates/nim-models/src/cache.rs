@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
-use nim_ai::models::ModelRef;
+use nim_ai::models::ModelId;
 
 pub struct Cache<T: ?Sized> {
-    entries: RwLock<HashMap<ModelRef, Arc<T>>>,
+    entries: RwLock<HashMap<ModelId, Arc<T>>>,
 }
 
 impl<T: ?Sized> Cache<T> {
@@ -24,12 +24,12 @@ impl<T: ?Sized> Cache<T> {
         self.len() == 0
     }
 
-    pub async fn get_or_build<F>(&self, key: &ModelRef, build: F) -> nim_error::Result<Arc<T>>
+    pub async fn get_or_build<F>(&self, id: &ModelId, build: F) -> nim_error::Result<Arc<T>>
     where
         F: Future<Output = nim_error::Result<Arc<T>>>,
     {
         if let Ok(entries) = self.entries.read()
-            && let Some(entry) = entries.get(key)
+            && let Some(entry) = entries.get(id)
         {
             return Ok(entry.clone());
         }
@@ -37,7 +37,7 @@ impl<T: ?Sized> Cache<T> {
         let entry = build.await?;
 
         match self.entries.write() {
-            Ok(mut entries) => Ok(entries.entry(key.clone()).or_insert(entry).clone()),
+            Ok(mut entries) => Ok(entries.entry(id.clone()).or_insert(entry).clone()),
             Err(_) => Ok(entry),
         }
     }

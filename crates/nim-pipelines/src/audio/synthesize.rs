@@ -1,10 +1,10 @@
-use nim_ai::{SynthesizeOptions, models::ModelRef};
+use nim_ai::{SynthesizeOptions, models::ModelId};
 
 use crate::{TaskOptions, TaskSource, audio::AudioPipelines, task_run};
 
 #[derive(Debug, Clone)]
 pub struct AudioSynthesizeOptions {
-    pub model: ModelRef,
+    pub model: ModelId,
     pub synthesize: SynthesizeOptions,
     pub task: TaskOptions,
 }
@@ -12,7 +12,7 @@ pub struct AudioSynthesizeOptions {
 impl Default for AudioSynthesizeOptions {
     fn default() -> Self {
         Self {
-            model: nim_ai::models::refer(nim_models::parler::MODEL).expect("built-in model ids are valid"),
+            model: nim_ai::models::id(nim_models::parler::MODEL).expect("built-in model ids are valid"),
             synthesize: Default::default(),
             task: Default::default(),
         }

@@ -1,11 +1,11 @@
 use candle_transformers::models::parler_tts::Config;
 
-use nim_ai::{models::ModelRef, resources::Repository};
+use nim_ai::{models::ModelId, resources::Repository};
 
 #[derive(Debug, Clone)]
 pub struct ParlerConfig {
     pub model: Config,
-    pub description_model: ModelRef,
+    pub description_model: ModelId,
 }
 
 impl ParlerConfig {

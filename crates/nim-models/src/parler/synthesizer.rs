@@ -40,7 +40,7 @@ impl Synthesize for ParlerSynthesizer {
         ctx: &'a Context<'_>,
         input: &'a [&'a str],
         options: SynthesizeOptions,
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<u8>>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<u8>>> + Send + 'a>> {
         Box::pin(async move {
             options.validate()?;
             let description = self.processor.description(&options);

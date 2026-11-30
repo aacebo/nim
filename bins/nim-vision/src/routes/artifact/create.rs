@@ -33,7 +33,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
             &[bytes.as_slice()],
             nim::pipelines::ImageCaptionsOptions {
                 embedding: nim::pipelines::EmbeddingOptions {
-                    model: nim::ai::models::refer("unsloth/embeddinggemma-300m")?,
+                    model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
                     embedding: nim::ai::EmbedOptions {
                         mode: nim::ai::EmbedMode::Document,
                         dimensions: Some(768),
@@ -44,7 +44,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                     sources: vec![signal.content.id.into()],
                     ..Default::default()
                 },
-                model: nim::ai::models::refer("microsoft/git-base")?,
+                model: nim::ai::models::id("microsoft/git-base")?,
                 ..Default::default()
             },
         )
@@ -141,7 +141,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                     sources: vec![signal.content.id.into()],
                     ..Default::default()
                 },
-                model: nim::ai::models::refer("google/mobilenet_v2_1.0_224")?,
+                model: nim::ai::models::id("google/mobilenet_v2_1.0_224")?,
                 min_score: 0.2,
                 limit: Some(5),
                 ..Default::default()
@@ -168,7 +168,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                     sources: vec![signal.content.id.into()],
                     ..Default::default()
                 },
-                model: nim::ai::models::refer("facebook/detr-resnet-50")?,
+                model: nim::ai::models::id("facebook/detr-resnet-50")?,
                 mode: nim::ai::ClassifyMode::Regions,
                 min_score: 0.2,
                 limit: Some(100),
@@ -203,7 +203,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                         sources: vec![signal.content.id.into()],
                         ..Default::default()
                     },
-                    model: nim::ai::models::refer("unsloth/embeddinggemma-300m")?,
+                    model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
                 },
             )
             .await?;
@@ -221,7 +221,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                         sources: vec![signal.content.id.into()],
                         ..Default::default()
                     },
-                    model: nim::ai::models::refer("valhalla/distilbart-mnli-12-3")?,
+                    model: nim::ai::models::id("valhalla/distilbart-mnli-12-3")?,
                     mode: nim::ai::ClassifyMode::Regions,
                     labels: Some(vec![
                         nim::state::Label::Entity.as_classify_label().to_string(),

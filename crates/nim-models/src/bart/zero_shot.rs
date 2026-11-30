@@ -217,7 +217,7 @@ impl Classify for BartZeroShotClassifier {
         ctx: &'a Context<'_>,
         input: &'a [&'a [u8]],
         options: ClassifyOptions<'a>,
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Vec<Classification>>>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<Classification>>>> + Send + 'a>> {
         Box::pin(async move {
             if options.media_type != MediaType::Text {
                 return Err(ctx.error(format!("unsupported media type: expected Text, got {:?}", options.media_type)));

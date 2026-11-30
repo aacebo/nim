@@ -2794,7 +2794,6 @@ name = "nim-ai"
 version = "0.0.0"
 dependencies = [
  "candle-core",
- "futures-util",
  "nim-chat",
  "nim-error",
  "serde",
@@ -2826,7 +2825,6 @@ name = "nim-chat"
 version = "0.0.0"
 dependencies = [
  "chrono",
- "futures-util",
  "nim-error",
  "rand 0.10.3",
  "schemars",
@@ -2930,7 +2928,6 @@ dependencies = [
  "candle-core",
  "candle-nn",
  "candle-transformers",
- "futures-util",
  "hound",
  "image",
  "llguidance",

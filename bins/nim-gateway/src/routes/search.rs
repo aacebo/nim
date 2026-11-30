@@ -34,7 +34,7 @@ pub async fn route(
                     dimensions: Some(768),
                     ..Default::default()
                 },
-                model: nim::ai::models::refer("unsloth/embeddinggemma-300m")?,
+                model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
                 task: Default::default(),
             },
         )

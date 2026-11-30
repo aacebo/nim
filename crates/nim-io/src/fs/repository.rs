@@ -13,11 +13,11 @@ impl FileSystemRepository {
 }
 
 impl Repository for FileSystemRepository {
-    fn exists<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, bool> {
+    fn exists<'a>(&'a self, path: &'a Path) -> std::pin::Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
         Box::pin(async move { tokio::fs::try_exists(self.root.join(path)).await.unwrap_or(false) })
     }
 
-    fn get<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<Asset>> {
+    fn get<'a>(&'a self, path: &'a Path) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Asset>> + Send + 'a>> {
         Box::pin(async move {
             let resource = self.resolve(path).await?;
             let path = resource.path()?;
@@ -29,7 +29,7 @@ impl Repository for FileSystemRepository {
         })
     }
 
-    fn read<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<AssetData>> {
+    fn read<'a>(&'a self, path: &'a Path) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<AssetData>> + Send + 'a>> {
         Box::pin(async move {
             let local = self.root.join(path);
 
@@ -53,7 +53,7 @@ impl Repository for FileSystemRepository {
         })
     }
 
-    fn resolve<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<Resource>> {
+    fn resolve<'a>(&'a self, path: &'a Path) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Resource>> + Send + 'a>> {
         Box::pin(async move {
             let path = self.root.join(path);
 

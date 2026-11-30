@@ -27,7 +27,6 @@ nim-chat = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
-futures-util = { workspace = true }
 rand = { workspace = true }
 
 candle-core = { version = "0.11" }

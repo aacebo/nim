@@ -49,7 +49,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
             &[&text],
             nim::pipelines::TextSummarizeOptions {
                 embedding: nim::pipelines::EmbeddingOptions {
-                    model: nim::ai::models::refer("unsloth/embeddinggemma-300m")?,
+                    model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
                     embedding: nim::ai::EmbedOptions {
                         mode: nim::ai::EmbedMode::Document,
                         dimensions: Some(768),
@@ -60,7 +60,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
                     sources: vec![chat.id.into(), signal.content.id.into()],
                     ..Default::default()
                 },
-                model: nim::ai::models::refer("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
+                model: nim::ai::models::id("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
                 ..Default::default()
             },
         )

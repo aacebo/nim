@@ -38,7 +38,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Memory>) -> nim::error::Resu
             &[&summary],
             nim::pipelines::TextSummarizeOptions {
                 embedding: nim::pipelines::EmbeddingOptions {
-                    model: nim::ai::models::refer("unsloth/embeddinggemma-300m")?,
+                    model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
                     embedding: nim::ai::EmbedOptions {
                         mode: nim::ai::EmbedMode::Document,
                         dimensions: Some(768),
@@ -49,7 +49,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Memory>) -> nim::error::Resu
                     sources: artifacts.iter().map(|a| a.id.into()).collect(),
                     ..Default::default()
                 },
-                model: nim::ai::models::refer("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
+                model: nim::ai::models::id("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
                 ..Default::default()
             },
         )

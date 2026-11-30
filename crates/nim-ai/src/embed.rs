@@ -5,14 +5,14 @@ pub trait Embed: Send + Sync {
         &'a self,
         ctx: &'a Context<'_>,
         input: &'a [&'a [u8]],
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Vec<f32>>>>;
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<f32>>>> + Send + 'a>>;
 
     fn embed_with<'a>(
         &'a self,
         ctx: &'a Context<'_>,
         input: &'a [&'a [u8]],
         options: &'a EmbedOptions,
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Vec<f32>>>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<f32>>>> + Send + 'a>> {
         Box::pin(async move {
             options.validate()?;
 

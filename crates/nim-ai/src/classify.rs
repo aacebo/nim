@@ -9,7 +9,7 @@ pub trait Classify: Send + Sync {
         ctx: &'a Context<'_>,
         input: &'a [&'a [u8]],
         options: ClassifyOptions<'a>,
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Vec<Classification>>>>;
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<Classification>>>> + Send + 'a>>;
 }
 
 #[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]

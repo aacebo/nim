@@ -9,14 +9,14 @@ pub trait Split: Send + Sync {
         ctx: &'a Context<'_>,
         input: &'a str,
         options: SplitOptions,
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<TextOutput>>>;
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>>;
 
     fn split_delimited<'a>(
         &'a self,
         ctx: &'a Context<'_>,
         input: &'a str,
         options: SplitOptions,
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Word>>>;
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Word>>> + Send + 'a>>;
 }
 
 #[derive(Debug, Default, Copy, Clone, PartialEq)]

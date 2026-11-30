@@ -2,7 +2,6 @@ mod architecture;
 mod batch;
 mod model_config;
 mod model_id;
-mod model_ref;
 mod model_type;
 mod tokenizer;
 
@@ -10,7 +9,6 @@ pub use architecture::*;
 pub use batch::Batch;
 pub use model_config::*;
 pub use model_id::*;
-pub use model_ref::*;
 pub use model_type::*;
 pub use tokenizer::*;
 
@@ -32,10 +30,6 @@ pub fn id(value: impl AsRef<str>) -> nim_error::Result<ModelId> {
     value.as_ref().parse::<ModelId>()
 }
 
-pub fn refer(value: impl AsRef<str>) -> nim_error::Result<ModelRef> {
-    value.as_ref().parse::<ModelRef>()
-}
-
 pub fn output_limit(model: &str, context: usize, prompt: usize, requested: Option<usize>) -> nim_error::Result<usize> {
     let remaining = context
         .checked_sub(prompt)
@@ -48,7 +42,7 @@ pub fn output_limit(model: &str, context: usize, prompt: usize, requested: Optio
 /// A loaded model plus the tokenizer and device it needs to see text. Lends a [`Context`] per
 /// call, so one set of weights serves every capability the model has.
 pub struct Model {
-    name: ModelRef,
+    name: ModelId,
     device: Device,
     config: Option<ModelConfig>,
     tokenizer: Option<tokenizers::Tokenizer>,
@@ -71,7 +65,7 @@ impl Model {
         Context::new(self)
     }
 
-    pub fn name(&self) -> &ModelRef {
+    pub fn name(&self) -> &ModelId {
         &self.name
     }
 
@@ -129,7 +123,7 @@ impl Model {
 }
 
 pub struct ModelBuilder {
-    name: ModelRef,
+    name: ModelId,
     device: Device,
     config: Option<ModelConfig>,
     tokenizer: Option<tokenizers::Tokenizer>,
@@ -148,9 +142,9 @@ pub struct ModelBuilder {
 }
 
 impl ModelBuilder {
-    pub fn new(name: ModelRef) -> Self {
+    pub fn new(id: ModelId) -> Self {
         Self {
-            name,
+            name: id,
             device: {
                 #[cfg(target_os = "macos")]
                 {

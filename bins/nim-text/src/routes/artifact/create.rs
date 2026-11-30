@@ -31,7 +31,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
             &[&text],
             nim::pipelines::TextSummarizeOptions {
                 embedding: nim::pipelines::EmbeddingOptions {
-                    model: nim::ai::models::refer("unsloth/embeddinggemma-300m")?,
+                    model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
                     embedding: nim::ai::EmbedOptions {
                         mode: nim::ai::EmbedMode::Document,
                         dimensions: Some(768),
@@ -42,7 +42,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                     sources: vec![signal.content.id.into()],
                     ..Default::default()
                 },
-                model: nim::ai::models::refer("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
+                model: nim::ai::models::id("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
                 ..Default::default()
             },
         )
@@ -142,7 +142,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                     sources: vec![signal.content.id.into()],
                     ..Default::default()
                 },
-                model: nim::ai::models::refer("dbmdz/bert-base-cased-finetuned-conll03-english")?,
+                model: nim::ai::models::id("dbmdz/bert-base-cased-finetuned-conll03-english")?,
                 mode: nim::ai::ClassifyMode::Regions,
                 min_score: 0.2,
                 ..Default::default()
@@ -165,7 +165,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                     sources: vec![signal.content.id.into()],
                     ..Default::default()
                 },
-                model: nim::ai::models::refer("sentence-transformers/all-MiniLM-L6-v2")?,
+                model: nim::ai::models::id("sentence-transformers/all-MiniLM-L6-v2")?,
                 mode: nim::ai::ClassifyMode::Regions,
                 min_score: 0.2,
                 ..Default::default()
@@ -199,7 +199,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                         sources: vec![signal.content.id.into()],
                         ..Default::default()
                     },
-                    model: nim::ai::models::refer("unsloth/embeddinggemma-300m")?,
+                    model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
                 },
             )
             .await?;
@@ -217,7 +217,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                         sources: vec![signal.content.id.into()],
                         ..Default::default()
                     },
-                    model: nim::ai::models::refer("valhalla/distilbart-mnli-12-3")?,
+                    model: nim::ai::models::id("valhalla/distilbart-mnli-12-3")?,
                     mode: nim::ai::ClassifyMode::Regions,
                     labels: Some(vec![
                         nim::state::Label::Entity.as_classify_label().to_string(),

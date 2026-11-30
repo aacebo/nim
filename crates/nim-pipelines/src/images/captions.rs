@@ -1,10 +1,10 @@
-use nim_ai::{models::ModelRef, types::Artifact};
+use nim_ai::{models::ModelId, types::Artifact};
 
 use crate::{TaskOptions, TaskSource, images::ImagePipelines, task_run};
 
 #[derive(Debug, Clone)]
 pub struct ImageCaptionsOptions {
-    pub model: ModelRef,
+    pub model: ModelId,
     pub embedding: crate::EmbeddingOptions,
     pub beams: Option<usize>,
     pub max_tokens: Option<usize>,
@@ -14,7 +14,7 @@ pub struct ImageCaptionsOptions {
 impl Default for ImageCaptionsOptions {
     fn default() -> Self {
         Self {
-            model: nim_ai::models::refer("microsoft/git-base").expect("built-in model ids are valid"),
+            model: nim_ai::models::id("microsoft/git-base").expect("built-in model ids are valid"),
             embedding: Default::default(),
             beams: None,
             max_tokens: None,

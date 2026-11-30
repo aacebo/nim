@@ -1,10 +1,10 @@
-use nim_ai::{ClassifyMode, models::ModelRef, types::Classification};
+use nim_ai::{ClassifyMode, models::ModelId, types::Classification};
 
 use crate::{TaskOptions, TaskSource, audio::AudioPipelines, task_run};
 
 #[derive(Debug, Clone)]
 pub struct AudioClassifyOptions {
-    pub model: ModelRef,
+    pub model: ModelId,
     pub mode: ClassifyMode,
     pub min_score: f64,
     pub limit: Option<usize>,
@@ -17,7 +17,7 @@ pub struct AudioClassifyOptions {
 impl Default for AudioClassifyOptions {
     fn default() -> Self {
         Self {
-            model: nim_ai::models::refer("wsntxxn/cnn8rnn-audioset-sed").expect("built-in model ids are valid"),
+            model: nim_ai::models::id("wsntxxn/cnn8rnn-audioset-sed").expect("built-in model ids are valid"),
             mode: ClassifyMode::Whole,
             min_score: 0.0,
             limit: Some(5),

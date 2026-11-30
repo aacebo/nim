@@ -1,10 +1,10 @@
-use nim_ai::{models::ModelRef, types::Artifact};
+use nim_ai::{models::ModelId, types::Artifact};
 
 use crate::{TaskOptions, TaskSource, task_run, text::TextPipelines};
 
 #[derive(Debug, Clone)]
 pub struct TextSummarizeOptions {
-    pub model: ModelRef,
+    pub model: ModelId,
     pub embedding: crate::EmbeddingOptions,
     pub beams: Option<usize>,
     pub max_tokens: Option<usize>,
@@ -14,7 +14,7 @@ pub struct TextSummarizeOptions {
 impl Default for TextSummarizeOptions {
     fn default() -> Self {
         Self {
-            model: nim_ai::models::refer(nim_models::qwen2::QUANTIZED_MODEL).expect("built-in model ids are valid"),
+            model: nim_ai::models::id(nim_models::qwen2::QUANTIZED_MODEL).expect("built-in model ids are valid"),
             embedding: Default::default(),
             beams: None,
             max_tokens: None,

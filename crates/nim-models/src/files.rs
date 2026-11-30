@@ -3,44 +3,14 @@ use std::sync::Arc;
 
 use candle_core::{DType, Device};
 use candle_nn::VarBuilder;
-use nim_ai::resources::{Asset, AssetData, Repository};
+use nim_ai::resources::{Asset, AssetData, DataSource, Repository};
 
-pub async fn repository(model: &nim_ai::models::ModelRef) -> nim_error::Result<Arc<dyn Repository>> {
-    use nim_ai::models::ModelRef;
-    use nim_ai::resources::Uri;
-
-    match model {
-        ModelRef::Hub(id) => {
-            #[cfg(feature = "hf")]
-            {
-                use nim_ai::resources::DataSource;
-
-                nim_io::hf::HuggingFace.load(id).await
-            }
-            #[cfg(not(feature = "hf"))]
-            {
-                let _ = id;
-                Err(nim_error::Diagnostic::message("Hugging Face support is disabled"))
-            }
-        }
-        ModelRef::Resource(resource) => match &resource.uri {
-            Uri::Local(path) => Ok(Arc::new(nim_io::fs::FileSystemRepository::new(path))),
-            Uri::Http(_) => {
-                #[cfg(feature = "http")]
-                {
-                    Ok(Arc::new(nim_io::http::HttpRepository::new(resource.uri.clone())))
-                }
-                #[cfg(not(feature = "http"))]
-                {
-                    Err(nim_error::Diagnostic::message("HTTP support is disabled"))
-                }
-            }
-        },
-    }
+pub async fn repository(id: &nim_ai::models::ModelId) -> nim_error::Result<Arc<dyn Repository>> {
+    nim_io::DefaultDataSource.load(id).await
 }
 
-pub async fn gguf(repo: &dyn Repository, model: &nim_ai::models::ModelRef) -> nim_error::Result<String> {
-    let known = match model.to_string().as_str() {
+pub async fn gguf(repo: &dyn Repository, id: &nim_ai::models::ModelId) -> nim_error::Result<String> {
+    let known = match id.to_string().as_str() {
         crate::qwen2::QUANTIZED_MODEL => Some(crate::qwen2::WEIGHTS),
         crate::qwen3::QUANTIZED_MODEL => Some(crate::qwen3::WEIGHTS),
         crate::qwen3::COMPLETION_QUANTIZED_MODEL => Some(crate::qwen3::COMPLETION_WEIGHTS),
@@ -93,7 +63,7 @@ pub async fn gguf(repo: &dyn Repository, model: &nim_ai::models::ModelRef) -> ni
 
             (rank, name)
         })
-        .ok_or_else(|| nim_error::Diagnostic::message(format!("{model} has no supported GGUF weights")))
+        .ok_or_else(|| nim_error::Diagnostic::message(format!("{id} has no supported GGUF weights")))
 }
 
 pub async fn resolve(repo: &dyn Repository, name: &str) -> nim_error::Result<PathBuf> {

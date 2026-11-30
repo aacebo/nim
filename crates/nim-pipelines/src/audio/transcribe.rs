@@ -1,10 +1,10 @@
-use nim_ai::{models::ModelRef, types::Artifact};
+use nim_ai::{models::ModelId, types::Artifact};
 
 use crate::{TaskOptions, TaskSource, audio::AudioPipelines, task_run};
 
 #[derive(Debug, Clone)]
 pub struct AudioTranscribeOptions {
-    pub model: ModelRef,
+    pub model: ModelId,
     pub language: Option<String>,
     pub beams: Option<usize>,
     pub max_tokens: Option<usize>,
@@ -14,7 +14,7 @@ pub struct AudioTranscribeOptions {
 impl Default for AudioTranscribeOptions {
     fn default() -> Self {
         Self {
-            model: nim_ai::models::refer("openai/whisper-base").expect("built-in model ids are valid"),
+            model: nim_ai::models::id("openai/whisper-base").expect("built-in model ids are valid"),
             language: None,
             beams: None,
             max_tokens: None,

@@ -19,6 +19,12 @@ pub struct HuggingFaceRepository {
 
 impl HuggingFaceRepository {
     pub fn new(id: &ModelId) -> nim_error::Result<Self> {
+        let ModelId::Id { group, name } = id else {
+            return Err(nim_error::Diagnostic::message(format!(
+                "Hugging Face source cannot load {id}"
+            )));
+        };
+
         let mut builder = HFClient::builder();
 
         if let Some(dir) = cache::dir() {
@@ -27,7 +33,7 @@ impl HuggingFaceRepository {
 
         let client = builder.build()?;
         let endpoint = client.endpoint().to_string();
-        let repo = client.model(id.group().unwrap_or(""), id.name());
+        let repo = client.model(group.as_deref().unwrap_or(""), name);
 
         Ok(Self {
             repo,
@@ -38,15 +44,15 @@ impl HuggingFaceRepository {
 }
 
 impl Repository for HuggingFaceRepository {
-    fn exists<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, bool> {
+    fn exists<'a>(&'a self, path: &'a Path) -> std::pin::Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
         Box::pin(async move { self.resolve(path).await.is_ok() })
     }
 
-    fn get<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<Asset>> {
+    fn get<'a>(&'a self, path: &'a Path) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Asset>> + Send + 'a>> {
         Box::pin(async move { Ok(Asset::file(self.resolve(path).await?.path()?)) })
     }
 
-    fn read<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<AssetData>> {
+    fn read<'a>(&'a self, path: &'a Path) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<AssetData>> + Send + 'a>> {
         Box::pin(async move {
             let name = path
                 .to_str()
@@ -100,7 +106,7 @@ impl Repository for HuggingFaceRepository {
         })
     }
 
-    fn resolve<'a>(&'a self, path: &'a Path) -> futures_util::future::BoxFuture<'a, nim_error::Result<Resource>> {
+    fn resolve<'a>(&'a self, path: &'a Path) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Resource>> + Send + 'a>> {
         Box::pin(async move {
             let name = path
                 .to_str()

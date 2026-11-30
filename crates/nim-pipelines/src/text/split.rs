@@ -1,6 +1,6 @@
 use nim_ai::{
     SplitOptions,
-    models::ModelRef,
+    models::ModelId,
     types::{TextOutput, Word},
 };
 
@@ -8,7 +8,7 @@ use crate::{TaskOptions, TaskSource, task_run, text::TextPipelines};
 
 #[derive(Debug, Clone)]
 pub struct TextSplitOptions {
-    pub model: ModelRef,
+    pub model: ModelId,
     pub split: SplitOptions,
     pub task: TaskOptions,
 }
@@ -16,7 +16,7 @@ pub struct TextSplitOptions {
 impl Default for TextSplitOptions {
     fn default() -> Self {
         Self {
-            model: nim_ai::models::refer("mirth/chonky_distilbert_base_uncased_1").expect("built-in model ids are valid"),
+            model: nim_ai::models::id("mirth/chonky_distilbert_base_uncased_1").expect("built-in model ids are valid"),
             split: Default::default(),
             task: Default::default(),
         }

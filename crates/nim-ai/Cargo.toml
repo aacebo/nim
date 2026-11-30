@@ -28,7 +28,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 url = { workspace = true }
-futures-util = { workspace = true }
 tokio = { workspace = true, features = ["fs", "io-util", "rt"] }
 
 candle-core = { version = "0.11" }

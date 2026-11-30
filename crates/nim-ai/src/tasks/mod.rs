@@ -112,7 +112,7 @@ pub async fn complete<M: Complete + ?Sized>(
     model: &M,
     ctx: &Context<'_>,
     chat: Chat,
-) -> nim_error::Result<nim_chat::ChatAgentMessage> {
+) -> nim_error::Result<nim_chat::Response<nim_chat::ChatAgentMessage>> {
     chat.validate()?;
     model.complete(ctx, chat).await
 }
@@ -230,14 +230,23 @@ mod capability_tests {
             &'a self,
             _: &'a Context<'_>,
             _: Chat,
-        ) -> futures_util::future::BoxFuture<'a, nim_error::Result<nim_chat::ChatAgentMessage>> {
+        ) -> futures_util::future::BoxFuture<'a, nim_error::Result<nim_chat::Response<nim_chat::ChatAgentMessage>>> {
             Box::pin(async {
-                Ok(nim_chat::ChatAgentMessage {
-                    name: None,
-                    content: Some(nim_chat::ChatMessageContent::String("reply".into())),
-                    tool_calls: Vec::new(),
-                    annotations: Vec::new(),
-                    extra: Default::default(),
+                Ok(nim_chat::Response {
+                    meta: Default::default(),
+                    usage: nim_chat::Usage {
+                        input_tokens: 0,
+                        output_tokens: 0,
+                        total_tokens: 0,
+                    },
+                    stop_reason: nim_chat::StopReason::EndToken,
+                    body: nim_chat::ChatAgentMessage {
+                        name: None,
+                        content: Some(nim_chat::ChatMessageContent::String("reply".into())),
+                        tool_calls: Vec::new(),
+                        annotations: Vec::new(),
+                        extra: Default::default(),
+                    },
                 })
             })
         }

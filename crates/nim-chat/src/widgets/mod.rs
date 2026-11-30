@@ -121,3 +121,25 @@ impl Element {
         }
     }
 }
+
+pub fn schema() -> nim_error::Result<serde_json::Value> {
+    let mut schema = serde_json::to_value(schemars::schema_for!(Widget))?;
+
+    if let Some(definitions) = schema.get_mut("$defs").and_then(serde_json::Value::as_object_mut) {
+        for definition in definitions.values_mut() {
+            let Some(id) = definition
+                .get_mut("properties")
+                .and_then(|properties| properties.get_mut("id"))
+                .and_then(serde_json::Value::as_object_mut)
+            else {
+                continue;
+            };
+
+            if id.get("$ref").and_then(serde_json::Value::as_str) == Some("#/$defs/ElementId") {
+                id.remove("default");
+            }
+        }
+    }
+
+    Ok(schema)
+}

@@ -136,8 +136,8 @@ const viewAssets = {
             "https://unpkg.com/marked@15.0.7/marked.min.js",
             "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js",
             "widget/widget.js",
-            "chat/transcript/transcript.js?v=27",
-            "chat/chat.js?v=63",
+            "chat/transcript/transcript.js?v=29",
+            "chat/chat.js?v=64",
         ],
     },
     memory: {

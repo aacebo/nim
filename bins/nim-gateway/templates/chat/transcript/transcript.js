@@ -115,6 +115,12 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         return row;
     }
 
+    updateActivity(activity) {
+        const label = this.querySelector(".chat-activity.is-active .chat-activity-label");
+
+        if (label && activity?.active) label.textContent = activity.elapsed ? `Working for ${activity.elapsed}` : "Working…";
+    }
+
     render({ open, chatMessages, historyLoading, historyError, activity, sendWidgetMessage }) {
         const chatTranscript = this.querySelector("#chat-transcript");
         const chatScroll = this.querySelector(".chat-scroll");
@@ -133,7 +139,25 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             return;
         }
 
-        const messages = [...chatMessages.values()].sort((a, b) => this.messageOrder(a).localeCompare(this.messageOrder(b)));
+        const ordered = [...chatMessages.values()].sort((a, b) => this.messageOrder(a).localeCompare(this.messageOrder(b)));
+        const replies = new Map();
+        for (const message of ordered) {
+            if (message.role !== "agent" || !message.reply_to_id || !chatMessages.has(message.reply_to_id)) continue;
+            if (!replies.has(message.reply_to_id)) replies.set(message.reply_to_id, []);
+            replies.get(message.reply_to_id).push(message);
+        }
+        const messages = [];
+        const seen = new Set();
+        const appendMessage = (message) => {
+            if (seen.has(message.id)) return;
+            seen.add(message.id);
+            messages.push(message);
+            for (const reply of replies.get(message.id) || []) appendMessage(reply);
+        };
+        for (const message of ordered) {
+            if (!message.reply_to_id || !replies.get(message.reply_to_id)?.includes(message)) appendMessage(message);
+        }
+        for (const message of ordered) appendMessage(message);
         const rows = document.createDocumentFragment();
 
         for (const message of messages) {
@@ -145,11 +169,13 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             const actions = document.createElement("div");
             const content = this.messageText(message.content);
             const thinking = Array.isArray(message.content)
-                ? message.content.filter((part) => part?.type === "thinking" && part.thinking?.trim()).map((part) => part.thinking).join("\n\n")
+                ? message.content.filter((part) => part?.type === "thinking" && part.thinking)
+                    .map((part) => part.thinking.replace(/<\/?(?:think|tool_response)>/g, ""))
+                    .filter((text) => text.trim()).join("\n\n")
                 : "";
             let rendered = this.renderedMessages.get(message);
             if (!rendered) {
-                rendered = { content: this.renderMarkdown(content), thinking: thinking ? this.renderMarkdown(thinking) : "" };
+                rendered = { content: this.renderMarkdown(content), thinking: thinking ? this.renderMarkdown(thinking.replaceAll("<", "&lt;")) : "" };
                 this.renderedMessages.set(message, rendered);
             }
             const isUser = message.role === "user";
@@ -227,8 +253,10 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                     link.target = "_blank";
                     link.rel = "noopener noreferrer";
                 }
-                details.append(summary, reasoning);
-                body.append(details);
+                if (reasoning.textContent.trim() || reasoning.querySelector("img")) {
+                    details.append(summary, reasoning);
+                    body.append(details);
+                }
             }
             if (bubble.childNodes.length) body.append(bubble);
             body.append(metadata);

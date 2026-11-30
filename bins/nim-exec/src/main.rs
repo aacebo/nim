@@ -18,6 +18,7 @@ async fn main() -> nim::error::Result<()> {
         .with(
             tracing_subscriber::filter::Targets::new()
                 .with_target("nim_exec", tracing::Level::INFO)
+                .with_target("nim_models", tracing::Level::INFO)
                 .with_target("nim_ai", tracing::Level::INFO)
                 .with_target("nim_state", tracing::Level::INFO)
                 .with_target("nim_signals", tracing::Level::INFO),

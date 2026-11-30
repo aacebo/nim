@@ -1,5 +1,5 @@
 use nim_ai::models::ModelRef;
-use nim_chat::{Chat, ChatAgentMessage, ChatMessageContent, ChatMessageRole, ChatSystemMessage};
+use nim_chat::{Chat, ChatAgentMessage, ChatMessageContent, ChatMessageRole, ChatSystemMessage, Response};
 
 use crate::{TaskOptions, TaskSource, task_run, text::TextPipelines};
 
@@ -24,7 +24,7 @@ impl Default for TextCompleteOptions {
 
 impl<'a> TextPipelines<'a> {
     #[tracing::instrument(skip(self))]
-    pub async fn complete(&self, options: TextCompleteOptions) -> nim_error::Result<ChatAgentMessage> {
+    pub async fn complete(&self, options: TextCompleteOptions) -> nim_error::Result<Response<ChatAgentMessage>> {
         let model = crate::models::assert(&self.services, &options.model).await?;
         let mut options = options;
 

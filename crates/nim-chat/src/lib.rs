@@ -7,6 +7,7 @@ mod media;
 mod message;
 pub mod parse;
 pub mod render;
+mod response;
 mod tool;
 pub mod widgets;
 
@@ -19,4 +20,5 @@ pub use media::*;
 pub use message::*;
 pub use parse::*;
 pub use render::*;
+pub use response::*;
 pub use tool::*;

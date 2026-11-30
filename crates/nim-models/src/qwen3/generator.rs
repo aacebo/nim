@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -5,14 +6,23 @@ use candle_core::{DType, Device, Tensor, quantized::gguf_file};
 use candle_nn::VarBuilder;
 use candle_transformers::models::qwen3::Config;
 use candle_transformers::models::{quantized_qwen3, qwen3};
+use candle_transformers::utils::apply_repeat_penalty;
 use nim_chat::{
-    Chat, ChatAgentMessage, ChatMessage, ChatMessageContent, ChatUserMessage, Format, Parser, format::chatml::ChatML,
+    Chat, ChatAgentMessage, ChatMessage, ChatMessageContent, ChatMessageContentPart, ChatMessageRole, ChatSystemMessage,
+    ChatUserMessage, Format, Parser, Response, StopReason, Usage, format::chatml::ChatML,
 };
 
 use nim_ai::types::TextOutput;
 use nim_ai::{Complete, Context, Summarize, SummarizeOptions};
 
 use crate::qwen::QwenSampler;
+
+use super::{constraint::WidgetConstraint, repetition};
+
+const MIN_THINKING_TOKENS: usize = 16;
+const MAX_THINKING_TOKENS: usize = 1536;
+const ANSWER_RESERVE: usize = 1024;
+const DEFAULT_OUTPUT_TOKENS: usize = 4096;
 
 pub struct Qwen3Generator {
     model: Mutex<Qwen3Runtime>,
@@ -66,30 +76,176 @@ impl Qwen3Generator {
         })
     }
 
-    async fn one(&self, ctx: &Context<'_>, chat: Chat) -> nim_error::Result<ChatAgentMessage> {
+    async fn one(&self, ctx: &Context<'_>, mut chat: Chat) -> nim_error::Result<Response<ChatAgentMessage>> {
+        let mut usage = Usage {
+            input_tokens: 0,
+            output_tokens: 0,
+            total_tokens: 0,
+        };
+        let mut retried_thinking = false;
+        let mut retried_widget = false;
+
+        loop {
+            let (result, stop_reason, attempt_usage, incomplete_widget) = self.generate(ctx, &chat).map_err(|error| {
+                nim_error::Diagnostic::message(format!(
+                    "Qwen3 generation failed before stopping (input tokens: {}, output tokens: {}): {error}",
+                    usage.input_tokens, usage.output_tokens
+                ))
+            })?;
+
+            usage.input_tokens += attempt_usage.input_tokens;
+            usage.output_tokens += attempt_usage.output_tokens;
+            usage.total_tokens = usage.input_tokens + usage.output_tokens;
+
+            tracing::info!(
+                ?stop_reason,
+                input_tokens = usage.input_tokens,
+                output_tokens = usage.output_tokens,
+                "Qwen3 completion stopped"
+            );
+
+            match result {
+                Ok(Some(body)) => {
+                    return Ok(Response {
+                        meta: Default::default(),
+                        usage,
+                        stop_reason: stop_reason.unwrap_or(StopReason::TokenLimit),
+                        body,
+                    });
+                }
+                Ok(None) if incomplete_widget && !retried_widget => {
+                    let index = chat.messages.len().saturating_sub(1);
+
+                    chat.messages.insert(
+                        index,
+                        ChatSystemMessage {
+                            role: ChatMessageRole::System,
+                            name: None,
+                            content: ChatMessageContent::String("Answer the request in plain text without widgets.".into()),
+                            extra: Default::default(),
+                        }
+                        .into(),
+                    );
+                    retried_widget = true;
+                }
+                Ok(None) if !incomplete_widget && chat.thinking && !retried_thinking => {
+                    chat.thinking = false;
+                    retried_thinking = true;
+                }
+                Ok(None) => {
+                    let reason = if incomplete_widget {
+                        "an incomplete widget"
+                    } else {
+                        "no valid answer"
+                    };
+
+                    return Err(nim_error::Diagnostic::message(format!(
+                        "Qwen3 produced {reason} (stop reason: {stop_reason:?}, input tokens: {}, output tokens: {})",
+                        usage.input_tokens, usage.output_tokens
+                    )));
+                }
+                Err(error) => {
+                    return Err(nim_error::Diagnostic::message(format!(
+                        "Qwen3 generation failed (stop reason: {stop_reason:?}, input tokens: {}, output tokens: {}): {error}",
+                        usage.input_tokens, usage.output_tokens
+                    )));
+                }
+            }
+        }
+    }
+
+    fn generate(
+        &self,
+        ctx: &Context<'_>,
+        chat: &Chat,
+    ) -> nim_error::Result<(nim_error::Result<Option<ChatAgentMessage>>, Option<StopReason>, Usage, bool)> {
         let tokenizer = ctx.tokenizer()?;
-        let max_tokens = chat.max_tokens;
-        let sampling_thinking = chat.thinking;
-        let temperature = chat.temperature.unwrap_or(if sampling_thinking { 0.6 } else { 0.7 });
-        let top_p = chat.top_p.unwrap_or(if sampling_thinking { 0.95 } else { 0.8 });
+        let mut chat = chat.clone();
+        let temperature = chat.temperature.unwrap_or(if chat.thinking { 0.6 } else { 0.7 });
+        let top_p = chat.top_p.unwrap_or(if chat.thinking { 0.95 } else { 0.8 });
         let respond = chat
             .messages
             .last()
             .is_none_or(|message| !matches!(message, ChatMessage::Agent(_)));
         let thinking = chat.thinking && respond;
-        let mut text = ChatML.render(&chat)?;
 
-        if respond {
-            if thinking {
-                text.push_str("<think>\n");
-            } else {
-                text.push_str("<think>\n\n</think>\n\n");
+        let last = chat.messages.len().saturating_sub(1);
+
+        for (index, message) in chat.messages.iter_mut().enumerate() {
+            if !respond && index == last {
+                continue;
+            }
+
+            if let ChatMessage::Agent(agent) = message
+                && let Some(ChatMessageContent::Parts(parts)) = &mut agent.content
+            {
+                parts.retain(|part| !matches!(part, ChatMessageContentPart::Thinking { .. }));
+
+                if parts.is_empty() {
+                    agent.content = None;
+                }
             }
         }
 
-        let encoding = tokenizer.encode(text, false).map_err(nim_error::Diagnostic::message)?;
+        if thinking && let Some(ChatMessage::User(user)) = chat.messages.last_mut() {
+            user.content.push("\n/think");
+        }
+
+        let mut prompt = ChatML.render(&chat)?;
+
+        if respond {
+            prompt.push_str(if thinking { "<think>\n" } else { "<think>\n\n</think>\n\n" });
+        }
+
+        let encoding = tokenizer.encode(prompt, false).map_err(nim_error::Diagnostic::message)?;
         let ids = encoding.get_ids();
-        let max_tokens = nim_ai::models::output_limit("Qwen3", self.context_limit, ids.len(), max_tokens)?;
+        let max_tokens = nim_ai::models::output_limit(
+            "Qwen3",
+            self.context_limit,
+            ids.len(),
+            Some(chat.max_tokens.unwrap_or(DEFAULT_OUTPUT_TOKENS)),
+        )?;
+        let opening = tokenizer
+            .token_to_id("<think>")
+            .ok_or_else(|| nim_error::Diagnostic::message("Qwen3 tokenizer is missing <think>"))?;
+        let closing = tokenizer
+            .token_to_id("</think>")
+            .ok_or_else(|| nim_error::Diagnostic::message("Qwen3 tokenizer is missing </think>"))?;
+        let guidance = if thinking {
+            tokenizer
+                .encode(
+                    "\n\nConsidering the limited time, I will give the answer based on my reasoning now.\n</think>\n\n",
+                    false,
+                )
+                .map_err(nim_error::Diagnostic::message)?
+                .get_ids()
+                .to_vec()
+        } else {
+            Vec::new()
+        };
+
+        if thinking && guidance.iter().filter(|token| **token == closing).count() != 1 {
+            return Err(nim_error::Diagnostic::message(
+                "Qwen3 tokenizer cannot encode the thinking transition",
+            ));
+        }
+
+        let (thinking_limit, can_guide) = if thinking {
+            if max_tokens < MIN_THINKING_TOKENS + 4 {
+                return Err(nim_error::Diagnostic::message(
+                    "Qwen3 output limit leaves no room for thinking and an answer",
+                ));
+            }
+
+            let reserve = ANSWER_RESERVE.min(max_tokens / 2).min(max_tokens - MIN_THINKING_TOKENS - 2);
+            let available = max_tokens - reserve - 1;
+            let can_guide = available >= MIN_THINKING_TOKENS + guidance.len();
+            let limit = available - if can_guide { guidance.len() } else { 1 };
+
+            (limit.min(MAX_THINKING_TOKENS), can_guide)
+        } else {
+            (0, false)
+        };
         let stops = ["<|im_end|>", "<|endoftext|>"]
             .iter()
             .map(|token| {
@@ -98,53 +254,210 @@ impl Qwen3Generator {
                     .ok_or_else(|| nim_error::Diagnostic::message(format!("Qwen3 tokenizer is missing {token}")))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let result: nim_error::Result<String> = {
-            let mut model = self
-                .model
-                .lock()
-                .map_err(|_| nim_error::Diagnostic::message("Qwen3 model lock poisoned"))?;
+        let mut constraint = WidgetConstraint::new(tokenizer, &stops)?;
+        let mut model = self
+            .model
+            .lock()
+            .map_err(|_| nim_error::Diagnostic::message("Qwen3 model lock poisoned"))?;
 
-            model.clear_kv_cache();
+        model.clear_kv_cache();
 
-            let result = (|| {
-                let mut input = Tensor::from_slice(ids, (1, ids.len()), ctx.device())?;
-                let mut offset = 0;
-                let mut tokens = Vec::new();
-                let mut sampler = QwenSampler::new(temperature, top_p);
+        let mut stop_reason = None;
+        let mut consumed = 0;
+        let mut incomplete_widget = false;
+        let result = (|| {
+            let mut input = Tensor::from_slice(ids, (1, ids.len()), ctx.device())?;
+            let mut offset = 0;
+            let mut output = if thinking { vec![opening] } else { Vec::new() };
+            let mut reasoning = Vec::new();
+            let mut answer = Vec::new();
+            let mut sampler = QwenSampler::with_top_k(temperature, top_p, Some(20));
+            let mut thinking_open = thinking;
+            let mut forced = VecDeque::new();
+            let mut guided = false;
+            let mut finished = false;
 
-                for _ in 0..max_tokens {
-                    let logits = model.forward(&input, offset)?;
-                    let token = sampler.sample(&logits)?;
+            while consumed < max_tokens {
+                let logits = model.forward(&input, offset)?.to_device(&Device::Cpu)?;
+                let token = if let Some(token) = forced.pop_front() {
+                    token
+                } else {
+                    let history = &answer[answer.len().saturating_sub(64)..];
+                    let logits = if history.is_empty() {
+                        logits
+                    } else {
+                        apply_repeat_penalty(&logits, 1.1, history)?
+                    };
 
-                    if stops.contains(&token) {
-                        break;
+                    if thinking_open {
+                        sampler.sample(&logits)?
+                    } else {
+                        let mask = constraint.mask()?;
+                        let mut values = logits.to_vec1::<f32>()?;
+                        let mut allowed = false;
+
+                        for (index, value) in values.iter_mut().enumerate() {
+                            if index >= mask.len() || !mask.is_allowed(index as u32) {
+                                *value = f32::NEG_INFINITY;
+                            } else if value.is_finite() {
+                                allowed = true;
+                            }
+                        }
+
+                        if !allowed {
+                            return Err(nim_error::Diagnostic::message("widget constraints produced no usable logits"));
+                        }
+
+                        let logits = Tensor::from_vec(values, logits.dim(0)?, &Device::Cpu)?;
+                        sampler.sample(&logits)?
+                    }
+                };
+
+                consumed += 1;
+
+                if guided {
+                    if token == closing {
+                        output.push(token);
                     }
 
-                    tokens.push(token);
+                    if forced.is_empty() {
+                        guided = false;
+                        thinking_open = false;
+                        stop_reason = None;
+                    }
+                } else if thinking_open {
+                    if token == closing {
+                        output.push(token);
+                        thinking_open = false;
+                        tracing::debug!(tokens = reasoning.len(), reason = "natural", "Qwen3 thinking finished");
+                    } else if stops.contains(&token) {
+                        stop_reason = Some(StopReason::EndToken);
+                        return Ok(None);
+                    } else if token == opening {
+                        tracing::debug!("Qwen3 generated a nested thinking tag");
+                    } else {
+                        reasoning.push(token);
+                        output.push(token);
+
+                        if let Some(repeated) = repetition::repeated(&reasoning) {
+                            stop_reason = Some(StopReason::Repetition);
+                            tracing::debug!(tokens = reasoning.len(), reason = "repetition", "Qwen3 thinking stopped");
+                            reasoning.truncate(reasoning.len() - repeated);
+                            output.truncate(output.len() - repeated);
+
+                            let text = tokenizer.decode(&reasoning, false).map_err(nim_error::Diagnostic::message)?;
+
+                            if reasoning.len() < MIN_THINKING_TOKENS || text.trim().is_empty() {
+                                return Ok(None);
+                            }
+
+                            if !can_guide || consumed + guidance.len() + 2 > max_tokens {
+                                return Ok(None);
+                            }
+
+                            let mut context = ids.to_vec();
+
+                            context.extend_from_slice(&output[1..]);
+                            input = Tensor::from_slice(&context, (1, context.len()), ctx.device())?;
+                            offset = 0;
+                            model.clear_kv_cache();
+                            forced.extend(guidance.iter().copied());
+                            guided = true;
+                            continue;
+                        }
+
+                        if reasoning.len() >= thinking_limit {
+                            if can_guide {
+                                tracing::debug!(tokens = reasoning.len(), reason = "budget", "Qwen3 thinking stopped");
+                                forced.extend(guidance.iter().copied());
+                                guided = true;
+                            } else if reasoning.len() > thinking_limit {
+                                stop_reason = Some(StopReason::TokenLimit);
+                                return Ok(None);
+                            }
+                        }
+                    }
+                } else if stops.contains(&token) {
+                    stop_reason = Some(StopReason::EndToken);
+                    tracing::debug!(tokens = answer.len(), reason = "natural", "Qwen3 answer finished");
+                    finished = true;
+                    break;
+                } else if token == closing
+                    && tokenizer
+                        .decode(&answer, false)
+                        .map_err(nim_error::Diagnostic::message)?
+                        .trim()
+                        .is_empty()
+                {
                     offset += input.dim(1)?;
                     input = Tensor::from_slice(&[token], (1, 1), ctx.device())?;
+                    continue;
+                } else {
+                    constraint.consume(token)?;
+                    answer.push(token);
+                    output.push(token);
+
+                    if let Some(repeated) = repetition::repeated(&answer) {
+                        stop_reason = Some(StopReason::Repetition);
+                        output.truncate(output.len() - repeated);
+                        answer.truncate(answer.len() - repeated);
+                        tracing::debug!(tokens = answer.len(), reason = "repetition", "Qwen3 answer stopped");
+                        finished = true;
+                        break;
+                    }
                 }
 
-                let text = tokenizer.decode(&tokens, false).map_err(nim_error::Diagnostic::message)?;
+                offset += input.dim(1)?;
+                input = Tensor::from_slice(&[token], (1, 1), ctx.device())?;
+            }
 
-                Ok(text)
-            })();
+            if stop_reason.is_none() {
+                stop_reason = Some(StopReason::TokenLimit);
+            }
 
-            model.clear_kv_cache();
-            result
+            let text = tokenizer.decode(&output, false).map_err(nim_error::Diagnostic::message)?;
+            let answer_text = tokenizer.decode(&answer, false).map_err(nim_error::Diagnostic::message)?;
+            if let Err(error) = constraint.validate(&answer_text) {
+                if matches!(stop_reason, Some(StopReason::Repetition | StopReason::TokenLimit))
+                    && answer_text.contains("<widget>")
+                {
+                    incomplete_widget = true;
+                    return Ok(None);
+                }
+
+                return Err(error);
+            }
+
+            if !finished {
+                tracing::debug!(tokens = consumed, reason = "budget", "Qwen3 output stopped");
+            }
+
+            let message = nim_chat::format::chatml::parse_agent_message(&mut Parser::from_src(&text))?;
+            let has_answer = match &message.content {
+                Some(ChatMessageContent::String(text)) => !text.trim().is_empty(),
+                Some(ChatMessageContent::Parts(parts)) => parts.iter().any(|part| match part {
+                    ChatMessageContentPart::Thinking { .. } => false,
+                    ChatMessageContentPart::Text { text } => !text.trim().is_empty(),
+                    _ => true,
+                }),
+                _ => false,
+            };
+
+            if !has_answer && message.tool_calls.is_empty() {
+                return Err(nim_error::Diagnostic::message("Qwen3 stopped without an answer"));
+            }
+
+            Ok(Some(message))
+        })();
+
+        model.clear_kv_cache();
+        let usage = Usage {
+            input_tokens: ids.len(),
+            output_tokens: consumed,
+            total_tokens: ids.len() + consumed,
         };
 
-        let mut text = result?;
-
-        if thinking {
-            text.insert_str(0, "<think>\n");
-
-            if !text.contains("</think>") {
-                text.push_str("</think>");
-            }
-        }
-
-        nim_chat::format::chatml::parse_agent_message(&mut Parser::from_src(&text))
+        Ok((result, stop_reason, usage, incomplete_widget))
     }
 }
 
@@ -153,7 +466,7 @@ impl Complete for Qwen3Generator {
         &'a self,
         ctx: &'a Context<'_>,
         chat: Chat,
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<ChatAgentMessage>> {
+    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Response<ChatAgentMessage>>> {
         Box::pin(async move {
             chat.validate()?;
 
@@ -201,7 +514,7 @@ impl Summarize for Qwen3Generator {
                 let response = self.complete(ctx, chat).await?;
 
                 output.push(TextOutput {
-                    text: nim_ai::tasks::response_text(response.content),
+                    text: nim_ai::tasks::response_text(response.body.content),
                     confidence: None,
                 });
             }

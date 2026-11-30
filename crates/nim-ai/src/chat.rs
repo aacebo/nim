@@ -7,5 +7,5 @@ pub trait Complete: Send + Sync {
         &'a self,
         ctx: &'a Context<'_>,
         chat: Chat,
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<nim_chat::ChatAgentMessage>>;
+    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<nim_chat::Response<nim_chat::ChatAgentMessage>>>;
 }

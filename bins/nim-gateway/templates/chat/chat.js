@@ -259,7 +259,7 @@ customElements.define("nim-chat", class extends HTMLElement {
                 activity = { active: true, elapsed: "", startedAt: Date.now(), updates: [] };
                 activityTimer = setInterval(() => {
                     activity.elapsed = formatElapsed(activity.startedAt);
-                    renderChatTranscript();
+                    host.querySelector("nim-chat-transcript")?.updateActivity(activity);
                 }, 1000);
             } else {
                 clearInterval(activityTimer);
@@ -278,7 +278,6 @@ customElements.define("nim-chat", class extends HTMLElement {
             if (Number.isInteger(update.sequence) && activity.updates.at(-1)?.sequence >= update.sequence) return;
             if (activity.updates.at(-1)?.text === update.text) return;
             activity.updates.push({ text: update.text, sequence: update.sequence });
-            renderChatTranscript();
         }
 
         function isChatOpen() {

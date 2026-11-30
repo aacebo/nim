@@ -3,8 +3,10 @@ use std::sync::Arc;
 use nim_ai::models::{Architecture, Model, ModelBuilder, ModelConfig, ModelRef};
 use nim_ai::resources::Repository;
 
+mod constraint;
 mod embedder;
 mod generator;
+mod repetition;
 
 pub use embedder::Qwen3Embedder;
 pub use generator::Qwen3Generator;

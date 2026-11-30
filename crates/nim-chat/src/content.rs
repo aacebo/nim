@@ -136,7 +136,13 @@ impl Parse for ChatMessageContent {
         let mut content = Self::Parts(Vec::new());
 
         while !p.is_eof() {
-            content.push(ChatMessageContentPart::parse(p)?);
+            let part = ChatMessageContentPart::parse(p)?;
+
+            match &part {
+                ChatMessageContentPart::Text { text } if text.is_empty() => continue,
+                ChatMessageContentPart::Thinking { thinking } if thinking.is_empty() => continue,
+                _ => content.push(part),
+            }
         }
 
         if content.count() == 0 {
@@ -173,7 +179,7 @@ impl Parse for ChatMessageContentPart {
                         let raw = parser.take_until_exact(tag.close())?;
                         parser.parse_close_tag(tag).ok()?;
                         Some(Self::Thinking {
-                            thinking: raw.to_string(),
+                            thinking: raw.trim().to_string(),
                         })
                     }
                     Tag::Json => Some(Self::Json {
@@ -261,6 +267,7 @@ impl Parse for ChatMessageContentPart {
         let text = p
             .take_to_offset(start + index)
             .ok_or_else(|| p.error("invalid message content"))?
+            .trim()
             .to_string();
         Ok(Self::Text { text })
     }

@@ -8,7 +8,7 @@ use candle_transformers::models::{quantized_qwen2, qwen2};
 use candle_transformers::utils::apply_repeat_penalty;
 use nim_chat::{
     Chat, ChatAgentMessage, ChatMessage, ChatMessageContent, ChatMessageRole, ChatSystemMessage, ChatUserMessage, Format, Parser,
-    format::chatml::ChatML,
+    Response, StopReason, Usage, format::chatml::ChatML,
 };
 
 use nim_ai::{Complete, Context, Summarize, SummarizeOptions, types::TextOutput};
@@ -67,7 +67,7 @@ impl Qwen2Generator {
         })
     }
 
-    async fn one(&self, ctx: &Context<'_>, mut chat: Chat) -> nim_error::Result<ChatAgentMessage> {
+    async fn one(&self, ctx: &Context<'_>, mut chat: Chat) -> nim_error::Result<Response<ChatAgentMessage>> {
         let tokenizer = ctx.tokenizer()?;
         let max_tokens = chat.max_tokens;
         let temperature = chat.temperature.unwrap_or(0.7);
@@ -108,6 +108,8 @@ impl Qwen2Generator {
                     .ok_or_else(|| nim_error::Diagnostic::message(format!("Qwen tokenizer is missing {token}")))
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let mut stop_reason = None;
+        let mut output_tokens = 0;
         let result: nim_error::Result<String> = {
             let mut model = self
                 .model
@@ -128,7 +130,10 @@ impl Qwen2Generator {
                     let logits = apply_repeat_penalty(&logits, 1.1, &history)?;
                     let token = sampler.sample(&logits)?;
 
+                    output_tokens += 1;
+
                     if stops.contains(&token) {
+                        stop_reason = Some(StopReason::EndToken);
                         break;
                     }
 
@@ -138,16 +143,48 @@ impl Qwen2Generator {
                     input = Tensor::from_slice(&[token], (1, 1), ctx.device())?;
                 }
 
-                let text = tokenizer.decode(&tokens, false).map_err(nim_error::Diagnostic::message)?;
-                Ok(text)
+                if stop_reason.is_none() {
+                    stop_reason = Some(StopReason::TokenLimit);
+                }
+
+                tokenizer.decode(&tokens, false).map_err(nim_error::Diagnostic::message)
             })();
 
             model.clear_kv_cache();
             result
         };
 
-        let text = result?;
-        nim_chat::format::chatml::parse_agent_message(&mut Parser::from_src(&text))
+        let usage = Usage {
+            input_tokens: ids.len(),
+            output_tokens,
+            total_tokens: ids.len() + output_tokens,
+        };
+
+        tracing::info!(
+            ?stop_reason,
+            input_tokens = usage.input_tokens,
+            output_tokens = usage.output_tokens,
+            "Qwen completion finished"
+        );
+        let text = result.map_err(|error| {
+            nim_error::Diagnostic::message(format!(
+                "Qwen generation failed (stop reason: {stop_reason:?}, input tokens: {}, output tokens: {}): {error}",
+                usage.input_tokens, usage.output_tokens
+            ))
+        })?;
+        let body = nim_chat::format::chatml::parse_agent_message(&mut Parser::from_src(&text)).map_err(|error| {
+            nim_error::Diagnostic::message(format!(
+                "Qwen response parsing failed (stop reason: {stop_reason:?}, input tokens: {}, output tokens: {}): {error}",
+                usage.input_tokens, usage.output_tokens
+            ))
+        })?;
+
+        Ok(Response {
+            meta: Default::default(),
+            usage,
+            stop_reason: stop_reason.unwrap_or(StopReason::TokenLimit),
+            body,
+        })
     }
 }
 
@@ -156,7 +193,7 @@ impl Complete for Qwen2Generator {
         &'a self,
         ctx: &'a Context<'_>,
         chat: Chat,
-    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<ChatAgentMessage>> {
+    ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Response<ChatAgentMessage>>> {
         Box::pin(async move {
             chat.validate()?;
 
@@ -207,7 +244,7 @@ impl Summarize for Qwen2Generator {
             Ok(responses
                 .into_iter()
                 .map(|response| TextOutput {
-                    text: nim_ai::tasks::response_text(response.content),
+                    text: nim_ai::tasks::response_text(response.body.content),
                     confidence: None,
                 })
                 .collect())

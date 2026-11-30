@@ -258,7 +258,7 @@ impl<'a> MessageStorage<'a> {
             FROM messages
             WHERE chat_id = $1
                 AND (created_at, id) < ($3, $2::uuid)
-            ORDER BY created_at, id DESC
+            ORDER BY created_at DESC, id DESC
             LIMIT $4
             "#,
         )

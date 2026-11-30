@@ -73,7 +73,9 @@ customElements.define("nim-message", class extends HTMLElement {
         const section = document.createElement("section");
         section.className = "message-content";
         const thinking = Array.isArray(this.message.content)
-            ? this.message.content.filter((part) => part?.type === "thinking" && part.thinking?.trim()).map((part) => part.thinking).join("\n\n")
+            ? this.message.content.filter((part) => part?.type === "thinking" && part.thinking)
+                .map((part) => part.thinking.replace(/<\/?(?:think|tool_response)>/g, ""))
+                .filter((text) => text.trim()).join("\n\n")
             : "";
         const content = document.createElement("div");
         content.className = "message-content-markdown";
@@ -83,9 +85,11 @@ customElements.define("nim-message", class extends HTMLElement {
             const reasoning = document.createElement("div");
             details.className = "message-content-thinking";
             summary.textContent = "Thinking";
-            reasoning.innerHTML = this.renderMarkdown(thinking);
-            details.append(summary, reasoning);
-            content.append(details);
+            reasoning.innerHTML = this.renderMarkdown(thinking.replaceAll("<", "&lt;"));
+            if (reasoning.textContent.trim() || reasoning.querySelector("img")) {
+                details.append(summary, reasoning);
+                content.append(details);
+            }
         }
         const answer = document.createElement("div");
         answer.innerHTML = this.renderMarkdown(this.messageText(this.message.content));

@@ -6,6 +6,23 @@ all:
         status=$?
         trap - EXIT INT TERM
         for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+
+        for ((attempt = 0; attempt < 50; attempt++)); do
+            running=()
+
+            while IFS= read -r pid; do running+=("$pid"); done < <(jobs -p)
+
+            if ((${#running[@]} == 0)); then break; fi
+
+            sleep 0.1
+        done
+
+        running=()
+
+        while IFS= read -r pid; do running+=("$pid"); done < <(jobs -p)
+
+        if ((${#running[@]} > 0)); then kill -KILL "${running[@]}" 2>/dev/null || true; fi
+
         for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
         exit "$status"
     }

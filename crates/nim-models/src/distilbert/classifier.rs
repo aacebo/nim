@@ -122,14 +122,14 @@ impl Classify for DistilBertClassifier {
             {
                 return Err(nim_error::Diagnostic::message(format!(
                     "{} only supports fixed labels",
-                    ctx.name()
+                    ctx.id()
                 )));
             }
 
             if options.mode != self.mode {
                 return Err(nim_error::Diagnostic::message(format!(
                     "{} cannot classify in {:?} mode",
-                    ctx.name(),
+                    ctx.id(),
                     options.mode
                 )));
             }

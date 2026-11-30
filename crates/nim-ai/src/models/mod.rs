@@ -41,8 +41,9 @@ pub fn output_limit(model: &str, context: usize, prompt: usize, requested: Optio
 
 /// A loaded model plus the tokenizer and device it needs to see text. Lends a [`Context`] per
 /// call, so one set of weights serves every capability the model has.
+#[derive(Clone)]
 pub struct Model {
-    name: ModelId,
+    id: ModelId,
     device: Device,
     config: Option<ModelConfig>,
     tokenizer: Option<tokenizers::Tokenizer>,
@@ -65,8 +66,8 @@ impl Model {
         Context::new(self)
     }
 
-    pub fn name(&self) -> &ModelId {
-        &self.name
+    pub fn id(&self) -> &ModelId {
+        &self.id
     }
 
     pub fn device(&self) -> &Device {
@@ -80,11 +81,11 @@ impl Model {
     pub fn tokenizer(&self) -> nim_error::Result<&tokenizers::Tokenizer> {
         self.tokenizer
             .as_ref()
-            .ok_or_else(|| nim_error::Diagnostic::message("tokenizer not found").field("model", self.name()))
+            .ok_or_else(|| nim_error::Diagnostic::message("tokenizer not found").field("model", self.id()))
     }
 
     pub fn cannot(&self, capability: &str) -> nim_error::Diagnostic {
-        nim_error::Diagnostic::message(format!("{} cannot {capability}", self.name)).field("model", self.name())
+        nim_error::Diagnostic::message(format!("{} cannot {capability}", self.id)).field("model", self.id())
     }
 
     pub fn as_embed(&self) -> Option<&dyn Embed> {
@@ -123,7 +124,7 @@ impl Model {
 }
 
 pub struct ModelBuilder {
-    name: ModelId,
+    id: ModelId,
     device: Device,
     config: Option<ModelConfig>,
     tokenizer: Option<tokenizers::Tokenizer>,
@@ -144,7 +145,7 @@ pub struct ModelBuilder {
 impl ModelBuilder {
     pub fn new(id: ModelId) -> Self {
         Self {
-            name: id,
+            id,
             device: {
                 #[cfg(target_os = "macos")]
                 {
@@ -227,7 +228,7 @@ impl ModelBuilder {
 
     pub fn build(self) -> Model {
         Model {
-            name: self.name,
+            id: self.id,
             device: self.device,
             config: self.config,
             tokenizer: self.tokenizer,

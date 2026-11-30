@@ -1,25 +1,20 @@
-mod context;
-pub mod tools;
+mod models;
+mod tools;
 
-pub use context::*;
+use models::*;
+use tools::*;
+pub use tools::{Tool, ToolContext};
 
 use nim_ai::resources::DataSource;
 
 pub struct Runtime {
-    tools: tools::ToolRuntime,
-
-    #[allow(unused)]
+    tools: Tools,
+    models: Models,
     data_source: std::sync::Arc<dyn DataSource>,
 }
 
-impl Runtime {
-    pub fn tools(&mut self) -> &tools::ToolRuntime {
-        &self.tools
-    }
-}
-
 pub struct RuntimeBuilder {
-    tools: tools::ToolRuntime,
+    tools: tools::Tools,
     data_source: std::sync::Arc<dyn DataSource>,
 }
 
@@ -44,7 +39,36 @@ impl RuntimeBuilder {
     pub fn build(self) -> Runtime {
         Runtime {
             tools: self.tools,
+            models: Default::default(),
             data_source: self.data_source,
         }
+    }
+}
+
+#[derive(Copy, Clone)]
+pub struct Context<'a> {
+    context: &'a nim_ai::Context<'a>,
+    runtime: &'a Runtime,
+}
+
+impl<'a> Context<'a> {
+    pub fn tools(&self) -> &Tools {
+        &self.runtime.tools
+    }
+
+    pub fn models(&self) -> &Models {
+        &self.runtime.models
+    }
+
+    pub fn data_source(&self) -> &dyn DataSource {
+        self.runtime.data_source.as_ref()
+    }
+}
+
+impl<'a> std::ops::Deref for Context<'a> {
+    type Target = nim_ai::Context<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        self.context
     }
 }

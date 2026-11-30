@@ -11,7 +11,7 @@ impl<'a> Context<'a> {
     }
 
     pub fn error(&self, message: impl std::fmt::Display) -> nim_error::Diagnostic {
-        nim_error::Diagnostic::message(message).field("model", self.model.name())
+        nim_error::Diagnostic::message(message).field("model", self.model.id())
     }
 
     pub fn encode(&self, text: &[&str]) -> nim_error::Result<Batch> {

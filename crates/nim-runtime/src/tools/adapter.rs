@@ -1,8 +1,8 @@
 use crate::tools::{Tool, ToolContext};
 
 #[doc(hidden)]
+#[allow(unused)]
 pub trait ToolAdapterErased: Send + Sync {
-    fn name(&self) -> &'static str;
     fn description(&self) -> String;
     fn parameters(&self) -> serde_json::Value;
     fn call<'a>(
@@ -13,10 +13,6 @@ pub trait ToolAdapterErased: Send + Sync {
 }
 
 impl<T: Tool> ToolAdapterErased for T {
-    fn name(&self) -> &'static str {
-        Tool::name(self)
-    }
-
     fn description(&self) -> String {
         Tool::description(self)
     }

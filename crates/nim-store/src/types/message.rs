@@ -4,7 +4,6 @@ pub struct MessageRow {
     pub chat_id: uuid::Uuid,
     pub reply_to_id: Option<uuid::Uuid>,
     pub version: i32,
-    pub role: String,
     pub content: sqlx::types::JsonValue,
     pub artifacts: sqlx::types::JsonValue,
     pub summary: Option<String>,

@@ -4,8 +4,6 @@ use crate::{
 };
 
 pub trait Classify: Send + Sync {
-    fn media_type(&self) -> MediaType;
-
     fn classify<'a>(
         &'a self,
         ctx: &'a Context<'_>,
@@ -23,6 +21,7 @@ pub enum ClassifyMode {
 
 #[derive(Debug, Clone)]
 pub struct ClassifyOptions<'a> {
+    pub media_type: MediaType,
     pub mode: ClassifyMode,
     pub min_score: f64,
     pub limit: Option<usize>,
@@ -31,9 +30,10 @@ pub struct ClassifyOptions<'a> {
     pub hypothesis_template: &'a str,
 }
 
-impl Default for ClassifyOptions<'_> {
-    fn default() -> Self {
+impl ClassifyOptions<'_> {
+    pub fn new(media_type: MediaType) -> Self {
         Self {
+            media_type,
             mode: ClassifyMode::Whole,
             min_score: 0.0,
             limit: None,
@@ -42,9 +42,7 @@ impl Default for ClassifyOptions<'_> {
             hypothesis_template: "This example is about {}.",
         }
     }
-}
 
-impl ClassifyOptions<'_> {
     pub fn validate(&self) -> nim_error::Result<()> {
         if !self.min_score.is_finite() || !(0.0..=1.0).contains(&self.min_score) {
             return Err(nim_error::Diagnostic::message("min_score must be finite and between 0 and 1"));

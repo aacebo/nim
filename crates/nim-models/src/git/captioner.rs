@@ -95,10 +95,6 @@ impl GitCaptioner {
 }
 
 impl Caption for GitCaptioner {
-    fn media_type(&self) -> MediaType {
-        MediaType::Image
-    }
-
     fn caption<'a>(
         &'a self,
         ctx: &'a Context<'_>,
@@ -106,6 +102,13 @@ impl Caption for GitCaptioner {
         options: CaptionOptions,
     ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<TextOutput>>> {
         Box::pin(async move {
+            if options.media_type != MediaType::Image {
+                return Err(ctx.error(format!(
+                    "unsupported media type: expected Image, got {:?}",
+                    options.media_type
+                )));
+            }
+
             options.validate()?;
 
             let beams = options.beams;

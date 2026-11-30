@@ -138,6 +138,7 @@ customElements.define("nim-chat", class extends HTMLElement {
         }
 
         function messageLabel(content, fallback = "") {
+            if (content && !Array.isArray(content) && typeof content === "object" && content.role) content = content.content;
             const text = typeof content === "string" ? content : Array.isArray(content)
                 ? content
                     .filter((part) => part?.type === "text" || part?.type === "url")
@@ -220,7 +221,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             document.getElementById("message-template")?.remove();
             document.querySelector("nim-message")?.remove();
             document.body.append(template);
-            await Promise.all([loadAsset("message/message.css?v=39", "css"), loadAsset("message/message.js?v=26", "js")]);
+            await Promise.all([loadAsset("message/message.css?v=39", "css"), loadAsset("message/message.js?v=27", "js")]);
             const view = document.createElement("nim-message");
             document.body.append(view);
             view.open(trigger);

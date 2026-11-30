@@ -28,7 +28,6 @@ impl<'a> ChatStorage<'a> {
                 chats.last_message_at,
                 CASE WHEN last_message.id IS NULL THEN NULL ELSE jsonb_build_object(
                     'id', 'message_' || replace(last_message.id::text, '-', ''),
-                    'role', last_message.role,
                     'content', last_message.content,
                     'artifacts', COALESCE((
                         SELECT jsonb_agg(
@@ -93,7 +92,6 @@ impl<'a> ChatStorage<'a> {
                 chats.last_message_at,
                 CASE WHEN last_message.id IS NULL THEN NULL ELSE jsonb_build_object(
                     'id', 'message_' || replace(last_message.id::text, '-', ''),
-                    'role', last_message.role,
                     'content', last_message.content,
                     'artifacts', COALESCE((
                         SELECT jsonb_agg(
@@ -145,7 +143,6 @@ impl<'a> ChatStorage<'a> {
                 chats.last_message_at,
                 CASE WHEN last_message.id IS NULL THEN NULL ELSE jsonb_build_object(
                     'id', 'message_' || replace(last_message.id::text, '-', ''),
-                    'role', last_message.role,
                     'content', last_message.content,
                     'artifacts', COALESCE((
                         SELECT jsonb_agg(

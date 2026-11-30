@@ -45,6 +45,7 @@ impl<'a> ImagePipelines<'a> {
         let out = task_run!(self, "images_classify", &options, {
             let input = input.iter().map(|v| v.as_ref()).collect::<Vec<_>>();
             let classify_options = nim_ai::ClassifyOptions {
+                media_type: nim_ai::MediaType::Image,
                 mode: options.mode,
                 min_score: options.min_score,
                 limit: options.limit,
@@ -61,10 +62,6 @@ impl<'a> ImagePipelines<'a> {
 
             let model = nim_models::load(&options.model).await?;
             let capable = model.as_classify().ok_or_else(|| model.cannot("classify"))?;
-
-            if capable.media_type() != nim_ai::MediaType::Image {
-                return Err(model.cannot("classify"));
-            }
 
             let out = nim_ai::tasks::classify(capable, &model.context(), &input, classify_options).await?;
             Ok::<_, nim_error::Diagnostic>(out)

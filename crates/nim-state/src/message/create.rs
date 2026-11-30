@@ -1,14 +1,13 @@
-use nim_chat::ChatMessageContent;
+use nim_chat::ChatMessage;
 use nim_store::MessageRow;
 
-use crate::{ArtifactId, ChatId, Message, MessageId, MessageService, Role};
+use crate::{ArtifactId, ChatId, Message, MessageId, MessageService};
 
 #[derive(Debug)]
 pub struct MessageCreate {
     pub chat_id: ChatId,
     pub reply_to_id: Option<MessageId>,
-    pub role: Role,
-    pub content: ChatMessageContent,
+    pub content: ChatMessage,
     pub artifacts: Vec<ArtifactId>,
 }
 
@@ -24,7 +23,6 @@ impl<'a> MessageService<'a> {
                 chat_id: value.chat_id.into(),
                 reply_to_id: value.reply_to_id.map(Into::into),
                 version: 0,
-                role: value.role.to_string(),
                 content: serde_json::to_value(&value.content)?,
                 artifacts: Default::default(),
                 summary: None,
@@ -35,10 +33,12 @@ impl<'a> MessageService<'a> {
             })
             .await?;
 
-        let mut chat = self.storage.chats().find_by_id(row.chat_id).await?;
-        chat.last_message_id = Some(row.id);
-        chat.last_message_at = Some(row.created_at);
-        self.storage.chats().update(chat).await?;
+        if value.content.content().is_some() {
+            let mut chat = self.storage.chats().find_by_id(row.chat_id).await?;
+            chat.last_message_id = Some(row.id);
+            chat.last_message_at = Some(row.created_at);
+            self.storage.chats().update(chat).await?;
+        }
 
         for artifact_id in &value.artifacts {
             self.storage

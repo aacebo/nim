@@ -46,6 +46,7 @@ impl<'a> TextPipelines<'a> {
         let out = task_run!(self, "text_classify", &options, {
             let input = input.iter().map(|v| v.as_ref().as_bytes()).collect::<Vec<_>>();
             let classify_options = nim_ai::ClassifyOptions {
+                media_type: nim_ai::MediaType::Text,
                 mode: options.mode,
                 min_score: options.min_score,
                 limit: options.limit,
@@ -62,10 +63,6 @@ impl<'a> TextPipelines<'a> {
 
             let model = nim_models::load(&options.model).await?;
             let capable = model.as_classify().ok_or_else(|| model.cannot("classify"))?;
-
-            if capable.media_type() != nim_ai::MediaType::Text {
-                return Err(model.cannot("classify"));
-            }
 
             let mut out = nim_ai::tasks::classify(capable, &model.context(), &input, classify_options).await?;
 

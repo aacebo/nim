@@ -2,6 +2,8 @@ use nim::{signals::Signal, state::Message};
 
 use crate::SignalContext;
 
+use super::tools;
+
 const SIMPLE_REQUEST: &str = "a simple greeting or request that needs no reasoning";
 const MEDIUM_REQUEST: &str = "a moderately difficult task requiring some reasoning";
 const COMPLEX_REQUEST: &str = "a highly complex task requiring extensive reasoning";
@@ -25,7 +27,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
     for item in &messages {
         history.push(nim::pipelines::render_message(&ctx.services(), item).await?);
         documents.extend(item.artifacts.iter().map(nim::pipelines::render_document));
-        timestamps.push(format!("{}: {}", item.role, item.created_at.to_rfc3339()));
+        timestamps.push(format!("{}: {}", item.content.role(), item.created_at.to_rfc3339()));
     }
 
     let mut request = format!(
@@ -33,7 +35,16 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         nim::pipelines::render_message_text(&ctx.services(), &message).await?
     );
 
-    for previous in messages.iter().rev().skip(1).take(2) {
+    for previous in messages
+        .iter()
+        .rev()
+        .skip(1)
+        .filter(|value| {
+            !matches!(&value.content, nim::chat::ChatMessage::Tool(_))
+                && !matches!(&value.content, nim::chat::ChatMessage::Agent(agent) if !agent.tool_calls.is_empty())
+        })
+        .take(2)
+    {
         let previous = nim::pipelines::render_message_text(&ctx.services(), previous).await?;
 
         request.push_str("\nPrevious message: ");
@@ -64,56 +75,133 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         .and_then(|values| values.iter().max_by(|a, b| a.score.total_cmp(&b.score)))
         .ok_or_else(|| nim::error::Diagnostic::message("request complexity classification returned no result"))?;
     let thinking = complexity.label != SIMPLE_REQUEST;
-    let schema = nim::chat::widgets::schema()?;
+    let mut chat = nim::chat::Chat {
+        messages: history,
+        documents,
+        tools: tools::definitions()?,
+        thinking,
+        ..Default::default()
+    };
+    let instructions = vec![
+        "You are a neural intelligence mesh named `nim`.".into(),
+        format!("Today's current date/time is `{}`", chrono::Utc::now()),
+    ];
+    let mut parts = Vec::new();
+    let mut usage = nim::chat::Usage {
+        input_tokens: 0,
+        output_tokens: 0,
+        total_tokens: 0,
+    };
+    let mut rounds = 0;
 
-    let assistant = ctx
-        .pipelines()
-        .text()
-        .complete(nim::pipelines::TextCompleteOptions {
-            model: "Qwen/Qwen3-1.7B-GGUF".parse()?,
-            instructions: Some(vec![
-                "You are a neural intelligence mesh named `nim`.".into(),
-                format!("Today's current date/time is `{}`", chrono::Utc::now()),
-                format!("Complete widget JSON Schema: {schema}"),
-                concat!(
-                    "When an interactive control would help the user, you may include a widget in your response. ",
-                    "Never generate a widget containing only text. Use plain text for stories, explanations, summaries, and other non-interactive answers. ",
-                    "For example, a plain-text summary could be: The story follows a hero on a journey. ",
-                    "Write it as <widget> followed by a JSON object and </widget>, without a Markdown code fence. ",
-                    "The object must have a body array of elements. ",
-                    "For example: <widget>{\"body\":[{\"type\":\"text\",\"text\":\"Choose an option\"},",
-                    "{\"type\":\"button\",\"text\":\"Continue\",\"action\":{\"type\":\"send\",\"content\":\"Continue\"}}]}</widget>. ",
-                    "For a form, use inputs with an id and label, and a submit action: ",
-                    "<widget>{\"body\":[{\"type\":\"form\",\"body\":[",
-                    "{\"type\":\"text_input\",\"id\":\"name\",\"label\":\"Name\",\"required\":true},",
-                    "{\"type\":\"button\",\"text\":\"Submit\",\"action\":",
-                    "{\"type\":\"submit\",\"action_id\":\"submit_name\",\"surface\":\"chat\"}}]}]}</widget>. ",
-                    "Never use a widget with only a text body."
-                )
-                .into(),
-            ]),
-            chat: nim::chat::Chat {
-                messages: history,
-                documents,
-                thinking,
+    loop {
+        let response = ctx
+            .pipelines()
+            .text()
+            .complete(nim::pipelines::TextCompleteOptions {
+                model: "Qwen/Qwen3-1.7B-GGUF".parse()?,
+                instructions: Some(instructions.clone()),
+                chat: chat.clone(),
                 ..Default::default()
-            },
-            ..Default::default()
-        })
-        .await?;
+            })
+            .await?;
 
-    let content = assistant
-        .body
-        .content
-        .ok_or_else(|| nim::error::Diagnostic::message("assistant response has no content"))?;
+        usage.input_tokens += response.usage.input_tokens;
+        usage.output_tokens += response.usage.output_tokens;
+        usage.total_tokens = usage.input_tokens + usage.output_tokens;
+        tracing::info!(stop_reason = ?response.stop_reason, input_tokens = usage.input_tokens, output_tokens = usage.output_tokens, "chat completion stopped");
+        let mut assistant = response.body;
+
+        if let Some(content) = &assistant.content {
+            match content {
+                nim::chat::ChatMessageContent::String(text) if !text.is_empty() => {
+                    parts.push(nim::chat::ChatMessageContentPart::Text { text: text.clone() })
+                }
+                nim::chat::ChatMessageContent::Parts(content) => parts.extend(content.iter().cloned()),
+                _ => {}
+            }
+        }
+
+        if assistant.tool_calls.is_empty() {
+            break;
+        }
+
+        if rounds >= 8 {
+            return Err(nim::error::Diagnostic::message("tool call round limit exceeded"));
+        }
+
+        rounds += 1;
+        let calls = assistant.tool_calls.clone();
+        assistant.extra.insert(
+            "completion".into(),
+            serde_json::json!({"usage": response.usage, "stop_reason": response.stop_reason, "meta": response.meta}),
+        );
+        let step: nim::chat::ChatMessage = assistant.into();
+        let saved = ctx
+            .services()
+            .messages()
+            .create(nim::state::MessageCreate {
+                chat_id: message.chat_id,
+                reply_to_id: Some(message.id),
+                content: step.clone(),
+                artifacts: Default::default(),
+            })
+            .await?;
+        ctx.signals().publish("nim.message.update", saved).await?;
+        chat.messages.push(step);
+
+        for call in calls {
+            let result = match tools::execute(&call) {
+                Ok(widget) => {
+                    if let Some(widget) = widget {
+                        parts.push(widget.clone());
+                        nim::chat::ChatMessageContent::Parts(vec![widget])
+                    } else {
+                        nim::chat::ChatMessageContent::String("Tool completed successfully.".into())
+                    }
+                }
+                Err(error) => nim::chat::ChatMessageContent::String(format!("Tool failed: {error}")),
+            };
+            let step: nim::chat::ChatMessage = nim::chat::ChatToolMessage {
+                tool_call_id: call.id,
+                content: Some(result),
+                extra: Default::default(),
+            }
+            .into();
+            let saved = ctx
+                .services()
+                .messages()
+                .create(nim::state::MessageCreate {
+                    chat_id: message.chat_id,
+                    reply_to_id: Some(message.id),
+                    content: step.clone(),
+                    artifacts: Default::default(),
+                })
+                .await?;
+            ctx.signals().publish("nim.message.update", saved).await?;
+            chat.messages.push(step);
+        }
+    }
+
+    if parts.is_empty() {
+        return Err(nim::error::Diagnostic::message("assistant response has no content"));
+    }
+
+    let content = nim::chat::ChatMessageContent::Parts(parts);
     let response = ctx
         .services()
         .messages()
         .create(nim::state::MessageCreate {
             chat_id: message.chat_id,
             reply_to_id: Some(message.id),
-            role: nim::state::Role::Agent,
-            content,
+            content: nim::chat::ChatAgentMessage {
+                name: None,
+                content: Some(content),
+                annotations: Default::default(),
+                tool_calls: Default::default(),
+                extra: Default::default(),
+            }
+            .into(),
             artifacts: Default::default(),
         })
         .await?;

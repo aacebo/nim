@@ -10,14 +10,15 @@ const IM_END: &str = "<|im_end|>";
 pub fn render_chat(f: &mut Formatter, chat: &Chat) -> nim_error::Result<()> {
     if !chat.tools.is_empty() {
         render_header(f, "system", None)?;
-        f.writeln("<tools>").map_err(nim_error::IntoDiagnostic::into_diagnostic)?;
+        f.writeln("# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>")
+            .map_err(nim_error::IntoDiagnostic::into_diagnostic)?;
 
         for tool in &chat.tools {
             render_tool(f, tool)?;
             f.writeln("").map_err(nim_error::IntoDiagnostic::into_diagnostic)?;
         }
 
-        f.writeln(format!("</tools>{IM_END}"))
+        f.writeln(format!("</tools>\n\nFor each function call, return a JSON object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n{{\"name\": <function-name>, \"arguments\": <args-json-object>}}\n</tool_call>{IM_END}"))
             .map_err(nim_error::IntoDiagnostic::into_diagnostic)?;
     }
 
@@ -34,8 +35,22 @@ pub fn render_chat(f: &mut Formatter, chat: &Chat) -> nim_error::Result<()> {
             .map_err(nim_error::IntoDiagnostic::into_diagnostic)?;
     }
 
-    for message in &chat.messages {
-        render_message(f, message)?;
+    let mut messages = chat.messages.iter().peekable();
+
+    while let Some(message) = messages.next() {
+        if let ChatMessage::Tool(tool) = message {
+            render_header(f, "user", None)?;
+            render_tool_response(f, tool)?;
+
+            while let Some(ChatMessage::Tool(tool)) = messages.peek() {
+                render_tool_response(f, tool)?;
+                messages.next();
+            }
+
+            f.writeln(IM_END).map_err(nim_error::IntoDiagnostic::into_diagnostic)?;
+        } else {
+            render_message(f, message)?;
+        }
     }
 
     if chat
@@ -91,25 +106,32 @@ pub fn render_agent_message(f: &mut Formatter, message: &ChatAgentMessage) -> ni
 }
 
 fn render_tool_message(f: &mut Formatter, message: &ChatToolMessage) -> nim_error::Result<()> {
-    render_header(f, "tool", None)?;
+    render_header(f, "user", None)?;
+    render_tool_response(f, message)?;
+    f.writeln(IM_END).map_err(nim_error::IntoDiagnostic::into_diagnostic)
+}
+
+fn render_tool_response(f: &mut Formatter, message: &ChatToolMessage) -> nim_error::Result<()> {
     f.write(Tag::ToolResponse.open())
         .map_err(nim_error::IntoDiagnostic::into_diagnostic)?;
     f.write(serde_json::to_string(message)?)
         .map_err(nim_error::IntoDiagnostic::into_diagnostic)?;
-    f.writeln(format!("{}{}", Tag::ToolResponse.close(), IM_END))
+    f.writeln(Tag::ToolResponse.close())
         .map_err(nim_error::IntoDiagnostic::into_diagnostic)
 }
 
 pub fn render_tool(f: &mut Formatter, tool: &Tool) -> nim_error::Result<()> {
-    f.write(serde_json::to_string(tool)?)
+    f.write(serde_json::to_string(&serde_json::json!({"type": "function", "function": {"name": tool.name, "description": tool.description, "parameters": tool.params}}))?)
         .map_err(nim_error::IntoDiagnostic::into_diagnostic)
 }
 
 pub fn render_tool_call(f: &mut Formatter, call: &ToolCall) -> nim_error::Result<()> {
     f.write(Tag::ToolCall.open())
         .map_err(nim_error::IntoDiagnostic::into_diagnostic)?;
-    f.write(serde_json::to_string(call)?)
-        .map_err(nim_error::IntoDiagnostic::into_diagnostic)?;
+    f.write(serde_json::to_string(
+        &serde_json::json!({"name": call.name, "arguments": call.args}),
+    )?)
+    .map_err(nim_error::IntoDiagnostic::into_diagnostic)?;
     f.write(Tag::ToolCall.close())
         .map_err(nim_error::IntoDiagnostic::into_diagnostic)
 }

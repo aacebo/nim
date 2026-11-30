@@ -3,7 +3,6 @@ CREATE TABLE IF NOT EXISTS messages (
     chat_id         UUID            NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
     reply_to_id     UUID            REFERENCES messages(id) ON DELETE CASCADE,
     version         INT             NOT NULL,
-    role            TEXT            NOT NULL,
     content         JSONB           NOT NULL,
     summary         TEXT,
     embedding       VECTOR(768),

@@ -1,30 +1,16 @@
-use candle_core::Device;
-use tokenizers::Tokenizer;
-
-use crate::models::{Batch, ModelRef};
+use crate::models::{Batch, Model};
 
 pub struct Context<'a> {
-    name: &'a ModelRef,
-    device: &'a Device,
-    tokenizer: Option<&'a Tokenizer>,
+    model: &'a Model,
 }
 
 impl<'a> Context<'a> {
-    pub fn new(tokenizer: Option<&'a Tokenizer>, device: &'a Device, name: &'a ModelRef) -> Self {
-        Self { tokenizer, device, name }
+    pub fn new(model: &'a Model) -> Self {
+        Self { model }
     }
 
-    pub fn name(&self) -> &ModelRef {
-        self.name
-    }
-
-    pub fn device(&self) -> &Device {
-        self.device
-    }
-
-    pub fn tokenizer(&self) -> nim_error::Result<&Tokenizer> {
-        self.tokenizer
-            .ok_or_else(|| nim_error::Diagnostic::message(format!("{} has no tokenizer", self.name)))
+    pub fn error(&self, message: impl std::fmt::Display) -> nim_error::Diagnostic {
+        nim_error::Diagnostic::message(message).field("model", self.model.name())
     }
 
     pub fn encode(&self, text: &[&str]) -> nim_error::Result<Batch> {
@@ -32,10 +18,21 @@ impl<'a> Context<'a> {
             .tokenizer()?
             .encode_batch(text.to_vec(), true)
             .map_err(nim_error::Diagnostic::message)?;
-        Batch::new(encodings, self.device)
+        Batch::new(encodings, self.model.device())
     }
 
     pub fn encode_one(&self, text: &str) -> nim_error::Result<tokenizers::Encoding> {
-        self.tokenizer()?.encode(text, true).map_err(nim_error::Diagnostic::message)
+        self.model
+            .tokenizer()?
+            .encode(text, true)
+            .map_err(nim_error::Diagnostic::message)
+    }
+}
+
+impl<'a> std::ops::Deref for Context<'a> {
+    type Target = Model;
+
+    fn deref(&self) -> &Self::Target {
+        self.model
     }
 }

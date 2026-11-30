@@ -68,11 +68,29 @@ pub struct Model {
 
 impl Model {
     pub fn context(&self) -> Context<'_> {
-        Context::new(self.tokenizer.as_ref(), &self.device, &self.name)
+        Context::new(self)
+    }
+
+    pub fn name(&self) -> &ModelRef {
+        &self.name
+    }
+
+    pub fn device(&self) -> &Device {
+        &self.device
     }
 
     pub fn config(&self) -> Option<&ModelConfig> {
         self.config.as_ref()
+    }
+
+    pub fn tokenizer(&self) -> nim_error::Result<&tokenizers::Tokenizer> {
+        self.tokenizer
+            .as_ref()
+            .ok_or_else(|| nim_error::Diagnostic::message("tokenizer not found").field("model", self.name()))
+    }
+
+    pub fn cannot(&self, capability: &str) -> nim_error::Diagnostic {
+        nim_error::Diagnostic::message(format!("{} cannot {capability}", self.name)).field("model", self.name())
     }
 
     pub fn as_embed(&self) -> Option<&dyn Embed> {
@@ -107,10 +125,6 @@ impl Model {
     #[cfg(feature = "audio")]
     pub fn as_transcribe(&self) -> Option<&dyn Transcribe> {
         self.transcriber.as_deref()
-    }
-
-    pub fn cannot(&self, capability: &str) -> nim_error::Diagnostic {
-        nim_error::Diagnostic::message(format!("{} cannot {capability}", self.name))
     }
 }
 

@@ -1,8 +1,6 @@
 use crate::{Context, MediaType, types::TextOutput};
 
 pub trait Caption: Send + Sync {
-    fn media_type(&self) -> MediaType;
-
     fn caption<'a>(
         &'a self,
         ctx: &'a Context<'_>,
@@ -11,13 +9,22 @@ pub trait Caption: Send + Sync {
     ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<TextOutput>>>;
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Clone)]
 pub struct CaptionOptions {
+    pub media_type: MediaType,
     pub max_tokens: Option<usize>,
     pub beams: Option<usize>,
 }
 
 impl CaptionOptions {
+    pub fn new(media_type: MediaType) -> Self {
+        Self {
+            media_type,
+            max_tokens: None,
+            beams: None,
+        }
+    }
+
     pub fn validate(&self) -> nim_error::Result<()> {
         if self.beams == Some(0) || self.max_tokens == Some(0) {
             return Err(nim_error::Diagnostic::message(

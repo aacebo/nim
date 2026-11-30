@@ -8,8 +8,8 @@ use candle_transformers::models::qwen3::Config;
 use candle_transformers::models::{quantized_qwen3, qwen3};
 use candle_transformers::utils::apply_repeat_penalty;
 use nim_chat::{
-    Chat, ChatAgentMessage, ChatMessage, ChatMessageContent, ChatMessageContentPart, ChatMessageRole, ChatSystemMessage,
-    ChatUserMessage, Format, Parser, Response, StopReason, Usage, format::chatml::ChatML,
+    Chat, ChatAgentMessage, ChatMessage, ChatMessageContent, ChatMessageContentPart, ChatUserMessage, Format, Parser, Response,
+    StopReason, Usage, format::chatml::ChatML,
 };
 
 use nim_ai::types::TextOutput;
@@ -17,7 +17,7 @@ use nim_ai::{Complete, Context, Summarize, SummarizeOptions};
 
 use crate::qwen::QwenSampler;
 
-use super::{constraint::WidgetConstraint, repetition};
+use super::{repetition, tool_constraint::ToolConstraint};
 
 const MIN_THINKING_TOKENS: usize = 16;
 const MAX_THINKING_TOKENS: usize = 1536;
@@ -83,10 +83,10 @@ impl Qwen3Generator {
             total_tokens: 0,
         };
         let mut retried_thinking = false;
-        let mut retried_widget = false;
+        let mut retried_tool = false;
 
         loop {
-            let (result, stop_reason, attempt_usage, incomplete_widget) = self.generate(ctx, &chat).map_err(|error| {
+            let (result, stop_reason, attempt_usage, invalid_tool) = self.generate(ctx, &chat).map_err(|error| {
                 nim_error::Diagnostic::message(format!(
                     "Qwen3 generation failed before stopping (input tokens: {}, output tokens: {}): {error}",
                     usage.input_tokens, usage.output_tokens
@@ -113,28 +113,16 @@ impl Qwen3Generator {
                         body,
                     });
                 }
-                Ok(None) if incomplete_widget && !retried_widget => {
-                    let index = chat.messages.len().saturating_sub(1);
-
-                    chat.messages.insert(
-                        index,
-                        ChatSystemMessage {
-                            role: ChatMessageRole::System,
-                            name: None,
-                            content: ChatMessageContent::String("Answer the request in plain text without widgets.".into()),
-                            extra: Default::default(),
-                        }
-                        .into(),
-                    );
-                    retried_widget = true;
+                Ok(None) if invalid_tool && !retried_tool => {
+                    retried_tool = true;
                 }
-                Ok(None) if !incomplete_widget && chat.thinking && !retried_thinking => {
+                Ok(None) if !invalid_tool && chat.thinking && !retried_thinking => {
                     chat.thinking = false;
                     retried_thinking = true;
                 }
                 Ok(None) => {
-                    let reason = if incomplete_widget {
-                        "an incomplete widget"
+                    let reason = if invalid_tool {
+                        "an invalid tool call"
                     } else {
                         "no valid answer"
                     };
@@ -254,7 +242,11 @@ impl Qwen3Generator {
                     .ok_or_else(|| nim_error::Diagnostic::message(format!("Qwen3 tokenizer is missing {token}")))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let mut constraint = WidgetConstraint::new(tokenizer, &stops)?;
+        let mut constraint = if chat.tools.is_empty() {
+            None
+        } else {
+            Some(ToolConstraint::new(tokenizer, &stops)?)
+        };
         let mut model = self
             .model
             .lock()
@@ -264,7 +256,7 @@ impl Qwen3Generator {
 
         let mut stop_reason = None;
         let mut consumed = 0;
-        let mut incomplete_widget = false;
+        let mut invalid_tool = false;
         let result = (|| {
             let mut input = Tensor::from_slice(ids, (1, ids.len()), ctx.device())?;
             let mut offset = 0;
@@ -283,15 +275,20 @@ impl Qwen3Generator {
                     token
                 } else {
                     let history = &answer[answer.len().saturating_sub(64)..];
-                    let logits = if history.is_empty() {
+                    let in_tool = if chat.tools.is_empty() || answer.is_empty() {
+                        false
+                    } else {
+                        let text = tokenizer.decode(&answer, false).map_err(nim_error::Diagnostic::message)?;
+                        text.rfind("<tool_call>")
+                            .is_some_and(|start| text.rfind("</tool_call>").is_none_or(|end| start > end))
+                    };
+                    let logits = if history.is_empty() || in_tool {
                         logits
                     } else {
                         apply_repeat_penalty(&logits, 1.1, history)?
                     };
 
-                    if thinking_open {
-                        sampler.sample(&logits)?
-                    } else {
+                    if !thinking_open && let Some(constraint) = &mut constraint {
                         let mask = constraint.mask()?;
                         let mut values = logits.to_vec1::<f32>()?;
                         let mut allowed = false;
@@ -305,10 +302,11 @@ impl Qwen3Generator {
                         }
 
                         if !allowed {
-                            return Err(nim_error::Diagnostic::message("widget constraints produced no usable logits"));
+                            return Err(nim_error::Diagnostic::message("tool constraints produced no usable logits"));
                         }
 
-                        let logits = Tensor::from_vec(values, logits.dim(0)?, &Device::Cpu)?;
+                        sampler.sample(&Tensor::from_vec(values, logits.dim(0)?, &Device::Cpu)?)?
+                    } else {
                         sampler.sample(&logits)?
                     }
                 };
@@ -393,7 +391,10 @@ impl Qwen3Generator {
                     input = Tensor::from_slice(&[token], (1, 1), ctx.device())?;
                     continue;
                 } else {
-                    constraint.consume(token)?;
+                    if let Some(constraint) = &mut constraint {
+                        constraint.consume(token)?;
+                    }
+
                     answer.push(token);
                     output.push(token);
 
@@ -417,22 +418,28 @@ impl Qwen3Generator {
 
             let text = tokenizer.decode(&output, false).map_err(nim_error::Diagnostic::message)?;
             let answer_text = tokenizer.decode(&answer, false).map_err(nim_error::Diagnostic::message)?;
-            if let Err(error) = constraint.validate(&answer_text) {
-                if matches!(stop_reason, Some(StopReason::Repetition | StopReason::TokenLimit))
-                    && answer_text.contains("<widget>")
-                {
-                    incomplete_widget = true;
-                    return Ok(None);
-                }
-
-                return Err(error);
+            if has_tool_call(&answer_text) && !matches!(stop_reason, Some(StopReason::EndToken)) {
+                invalid_tool = true;
+                return Ok(None);
             }
 
             if !finished {
                 tracing::debug!(tokens = consumed, reason = "budget", "Qwen3 output stopped");
             }
 
-            let message = nim_chat::format::chatml::parse_agent_message(&mut Parser::from_src(&text))?;
+            let message = match nim_chat::format::chatml::parse_agent_message(&mut Parser::from_src(&text)) {
+                Ok(message) => message,
+                Err(_) if has_tool_call(&answer_text) => {
+                    invalid_tool = true;
+                    return Ok(None);
+                }
+                Err(error) => return Err(error),
+            };
+            if has_tool_call(&answer_text) && message.tool_calls.is_empty() {
+                invalid_tool = true;
+                return Ok(None);
+            }
+
             let has_answer = match &message.content {
                 Some(ChatMessageContent::String(text)) => !text.trim().is_empty(),
                 Some(ChatMessageContent::Parts(parts)) => parts.iter().any(|part| match part {
@@ -457,7 +464,7 @@ impl Qwen3Generator {
             total_tokens: ids.len() + consumed,
         };
 
-        Ok((result, stop_reason, usage, incomplete_widget))
+        Ok((result, stop_reason, usage, invalid_tool))
     }
 }
 
@@ -522,4 +529,20 @@ impl Summarize for Qwen3Generator {
             Ok(output)
         })
     }
+}
+
+fn has_tool_call(text: &str) -> bool {
+    let mut parser = Parser::from_src(text);
+
+    while !parser.is_eof() {
+        if let Some(end) = parser.seek_code_end(parser.span().start()) {
+            let _ = parser.take_to_offset(end);
+        } else if parser.starts_with("<tool_call") {
+            return true;
+        } else {
+            parser.take_char();
+        }
+    }
+
+    false
 }

@@ -323,3 +323,6 @@ nim-chat-transcript {
     max-width: 100%;
     height: auto;
 }
+
+.chat-tool-steps { display: grid; gap: 8px; margin-top: 8px; color: #8c98a9; }
+.chat-tool-step { overflow-wrap: anywhere; }

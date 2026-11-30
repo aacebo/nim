@@ -132,7 +132,7 @@ impl<'a> SearchStorage<'a> {
             WHERE embedding IS NOT NULL
             AND (1 - (embedding <=> $1::vector))::real >= $2
             AND ($4::uuid IS NULL OR chat_id = $4)
-            AND ($5::text IS NULL OR role = $5)
+            AND ($5::text IS NULL OR content->>'role' = $5)
             ORDER BY similarity DESC, created_at DESC, id
             LIMIT $3
             "#,

@@ -23,10 +23,6 @@ impl<E: Embed> Embed for KeyBert<E> {
 }
 
 impl<E: Embed> Classify for KeyBert<E> {
-    fn media_type(&self) -> MediaType {
-        MediaType::Text
-    }
-
     fn classify<'a>(
         &'a self,
         ctx: &'a Context<'_>,
@@ -34,6 +30,10 @@ impl<E: Embed> Classify for KeyBert<E> {
         options: ClassifyOptions<'a>,
     ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Vec<Classification>>>> {
         Box::pin(async move {
+            if options.media_type != MediaType::Text {
+                return Err(ctx.error(format!("unsupported media type: expected Text, got {:?}", options.media_type)));
+            }
+
             let text = input
                 .iter()
                 .map(|bytes| std::str::from_utf8(bytes).map_err(nim_error::Diagnostic::from))
@@ -43,7 +43,7 @@ impl<E: Embed> Classify for KeyBert<E> {
             if options.mode != ClassifyMode::Regions
                 || options.labels.is_some()
                 || options.multi_label
-                || options.hypothesis_template != ClassifyOptions::default().hypothesis_template
+                || options.hypothesis_template != ClassifyOptions::new(options.media_type).hypothesis_template
             {
                 return Err(nim_error::Diagnostic::message(
                     "KeyBERT only supports keyword regions without custom labels",

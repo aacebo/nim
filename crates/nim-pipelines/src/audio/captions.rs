@@ -41,11 +41,8 @@ impl<'a> AudioPipelines<'a> {
             let model = nim_models::load(&options.model).await?;
             let capable = model.as_caption().ok_or_else(|| model.cannot("caption"))?;
 
-            if capable.media_type() != nim_ai::MediaType::Audio {
-                return Err(model.cannot("caption"));
-            }
-
             let caption_options = nim_ai::CaptionOptions {
+                media_type: nim_ai::MediaType::Audio,
                 beams: options.beams,
                 max_tokens: options.max_tokens,
             };

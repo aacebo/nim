@@ -19,11 +19,15 @@ pub async fn route(ctx: HttpContext, body: extract::Json<Body>) -> nim::error::R
         .create(nim::state::MessageCreate {
             chat_id: chat.id,
             reply_to_id: None,
-            role: nim::state::Role::User,
-            content: match &body.content {
-                nim::chat::ChatMessageContent::String(text) => text.parse()?,
-                content => content.clone(),
-            },
+            content: nim::chat::ChatUserMessage {
+                name: None,
+                content: match &body.content {
+                    nim::chat::ChatMessageContent::String(text) => text.parse()?,
+                    content => content.clone(),
+                },
+                extra: Default::default(),
+            }
+            .into(),
             artifacts: body.artifacts.clone(),
         })
         .await?;

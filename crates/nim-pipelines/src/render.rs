@@ -1,8 +1,5 @@
-use nim_chat::{
-    ChatAgentMessage, ChatMessage, ChatMessageContent, ChatMessageContentPart, ChatMessageRole, ChatSystemMessage,
-    ChatUserMessage, Media,
-};
-use nim_state::{ArtifactContent, ArtifactId, ArtifactPartial, Message, Role, Services};
+use nim_chat::{ChatMessage, ChatMessageContent, ChatMessageContentPart, Media};
+use nim_state::{ArtifactContent, ArtifactId, ArtifactPartial, Message, Services};
 
 pub fn render_document(artifact: &ArtifactPartial) -> nim_chat::Document {
     let content = match &artifact.content {
@@ -46,58 +43,40 @@ pub fn render_document(artifact: &ArtifactPartial) -> nim_chat::Document {
 }
 
 pub async fn render_message(services: &Services<'_>, message: &Message) -> nim_error::Result<ChatMessage> {
-    let content = match &message.content {
-        ChatMessageContent::String(text) => ChatMessageContent::String(text.clone()),
-        ChatMessageContent::Parts(parts) => {
-            let mut output = Vec::with_capacity(parts.len());
-            let mut errors = Vec::new();
-
-            for part in parts {
-                match render_part(services, part).await {
-                    Ok(value) => output.push(value),
-                    Err(error) => errors.push(error.source().clone()),
-                }
-            }
-
-            if !errors.is_empty() {
-                return Err(nim_error::Diagnostic::new().append(errors));
-            }
-
-            ChatMessageContent::Parts(output)
-        }
-        _ => return Err(nim_error::Diagnostic::message("unsupported message content")),
+    let mut message = message.content.clone();
+    let content = match &mut message {
+        ChatMessage::System(value) => Some(&mut value.content),
+        ChatMessage::User(value) => Some(&mut value.content),
+        ChatMessage::Agent(value) => value.content.as_mut(),
+        ChatMessage::Tool(value) => value.content.as_mut(),
+        _ => None,
     };
 
-    match message.role {
-        Role::System => Ok(ChatSystemMessage {
-            role: ChatMessageRole::System,
-            name: None,
-            content,
-            extra: Default::default(),
+    if let Some(ChatMessageContent::Parts(parts)) = content {
+        let mut output = Vec::with_capacity(parts.len());
+        let mut errors = Vec::new();
+
+        for part in parts.iter() {
+            match render_part(services, part).await {
+                Ok(value) => output.push(value),
+                Err(error) => errors.push(error.source().clone()),
+            }
         }
-        .into()),
-        Role::User => Ok(ChatUserMessage {
-            name: None,
-            content,
-            extra: Default::default(),
+
+        if !errors.is_empty() {
+            return Err(nim_error::Diagnostic::new().append(errors));
         }
-        .into()),
-        Role::Agent => Ok(ChatAgentMessage {
-            name: None,
-            content: Some(content),
-            annotations: Default::default(),
-            tool_calls: Default::default(),
-            extra: Default::default(),
-        }
-        .into()),
-        _ => Err(nim_error::Diagnostic::message("unsupported message role")),
+
+        *parts = output;
     }
+
+    Ok(message)
 }
 
 pub async fn render_message_text(services: &Services<'_>, message: &Message) -> nim_error::Result<String> {
-    match &message.content {
-        ChatMessageContent::String(text) => Ok(text.clone()),
-        ChatMessageContent::Parts(parts) => {
+    match message.content.content() {
+        Some(ChatMessageContent::String(text)) => Ok(text.clone()),
+        Some(ChatMessageContent::Parts(parts)) => {
             let mut output = Vec::with_capacity(parts.len());
 
             for part in parts {
@@ -137,6 +116,7 @@ pub async fn render_message_text(services: &Services<'_>, message: &Message) -> 
 
             Ok(output.join(""))
         }
+        None => Ok(String::new()),
         _ => Err(nim_error::Diagnostic::message("unsupported message content")),
     }
 }

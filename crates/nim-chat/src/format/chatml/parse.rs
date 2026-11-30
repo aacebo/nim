@@ -32,7 +32,42 @@ pub fn parse_chat(p: &mut Parser<'_>) -> nim_error::Result<Chat> {
         let (role, name) = parse_header(header)?;
 
         match role {
-            "system" if name.is_none() && content.trim_start().starts_with("<tools>") => chat.tools.extend(parse_tools(content)?),
+            "system"
+                if name.is_none()
+                    && (content.trim_start().starts_with("<tools>") || content.trim_start().starts_with("# Tools")) =>
+            {
+                let start = content
+                    .rfind("<tools>")
+                    .ok_or_else(|| p.error("invalid ChatML tools section"))?;
+                let end = content
+                    .rfind("</tools>")
+                    .ok_or_else(|| p.error("invalid ChatML tools section"))?
+                    + "</tools>".len();
+                chat.tools.extend(parse_tools(&content[start..end])?);
+            }
+            "user" if name.is_none() && content.trim_start().starts_with("<tool_response>") => {
+                let mut tools = Parser::from_src(content);
+                let mut responses = Vec::new();
+
+                while !tools.is_eof() {
+                    tools.take_while(char::is_whitespace);
+
+                    if tools.is_eof() {
+                        break;
+                    }
+
+                    let value = tools.parse_tagged_json(Tag::ToolResponse)?;
+                    responses.push(serde_json::from_value::<ChatToolMessage>(value)?);
+                }
+
+                if let Some(ChatMessage::Agent(agent)) = chat.messages.last_mut() {
+                    for (call, response) in agent.tool_calls.iter_mut().zip(&responses) {
+                        call.id.clone_from(&response.tool_call_id);
+                    }
+                }
+
+                chat.messages.extend(responses.into_iter().map(Into::into));
+            }
             "system" if name.is_none() && content.trim_start().starts_with("<documents>") => {
                 chat.documents.extend(parse_documents(content)?)
             }
@@ -76,6 +111,7 @@ fn parse_message_with_role(role: &str, name: Option<String>, src: &str) -> nim_e
             extra: Default::default(),
         }
         .into()),
+        "user" if name.is_none() && src.trim_start().starts_with("<tool_response>") => parse_tool_message(src).map(Into::into),
         "user" => Ok(ChatUserMessage {
             name,
             content: ChatMessageContent::parse(&mut p)?,
@@ -113,10 +149,25 @@ fn parse_agent_message_with_name(p: &mut Parser<'_>, name: Option<String>) -> ni
         if scanner.starts_with_tag() {
             let mut tool_call = scanner.clone();
 
-            if let Ok(value) = tool_call.parse_tagged_json(Tag::ToolCall)
-                && let Ok(call) = serde_json::from_value::<ToolCall>(value)
-            {
-                tool_calls.push(call);
+            if scanner.starts_with(Tag::ToolCall.open()) {
+                let value = tool_call.parse_tagged_json(Tag::ToolCall)?;
+                let mut value = value.as_object().cloned().ok_or_else(|| scanner.error("invalid tool call"))?;
+
+                if !value.contains_key("args")
+                    && let Some(arguments) = value.remove("arguments")
+                {
+                    value.insert("args".into(), arguments);
+                }
+
+                if !value.contains_key("id") {
+                    use rand::distr::SampleString;
+                    value.insert(
+                        "id".into(),
+                        rand::distr::Alphanumeric.sample_string(&mut rand::rng(), 16).into(),
+                    );
+                }
+
+                tool_calls.push(serde_json::from_value::<ToolCall>(value.into())?);
                 scanner = tool_call;
                 continue;
             }
@@ -150,7 +201,24 @@ fn parse_agent_message_with_name(p: &mut Parser<'_>, name: Option<String>) -> ni
 }
 
 pub fn parse_tools(src: &str) -> nim_error::Result<Vec<Tool>> {
-    parse_section(src, "tools")
+    let values: Vec<serde_json::Value> = parse_section(src, "tools")?;
+
+    values
+        .into_iter()
+        .map(|value| {
+            if let Some(function) = value.get("function").and_then(serde_json::Value::as_object) {
+                let mut tool = function.clone();
+
+                if let Some(params) = tool.remove("parameters") {
+                    tool.insert("params".into(), params);
+                }
+
+                Ok(serde_json::from_value(tool.into())?)
+            } else {
+                Ok(serde_json::from_value(value)?)
+            }
+        })
+        .collect()
 }
 
 pub fn parse_documents(src: &str) -> nim_error::Result<Vec<Document>> {

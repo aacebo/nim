@@ -19,7 +19,6 @@ impl<'a> MessageStorage<'a> {
                 chat_id,
                 reply_to_id,
                 version,
-                role,
                 content,
                 COALESCE((
                     SELECT jsonb_agg(
@@ -62,7 +61,6 @@ impl<'a> MessageStorage<'a> {
                 chat_id,
                 reply_to_id,
                 version,
-                role,
                 content,
                 COALESCE((
                     SELECT jsonb_agg(
@@ -119,7 +117,6 @@ impl<'a> MessageStorage<'a> {
                 chat_id,
                 reply_to_id,
                 version,
-                role,
                 content,
                 COALESCE((
                     SELECT jsonb_agg(
@@ -145,6 +142,8 @@ impl<'a> MessageStorage<'a> {
                 updated_at
             FROM messages
             WHERE chat_id = $1
+                AND content->>'role' <> 'tool'
+                AND NOT (content->>'role' = 'agent' AND COALESCE(jsonb_array_length(content->'tool_calls'), 0) > 0)
             ORDER BY created_at DESC, id DESC
             LIMIT 1
             "#,
@@ -168,7 +167,6 @@ impl<'a> MessageStorage<'a> {
                 chat_id,
                 reply_to_id,
                 version,
-                role,
                 content,
                 COALESCE((
                     SELECT jsonb_agg(
@@ -224,14 +222,13 @@ impl<'a> MessageStorage<'a> {
         count: usize,
     ) -> Result<PageResponse<types::MessageRow>, sqlx::Error> {
         let message = self.find_by_id(id).await?;
-        let data: Vec<types::MessageRow> = sqlx::query_as(
+        let mut data: Vec<types::MessageRow> = sqlx::query_as(
             r#"
             SELECT
                 id,
                 chat_id,
                 reply_to_id,
                 version,
-                role,
                 content,
                 COALESCE((
                     SELECT jsonb_agg(
@@ -269,14 +266,14 @@ impl<'a> MessageStorage<'a> {
         .fetch_all(self.pool)
         .await?;
 
-        Ok(PageResponse {
-            size: count,
-            next: data.last().filter(|_| data.len() == count).map(|v| Cursor {
-                id: v.id,
-                timestamp: v.created_at,
-            }),
-            data,
-        })
+        let next = data.last().filter(|_| data.len() == count).map(|value| Cursor {
+            id: value.id,
+            timestamp: value.created_at,
+        });
+
+        retain_complete_tool_calls(&mut data);
+
+        Ok(PageResponse { size: count, next, data })
     }
 
     #[tracing::instrument(skip(self))]
@@ -288,7 +285,6 @@ impl<'a> MessageStorage<'a> {
                 chat_id,
                 reply_to_id,
                 version,
-                role,
                 content,
                 summary,
                 embedding,
@@ -306,15 +302,13 @@ impl<'a> MessageStorage<'a> {
                 $7,
                 $8,
                 $9,
-                $10,
-                $11
+                $10
             )
             RETURNING
                 id,
                 chat_id,
                 reply_to_id,
                 version,
-                role,
                 content,
                 '[]'::jsonb AS artifacts,
                 summary,
@@ -328,7 +322,6 @@ impl<'a> MessageStorage<'a> {
         .bind(value.chat_id)
         .bind(value.reply_to_id)
         .bind(value.version)
-        .bind(value.role)
         .bind(value.content)
         .bind(value.summary)
         .bind(value.embedding)
@@ -357,7 +350,6 @@ impl<'a> MessageStorage<'a> {
                 chat_id,
                 reply_to_id,
                 version,
-                role,
                 content,
                 '[]'::jsonb AS artifacts,
                 summary,
@@ -609,4 +601,65 @@ impl<'a> MessageAnnotationStorage<'a> {
 
         Ok(())
     }
+}
+
+fn retain_complete_tool_calls(messages: &mut Vec<types::MessageRow>) {
+    let results = messages
+        .iter()
+        .filter_map(|message| {
+            if message.content.get("role")?.as_str()? != "tool" {
+                return None;
+            }
+
+            Some((
+                message.reply_to_id,
+                message.content.get("tool_call_id")?.as_str()?.to_string(),
+            ))
+        })
+        .collect::<std::collections::HashSet<_>>();
+    let mut calls = std::collections::HashSet::new();
+
+    for message in messages.iter() {
+        if message.content.get("role").and_then(serde_json::Value::as_str) != Some("agent") {
+            continue;
+        }
+
+        let Some(tool_calls) = message.content.get("tool_calls").and_then(serde_json::Value::as_array) else {
+            continue;
+        };
+        let ids = tool_calls
+            .iter()
+            .filter_map(|call| call.get("id").and_then(serde_json::Value::as_str))
+            .collect::<Vec<_>>();
+
+        if ids.len() == tool_calls.len()
+            && ids
+                .iter()
+                .all(|id| results.contains(&(message.reply_to_id, (*id).to_string())))
+        {
+            calls.extend(ids.into_iter().map(|id| (message.reply_to_id, id.to_string())));
+        }
+    }
+
+    messages.retain(
+        |message| match message.content.get("role").and_then(serde_json::Value::as_str) {
+            Some("tool") => message
+                .content
+                .get("tool_call_id")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|id| calls.contains(&(message.reply_to_id, id.to_string()))),
+            Some("agent") => message
+                .content
+                .get("tool_calls")
+                .and_then(serde_json::Value::as_array)
+                .is_none_or(|values| {
+                    values.iter().all(|call| {
+                        call.get("id")
+                            .and_then(serde_json::Value::as_str)
+                            .is_some_and(|id| calls.contains(&(message.reply_to_id, id.to_string())))
+                    })
+                }),
+            _ => true,
+        },
+    );
 }

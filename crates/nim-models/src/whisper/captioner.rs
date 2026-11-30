@@ -142,10 +142,6 @@ impl WhisperCaptioner {
 }
 
 impl Caption for WhisperCaptioner {
-    fn media_type(&self) -> MediaType {
-        MediaType::Audio
-    }
-
     fn caption<'a>(
         &'a self,
         ctx: &'a Context<'_>,
@@ -153,6 +149,13 @@ impl Caption for WhisperCaptioner {
         options: CaptionOptions,
     ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<TextOutput>>> {
         Box::pin(async move {
+            if options.media_type != MediaType::Audio {
+                return Err(ctx.error(format!(
+                    "unsupported media type: expected Audio, got {:?}",
+                    options.media_type
+                )));
+            }
+
             options.validate()?;
 
             let beams = options.beams;

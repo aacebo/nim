@@ -41,11 +41,15 @@ pub async fn route(
         .create(nim::state::MessageCreate {
             chat_id: chat.id,
             reply_to_id: body.reply_to_id,
-            role: nim::state::Role::User,
-            content: match &body.content {
-                nim::chat::ChatMessageContent::String(text) => text.parse()?,
-                content => content.clone(),
-            },
+            content: nim::chat::ChatUserMessage {
+                name: None,
+                content: match &body.content {
+                    nim::chat::ChatMessageContent::String(text) => text.parse()?,
+                    content => content.clone(),
+                },
+                extra: Default::default(),
+            }
+            .into(),
             artifacts: body.artifacts.clone(),
         })
         .await?;

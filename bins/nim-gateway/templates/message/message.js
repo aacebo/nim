@@ -72,8 +72,8 @@ customElements.define("nim-message", class extends HTMLElement {
     contentView() {
         const section = document.createElement("section");
         section.className = "message-content";
-        const thinking = Array.isArray(this.message.content)
-            ? this.message.content.filter((part) => part?.type === "thinking" && part.thinking)
+        const thinking = Array.isArray(this.message.content?.content)
+            ? this.message.content.content.filter((part) => part?.type === "thinking" && part.thinking)
                 .map((part) => part.thinking.replace(/<\/?(?:think|tool_response)>/g, ""))
                 .filter((text) => text.trim()).join("\n\n")
             : "";
@@ -92,7 +92,7 @@ customElements.define("nim-message", class extends HTMLElement {
             }
         }
         const answer = document.createElement("div");
-        answer.innerHTML = this.renderMarkdown(this.messageText(this.message.content));
+        answer.innerHTML = this.renderMarkdown(this.messageText(this.message.content?.content));
         content.append(answer);
         for (const link of content.querySelectorAll("a")) {
             link.target = "_blank";
@@ -322,7 +322,7 @@ customElements.define("nim-message", class extends HTMLElement {
 
     open(trigger) {
         this.trigger = trigger;
-        this.querySelector("[data-role]").textContent = this.label(this.message.role);
+        this.querySelector("[data-role]").textContent = this.label(this.message.content?.role);
         this.querySelector("[data-id]").textContent = this.message.id;
         const timestamp = this.querySelector("time");
         timestamp.dateTime = this.message.created_at;

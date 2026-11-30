@@ -39,10 +39,6 @@ impl Forward for MobileNetClassifier {
 }
 
 impl Classify for MobileNetClassifier {
-    fn media_type(&self) -> MediaType {
-        MediaType::Image
-    }
-
     fn classify<'a>(
         &'a self,
         ctx: &'a Context<'_>,
@@ -50,12 +46,19 @@ impl Classify for MobileNetClassifier {
         options: ClassifyOptions<'a>,
     ) -> futures_util::future::BoxFuture<'a, nim_error::Result<Vec<Vec<Classification>>>> {
         Box::pin(async move {
+            if options.media_type != MediaType::Image {
+                return Err(ctx.error(format!(
+                    "unsupported media type: expected Image, got {:?}",
+                    options.media_type
+                )));
+            }
+
             options.validate()?;
 
             if options.mode != ClassifyMode::Whole
                 || options.labels.is_some()
                 || options.multi_label
-                || options.hypothesis_template != ClassifyOptions::default().hypothesis_template
+                || options.hypothesis_template != ClassifyOptions::new(options.media_type).hypothesis_template
             {
                 return Err(nim_error::Diagnostic::message(
                     "this classifier only supports whole-input classification with fixed labels",

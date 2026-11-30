@@ -1,10 +1,10 @@
-use nim_chat::ChatMessageContent;
+use nim_chat::ChatMessage;
 
 use crate::{Message, MessageId, MessageService};
 
 #[derive(Debug, Default)]
 pub struct MessageUpdate {
-    pub content: Option<ChatMessageContent>,
+    pub content: Option<ChatMessage>,
     pub summary: Option<String>,
     pub embedding: Option<Vec<f32>>,
     pub confidence: Option<f32>,

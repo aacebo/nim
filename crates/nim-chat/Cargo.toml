@@ -14,11 +14,11 @@ workspace = true
 [dependencies]
 nim-error.workspace = true
 
-rand.workspace = true
-url.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-serde_valid.workspace = true
-futures-util.workspace = true
-chrono.workspace = true
+rand = { workspace = true }
+url = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_valid = { workspace = true }
+futures-util = { workspace = true }
+chrono = { workspace = true }
 schemars = { workspace = true, features = ["url2"] }

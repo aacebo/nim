@@ -331,7 +331,7 @@ customElements.define("nim-chat", class extends HTMLElement {
                 void loadArtifactView().then(renderChatTranscript).catch(() => {});
             }
             transcript.render({
-                open: isChatOpen(), chatMessages, historyLoading, historyError, activity,
+                open: isChatOpen(), chatMessages, historyLoading, historyError, activity, sendWidgetMessage,
             });
         }
 
@@ -472,16 +472,21 @@ customElements.define("nim-chat", class extends HTMLElement {
             attachment.mediaType = typeof artifact.media_type === "string" ? artifact.media_type : null;
         }
 
-        async function submitChatMessage() {
+        function sendWidgetMessage(content, replyTo) {
+            return submitChatMessage({ content, replyTo });
+        }
+
+        async function submitChatMessage(widget = null) {
 
             if (chatInput.readOnly) {
+                if (widget) throw new Error("A message is already being sent.");
                 return;
             }
 
             const state = window.Alpine.$data(orbScene);
-            const text = state.draft.trim();
+            const text = widget ? widget.content : state.draft.trim();
 
-            if (!text) {
+            if (!widget && !text) {
                 setChatError("Enter a message.");
                 chatInput.focus();
                 return;
@@ -496,17 +501,17 @@ customElements.define("nim-chat", class extends HTMLElement {
             renderAttachments();
 
             try {
-                const uploads = pendingAttachments.filter((attachment) => !attachment.artifactId);
+                const uploads = widget ? [] : pendingAttachments.filter((attachment) => !attachment.artifactId);
                 for (const [index, attachment] of uploads.entries()) {
                     await uploadAttachment(attachment);
                 }
-                const artifacts = pendingAttachments.map(({ artifactId }) => artifactId);
+                const artifacts = widget ? [] : pendingAttachments.map(({ artifactId }) => artifactId);
                 const path = chatId ? `/chats/${encodeURIComponent(chatId)}/messages` : "/chats/messages";
                 setAwaitingResponse(true);
                 const response = await fetch(path, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ content: text, artifacts }),
+                    body: JSON.stringify({ content: text, artifacts, ...(widget?.replyTo ? { reply_to_id: widget.replyTo } : {}) }),
                 });
 
                 if (!response.ok) {
@@ -521,9 +526,11 @@ customElements.define("nim-chat", class extends HTMLElement {
 
                 const firstMessage = !chatId;
                 chatId = message.chat_id;
-                state.draft = "";
-                requestAnimationFrame(resizeChatInput);
-                pendingAttachments.length = 0;
+                if (!widget) {
+                    state.draft = "";
+                    requestAnimationFrame(resizeChatInput);
+                    pendingAttachments.length = 0;
+                }
                 renderAttachments();
                 mergeChatMessage(message);
                 if (activity) activity.messageId = message.id;
@@ -546,6 +553,7 @@ customElements.define("nim-chat", class extends HTMLElement {
                 setAwaitingResponse(false, true);
                 setChatError(error.message?.startsWith("Upload") || error.message?.startsWith("Invalid upload")
                     ? error.message : "Send failed. Try again.");
+                if (widget) throw error;
             } finally {
                 chatInput.readOnly = false;
                 chatSend.disabled = false;

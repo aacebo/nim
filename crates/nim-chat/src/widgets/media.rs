@@ -1,6 +1,6 @@
 use crate::widgets::ElementId;
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct Image {
     #[serde(default)]
     pub id: ElementId,
@@ -9,7 +9,7 @@ pub struct Image {
     pub alt: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct Audio {
     #[serde(default)]
     pub id: ElementId,
@@ -19,7 +19,7 @@ pub struct Audio {
 }
 
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum MediaSource {
     Url { url: url::Url },

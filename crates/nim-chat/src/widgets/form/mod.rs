@@ -6,7 +6,7 @@ pub use select::*;
 
 use crate::widgets::{Action, Element, ElementId};
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct Form {
     #[serde(default)]
     pub id: ElementId,

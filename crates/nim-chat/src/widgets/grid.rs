@@ -1,6 +1,6 @@
 use crate::widgets::{Element, ElementId, Size};
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct Grid {
     #[serde(default)]
     pub id: ElementId,
@@ -10,7 +10,7 @@ pub struct Grid {
     pub rows: Vec<Row>,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct Column {
     #[serde(default)]
     pub id: ElementId,
@@ -19,7 +19,7 @@ pub struct Column {
     pub body: Vec<Element>,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct Row {
     #[serde(default)]
     pub id: ElementId,

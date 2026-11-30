@@ -44,6 +44,7 @@ pub fn new() -> axum::Router<std::sync::Arc<Context>> {
         )
         .nest_service("/views/orb/", static_assets("orb"))
         .nest_service("/views/chat/", static_assets("chat"))
+        .nest_service("/views/widget/", static_assets("widget"))
         .nest_service("/views/message/", static_assets("message"))
         .nest_service("/views/artifact/", static_assets("artifact"))
         .nest_service("/views/memory/", static_assets("memory"))

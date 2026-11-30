@@ -1,6 +1,6 @@
 use crate::widgets::{Action, ElementId};
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct TextInput {
     #[serde(default)]
     pub id: ElementId,
@@ -21,7 +21,7 @@ pub struct TextInput {
     pub action: Option<Action>,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct NumberInput {
     #[serde(default)]
     pub id: ElementId,

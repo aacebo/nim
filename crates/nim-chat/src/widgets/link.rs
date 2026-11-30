@@ -1,6 +1,6 @@
 use crate::widgets::ElementId;
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct Link {
     #[serde(default)]
     pub id: ElementId,

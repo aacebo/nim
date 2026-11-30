@@ -5,6 +5,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         this.scrollPosition = 0;
         this.expandedThinking = new Set();
         this.renderedMessages = new WeakMap();
+        this.widgets = new Map();
 
         this.addEventListener("scroll", (event) => {
             const scroll = event.target;
@@ -56,6 +57,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             case "json": return JSON.stringify(content.json);
             case "thinking": return "";
             case "artifact": return "";
+            case "widget": return "";
             default: return "Message content";
         }
     }
@@ -113,7 +115,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         return row;
     }
 
-    render({ open, chatMessages, historyLoading, historyError, activity }) {
+    render({ open, chatMessages, historyLoading, historyError, activity, sendWidgetMessage }) {
         const chatTranscript = this.querySelector("#chat-transcript");
         const chatScroll = this.querySelector(".chat-scroll");
         const chatMessageList = this.querySelector("#chat-messages");
@@ -150,7 +152,6 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 rendered = { content: this.renderMarkdown(content), thinking: thinking ? this.renderMarkdown(thinking) : "" };
                 this.renderedMessages.set(message, rendered);
             }
-            const text = document.createElement("div");
             const isUser = message.role === "user";
             row.className = isUser ? "chat-message-user" : "chat-message-agent";
             body.className = "chat-message-body";
@@ -174,13 +175,39 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             inspect.addEventListener("click", () => this.dispatchEvent(new CustomEvent("nim-message-inspect", { bubbles: true, detail: { id: message.id, trigger: inspect } })));
             actions.append(copy, inspect);
             metadata.append(timestamp, actions);
-            text.className = "chat-message-text";
-            text.innerHTML = rendered.content;
-            for (const link of text.querySelectorAll("a")) {
-                link.target = "_blank";
-                link.rel = "noopener noreferrer";
-            }
-            if (content) bubble.append(text);
+            const parts = Array.isArray(message.content) ? message.content : [message.content];
+            const hasWidgets = parts.some((part) => part?.type === "widget");
+            let pending = "";
+            const appendText = () => {
+                if (!pending) return;
+                const text = document.createElement("div");
+                text.className = "chat-message-text";
+                text.innerHTML = hasWidgets ? this.renderMarkdown(pending) : rendered.content;
+                for (const link of text.querySelectorAll("a")) {
+                    link.target = "_blank";
+                    link.rel = "noopener noreferrer";
+                }
+                bubble.append(text);
+                pending = "";
+            };
+            parts.forEach((part, index) => {
+                if (part?.type !== "widget") {
+                    pending += this.messageText(part) || "";
+                    return;
+                }
+                appendText();
+                const key = `${message.chat_id}:${message.id}:${index}`;
+                const signature = JSON.stringify(part);
+                let entry = this.widgets.get(key);
+                if (!entry || entry.signature !== signature) {
+                    const widget = document.createElement("nim-widget");
+                    widget.configure(part, { send: (value, replyTo) => sendWidgetMessage(value, replyTo) });
+                    entry = { widget, signature };
+                    this.widgets.set(key, entry);
+                }
+                bubble.append(entry.widget);
+            });
+            appendText();
             const attachments = this.messageArtifacts(message.artifacts);
             if (attachments.length && window.nimArtifact) body.append(window.nimArtifact.list(attachments));
             if (thinking) {
@@ -203,7 +230,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 details.append(summary, reasoning);
                 body.append(details);
             }
-            if (content) body.append(bubble);
+            if (bubble.childNodes.length) body.append(bubble);
             body.append(metadata);
             row.append(body);
             rows.append(row);

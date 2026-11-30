@@ -1,7 +1,7 @@
 use crate::{Media, Parse, Parser, Tag, render::Render, widgets};
 
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, serde_valid::Validate)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, serde_valid::Validate, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum ChatMessageContent {
     #[validate]
@@ -12,7 +12,7 @@ pub enum ChatMessageContent {
 }
 
 #[non_exhaustive]
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, serde_valid::Validate)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, serde_valid::Validate, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ChatMessageContentPart {
     /// represents a self reflection or reasoning that

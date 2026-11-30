@@ -10,8 +10,11 @@ pub struct Params {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, serde_valid::Validate)]
 pub struct Body {
-    #[validate(min_length = 1)]
-    pub content: String,
+    #[serde(default)]
+    pub reply_to_id: Option<nim::state::MessageId>,
+
+    #[validate]
+    pub content: nim::chat::ChatMessageContent,
 
     #[serde(default)]
     pub artifacts: Vec<nim::state::ArtifactId>,
@@ -23,14 +26,26 @@ pub async fn route(
     body: extract::Json<Body>,
 ) -> nim::error::Result<impl axum::response::IntoResponse> {
     let chat = ctx.services().chats().find_by_id(params.chat_id).await?;
+
+    if let Some(id) = body.reply_to_id {
+        let parent = ctx.services().messages().find_by_id(id).await?;
+
+        if parent.chat_id != chat.id {
+            return Err(nim::error::Diagnostic::message("reply message belongs to another chat"));
+        }
+    }
+
     let message = ctx
         .services()
         .messages()
         .create(nim::state::MessageCreate {
             chat_id: chat.id,
-            reply_to_id: None,
+            reply_to_id: body.reply_to_id,
             role: nim::state::Role::User,
-            content: body.content.parse()?,
+            content: match &body.content {
+                nim::chat::ChatMessageContent::String(text) => text.parse()?,
+                content => content.clone(),
+            },
             artifacts: body.artifacts.clone(),
         })
         .await?;

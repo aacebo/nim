@@ -1,6 +1,6 @@
 use crate::widgets::{Action, ElementId};
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct Select {
     #[serde(default)]
     pub id: ElementId,
@@ -16,7 +16,7 @@ pub struct Select {
     pub action: Option<Action>,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct MultiSelect {
     #[serde(default)]
     pub id: ElementId,
@@ -32,7 +32,7 @@ pub struct MultiSelect {
     pub action: Option<Action>,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct Selection {
     pub text: String,
     pub value: String,

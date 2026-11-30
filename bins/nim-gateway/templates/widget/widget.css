@@ -1,0 +1,27 @@
+nim-widget { display: block; max-width: 100%; min-width: 0; }
+.nim-widget { box-sizing: border-box; max-width: 100%; padding: 10px; border: 1px solid rgb(255 255 255 / 18%); border-radius: 7px; background: rgb(18 23 32 / 94%); color: #e7ebf2; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.nim-widget-body, .nim-widget-container, .nim-widget-form, .nim-widget-cell { display: grid; gap: 8px; min-width: 0; }
+.nim-widget-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
+.nim-widget .size-small { gap: 4px; padding: 4px; }
+.nim-widget .size-medium { gap: 8px; padding: 8px; }
+.nim-widget .size-large { gap: 12px; padding: 12px; }
+.nim-widget .margin-small { margin: 4px; }
+.nim-widget .margin-medium { margin: 8px; }
+.nim-widget .margin-large { margin: 12px; }
+.nim-widget p { margin: 0; }
+.nim-widget img, .nim-widget audio { max-width: 100%; }
+.nim-widget img { display: block; height: auto; border-radius: 4px; }
+.nim-widget label { display: grid; gap: 4px; }
+.nim-widget :is(input, textarea, select, button) { box-sizing: border-box; max-width: 100%; border: 1px solid rgb(255 255 255 / 22%); border-radius: 5px; padding: 6px 8px; background: #171d28; color: inherit; font: inherit; }
+.nim-widget :is(input, textarea, select) { width: 100%; }
+.nim-widget button { display: inline-flex; width: fit-content; align-items: center; gap: 6px; cursor: pointer; }
+.nim-widget button.button-small { padding: 3px 6px; font-size: 11px; }
+.nim-widget button.button-large { padding: 9px 12px; font-size: 14px; }
+.nim-widget button:hover { background: #293344; }
+.nim-widget button.primary { background: #315c80; }
+.nim-widget :is(button, input, textarea, select, a):focus-visible { outline: 2px solid #89d7ff; outline-offset: 2px; }
+.nim-widget a { color: #a8d8f5; }
+.nim-widget-error { margin: 8px 0 0; color: #ffaaa9; }
+.nim-widget-error[hidden] { display: none; }
+.nim-widget-dialog { max-width: min(90vw, 560px); max-height: 85vh; overflow: auto; border: 1px solid #58677b; border-radius: 8px; padding: 16px; background: #141a24; color: #e7ebf2; }
+.nim-widget-dialog::backdrop { background: rgb(0 0 0 / 60%); }

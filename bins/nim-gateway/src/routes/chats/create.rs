@@ -4,8 +4,8 @@ use crate::{extract, http::HttpContext};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, serde_valid::Validate)]
 pub struct Body {
-    #[validate(min_length = 1)]
-    pub content: String,
+    #[validate]
+    pub content: nim::chat::ChatMessageContent,
 
     #[serde(default)]
     pub artifacts: Vec<nim::state::ArtifactId>,
@@ -20,7 +20,10 @@ pub async fn route(ctx: HttpContext, body: extract::Json<Body>) -> nim::error::R
             chat_id: chat.id,
             reply_to_id: None,
             role: nim::state::Role::User,
-            content: body.content.parse()?,
+            content: match &body.content {
+                nim::chat::ChatMessageContent::String(text) => text.parse()?,
+                content => content.clone(),
+            },
             artifacts: body.artifacts.clone(),
         })
         .await?;

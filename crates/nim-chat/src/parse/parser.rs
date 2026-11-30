@@ -8,6 +8,7 @@ pub const EOF: char = '\x04';
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Tag {
     Json,
+    Url,
     Think,
     ToolCall,
     ToolResponse,
@@ -23,6 +24,7 @@ impl Tag {
     pub fn open(self) -> &'static str {
         match self {
             Self::Json => "<json>",
+            Self::Url => "<url>",
             Self::Think => "<think>",
             Self::ToolCall => "<tool_call>",
             Self::ToolResponse => "<tool_response>",
@@ -38,6 +40,7 @@ impl Tag {
     pub fn close(self) -> &'static str {
         match self {
             Self::Json => "</json>",
+            Self::Url => "</url>",
             Self::Think => "</think>",
             Self::ToolCall => "</tool_call>",
             Self::ToolResponse => "</tool_response>",
@@ -98,6 +101,7 @@ impl<'a> Parser<'a> {
         [
             Tag::Think,
             Tag::Json,
+            Tag::Url,
             Tag::ToolCall,
             Tag::ToolResponse,
             Tag::Widget,
@@ -242,6 +246,17 @@ impl<'a> Parser<'a> {
 
         self.take_exact(tag.close());
         Ok(self)
+    }
+
+    pub fn parse_tagged_json(&mut self, tag: Tag) -> Result<serde_json::Value, nim_error::Diagnostic> {
+        self.parse_open_tag(tag)?;
+        self.take_while(char::is_whitespace);
+        let mut values = serde_json::Deserializer::from_str(self.remaining()).into_iter::<serde_json::Value>();
+        let value = values.next().ok_or_else(|| self.error("expected json"))??;
+        self.advance_by(values.byte_offset());
+        self.take_while(char::is_whitespace);
+        self.parse_close_tag(tag)?;
+        Ok(value)
     }
 }
 

@@ -113,19 +113,12 @@ fn parse_agent_message_with_name(p: &mut Parser<'_>, name: Option<String>) -> ni
         if scanner.starts_with_tag() {
             let mut tool_call = scanner.clone();
 
-            if tool_call.parse_open_tag(Tag::ToolCall).is_ok() {
-                let Some(raw) = tool_call.take_until_exact(Tag::ToolCall.close()) else {
-                    text.push_str(scanner.remaining());
-                    break;
-                };
-
-                if tool_call.parse_close_tag(Tag::ToolCall).is_ok()
-                    && let Ok(call) = serde_json::from_str::<ToolCall>(raw.trim())
-                {
-                    tool_calls.push(call);
-                    scanner = tool_call;
-                    continue;
-                }
+            if let Ok(value) = tool_call.parse_tagged_json(Tag::ToolCall)
+                && let Ok(call) = serde_json::from_value::<ToolCall>(value)
+            {
+                tool_calls.push(call);
+                scanner = tool_call;
+                continue;
             }
 
             let mut content = scanner.clone();
@@ -190,15 +183,11 @@ fn parse_section<T: serde::de::DeserializeOwned>(src: &str, name: &str) -> nim_e
 
 fn parse_tool_message(src: &str) -> nim_error::Result<ChatToolMessage> {
     let mut p = Parser::from_src(src.trim());
-    p.parse_open_tag(Tag::ToolResponse)?;
-    let raw = p
-        .take_until_exact(Tag::ToolResponse.close())
-        .ok_or_else(|| p.error("unterminated ChatML tool response"))?;
-    p.parse_close_tag(Tag::ToolResponse)?;
+    let value = p.parse_tagged_json(Tag::ToolResponse)?;
 
     if !p.remaining().trim().is_empty() {
         return Err(p.error("invalid ChatML tool response"));
     }
 
-    Ok(serde_json::from_str(raw.trim())?)
+    Ok(serde_json::from_value(value)?)
 }

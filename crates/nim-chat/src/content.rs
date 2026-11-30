@@ -157,6 +157,7 @@ impl Parse for ChatMessageContentPart {
                 let tag = [
                     Tag::Think,
                     Tag::Json,
+                    Tag::Url,
                     Tag::Widget,
                     Tag::Image,
                     Tag::Audio,
@@ -166,32 +167,42 @@ impl Parse for ChatMessageContentPart {
                 ]
                 .into_iter()
                 .find(|tag| parser.starts_with(tag.open()))?;
-                parser.parse_open_tag(tag).ok()?;
-                let raw = parser.take_until_exact(tag.close())?;
-                parser.parse_close_tag(tag).ok()?;
-
                 match tag {
-                    Tag::Think => Some(Self::Thinking {
-                        thinking: raw.to_string(),
-                    }),
+                    Tag::Think => {
+                        parser.parse_open_tag(tag).ok()?;
+                        let raw = parser.take_until_exact(tag.close())?;
+                        parser.parse_close_tag(tag).ok()?;
+                        Some(Self::Thinking {
+                            thinking: raw.to_string(),
+                        })
+                    }
                     Tag::Json => Some(Self::Json {
-                        json: serde_json::from_str(raw.trim()).ok()?,
+                        json: parser.parse_tagged_json(tag).ok()?,
                     }),
-                    Tag::Widget => Some(Self::Widget(serde_json::from_str(raw.trim()).ok()?)),
-                    Tag::Image => Some(Self::Image {
-                        media: serde_json::from_str(raw.trim()).ok()?,
+                    Tag::Url => Some(Self::Url {
+                        url: serde_json::from_value(parser.parse_tagged_json(tag).ok()?).ok()?,
                     }),
-                    Tag::Audio => Some(Self::Audio {
-                        media: serde_json::from_str(raw.trim()).ok()?,
-                    }),
-                    Tag::Video => Some(Self::Video {
-                        media: serde_json::from_str(raw.trim()).ok()?,
-                    }),
+                    Tag::Widget => Some(Self::Widget(
+                        serde_json::from_value(parser.parse_tagged_json(tag).ok()?).ok()?,
+                    )),
+                    Tag::Image | Tag::Audio | Tag::Video => {
+                        parser.parse_open_tag(tag).ok()?;
+                        let raw = parser.take_until_exact(tag.close())?;
+                        parser.parse_close_tag(tag).ok()?;
+                        let media = serde_json::from_str(raw.trim()).ok()?;
+
+                        match tag {
+                            Tag::Image => Some(Self::Image { media }),
+                            Tag::Audio => Some(Self::Audio { media }),
+                            Tag::Video => Some(Self::Video { media }),
+                            _ => None,
+                        }
+                    }
                     Tag::Speak => Some(Self::Speak {
-                        speak: serde_json::from_str(raw.trim()).ok()?,
+                        speak: serde_json::from_value(parser.parse_tagged_json(tag).ok()?).ok()?,
                     }),
                     Tag::Artifact => {
-                        let artifact = serde_json::from_str::<serde_json::Value>(raw.trim()).ok()?;
+                        let artifact = parser.parse_tagged_json(tag).ok()?;
                         let artifact = artifact.as_object()?;
 
                         Some(Self::Artifact {
@@ -280,7 +291,7 @@ impl Render for ChatMessageContentPart {
             Self::Thinking { thinking } => render_tag(f, Tag::Think, thinking),
             Self::Text { text } => f.write(text).map_err(nim_error::IntoDiagnostic::into_diagnostic),
             Self::Json { json } => render_json_tag(f, Tag::Json, json),
-            Self::Url { url } => f.write(url).map_err(nim_error::IntoDiagnostic::into_diagnostic),
+            Self::Url { url } => render_json_tag(f, Tag::Url, url),
             Self::Widget(widget) => render_json_tag(f, Tag::Widget, widget),
             Self::Image { media } => render_json_tag(f, Tag::Image, media),
             Self::Audio { media } => render_json_tag(f, Tag::Audio, media),

@@ -110,6 +110,7 @@ pub async fn render_message_text(services: &Services<'_>, message: &Message) -> 
                     ChatMessageContentPart::Json { json } => json.to_string(),
                     ChatMessageContentPart::Url { url } => url.to_string(),
                     ChatMessageContentPart::Speak { speak } => speak.clone(),
+                    ChatMessageContentPart::Widget(widget) => serde_json::to_string(widget)?,
                     ChatMessageContentPart::Image { media }
                     | ChatMessageContentPart::Audio { media }
                     | ChatMessageContentPart::Video { media } => render_media_text(media)?,
@@ -164,10 +165,6 @@ async fn render_part(services: &Services<'_>, part: &ChatMessageContentPart) -> 
         } => {
             let url: url::Url = url.parse().map_err(nim_error::Diagnostic::error)?;
 
-            if media_type.as_deref().is_some_and(|value| value.starts_with("text/")) {
-                return Ok(ChatMessageContentPart::Text { text: url.to_string() });
-            }
-
             (
                 Media::Url {
                     url,
@@ -185,7 +182,9 @@ async fn render_part(services: &Services<'_>, part: &ChatMessageContentPart) -> 
         Some("image") => Ok(ChatMessageContentPart::Image { media }),
         Some("audio") => Ok(ChatMessageContentPart::Audio { media }),
         Some("video") => Ok(ChatMessageContentPart::Video { media }),
-        _ => Err(nim_error::Diagnostic::message("render: invalid artifact without media_type")),
+        _ => Ok(ChatMessageContentPart::Text {
+            text: render_media_text(&media)?,
+        }),
     }
 }
 

@@ -1,5 +1,6 @@
 use crate::models::{Batch, Model};
 
+#[derive(Copy, Clone)]
 pub struct Context<'a> {
     model: &'a Model,
 }

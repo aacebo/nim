@@ -10,6 +10,14 @@ pub struct FileSystem {
     root: PathBuf,
 }
 
+impl Default for FileSystem {
+    fn default() -> Self {
+        Self {
+            root: nim_ai::resources::cache::dir().unwrap(),
+        }
+    }
+}
+
 impl FileSystem {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }

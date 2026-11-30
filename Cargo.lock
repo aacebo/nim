@@ -2965,6 +2965,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "nim-runtime"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "nim-ai",
+ "nim-chat",
+ "nim-error",
+ "nim-io",
+ "serde",
+ "serde_json",
+ "serde_valid",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "nim-signals"
 version = "0.0.0"
 dependencies = [

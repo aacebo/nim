@@ -72,7 +72,7 @@ impl<'a> Context<'a> {
     }
 
     pub fn pipelines(&self) -> Pipelines<'a> {
-        pipelines::Pipelines::new(*self)
+        Pipelines::new(*self)
     }
 
     pub async fn load<'b>(&self, id: &nim_ai::ModelId) -> nim_error::Result<ModelContext<'b>>

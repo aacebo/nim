@@ -10,6 +10,7 @@ pub use audio::*;
 pub use images::*;
 pub use text::*;
 
+#[doc(hidden)]
 pub struct Pipelines<'a> {
     text: TextPipelines<'a>,
 

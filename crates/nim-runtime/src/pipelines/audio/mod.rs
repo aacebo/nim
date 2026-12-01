@@ -10,6 +10,7 @@ pub use transcribe::*;
 
 use crate::Context;
 
+#[doc(hidden)]
 pub struct AudioPipelines<'a> {
     context: Context<'a>,
 }

@@ -12,6 +12,7 @@ pub use summarize::*;
 
 use crate::Context;
 
+#[doc(hidden)]
 pub struct TextPipelines<'a> {
     context: Context<'a>,
 }

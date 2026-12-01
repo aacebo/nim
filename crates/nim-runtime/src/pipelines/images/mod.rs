@@ -6,6 +6,7 @@ pub use classify::*;
 
 use crate::Context;
 
+#[doc(hidden)]
 pub struct ImagePipelines<'a> {
     context: Context<'a>,
 }

@@ -6,12 +6,9 @@ mod tools;
 
 pub use adapters::*;
 pub use models::*;
+pub use pipelines::*;
 pub use render::{render_document, render_message, render_message_text};
 pub use tools::*;
-
-pub use pipelines::{
-    EmbeddingOptions, TextClassifyOptions, TextCompleteOptions, TextEmbedOptions, TextSplitOptions, TextSummarizeOptions,
-};
 
 #[cfg(feature = "audio")]
 pub use pipelines::{AudioCaptionsOptions, AudioClassifyOptions, AudioSynthesizeOptions, AudioTranscribeOptions};
@@ -74,7 +71,7 @@ impl<'a> Context<'a> {
         nim_state::Services::new(self.postgres)
     }
 
-    pub fn pipelines(&self) -> pipelines::Pipelines<'a> {
+    pub fn pipelines(&self) -> Pipelines<'a> {
         pipelines::Pipelines::new(*self)
     }
 

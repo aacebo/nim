@@ -1,14 +1,17 @@
-use std::{collections::HashMap, sync::RwLock};
+use std::{
+    collections::HashMap,
+    sync::{Arc, RwLock},
+};
 
 use nim_ai::models::{Model, ModelId};
 
 #[derive(Default)]
 pub struct ModelRegistry {
-    entries: RwLock<HashMap<ModelId, Model>>,
+    entries: RwLock<HashMap<ModelId, Arc<Model>>>,
 }
 
 impl ModelRegistry {
-    pub async fn get_or_build<F>(&self, id: &ModelId, build: F) -> nim_error::Result<Model>
+    pub async fn get_or_build<F>(&self, id: &ModelId, build: F) -> nim_error::Result<Arc<Model>>
     where
         F: Future<Output = nim_error::Result<Model>>,
     {
@@ -18,7 +21,7 @@ impl ModelRegistry {
             return Ok(entry.clone());
         }
 
-        let entry = build.await?;
+        let entry = Arc::new(build.await?);
 
         match self.entries.write() {
             Ok(mut entries) => Ok(entries.entry(id.clone()).or_insert(entry).clone()),

@@ -1,14 +1,16 @@
-mod adapters;
-mod models;
+mod adapter;
+mod context;
 mod pipelines;
+mod registry;
 mod render;
-mod tools;
+mod tool;
 
-pub use adapters::*;
-pub use models::*;
+pub use adapter::*;
+pub use context::*;
 pub use pipelines::*;
+pub use registry::*;
 pub use render::{render_document, render_message, render_message_text};
-pub use tools::*;
+pub use tool::*;
 
 #[cfg(feature = "audio")]
 pub use pipelines::{AudioCaptionsOptions, AudioClassifyOptions, AudioSynthesizeOptions, AudioTranscribeOptions};
@@ -28,58 +30,8 @@ pub struct Runtime {
 }
 
 impl Runtime {
-    pub fn pipelines(&self) -> pipelines::Pipelines<'_> {
-        pipelines::Pipelines::new(Context {
-            tools: &self.tools,
-            models: &self.models,
-            postgres: &self.postgres,
-            signals: &self.signals,
-            data_source: self.data_source.as_ref(),
-            adapters: &self.adapters,
-        })
-    }
-}
-
-#[derive(Copy, Clone)]
-pub struct Context<'a> {
-    tools: &'a ToolRegistry,
-    models: &'a ModelRegistry,
-    postgres: &'a nim_store::PgPool,
-    signals: &'a nim_signals::Client,
-    data_source: &'a dyn DataSource,
-    adapters: &'a AdapterRegistry,
-}
-
-impl<'a> Context<'a> {
-    pub fn models(&self) -> &ModelRegistry {
-        self.models
-    }
-
-    pub fn signals(&self) -> &nim_signals::Client {
-        self.signals
-    }
-
-    pub fn data_source(&self) -> &dyn DataSource {
-        self.data_source
-    }
-
-    pub fn adapters(&self) -> &AdapterRegistry {
-        self.adapters
-    }
-
-    pub fn services(&self) -> nim_state::Services<'a> {
-        nim_state::Services::new(self.postgres)
-    }
-
-    pub fn pipelines(&self) -> Pipelines<'a> {
-        Pipelines::new(*self)
-    }
-
-    pub async fn load<'b>(&self, id: &nim_ai::ModelId) -> nim_error::Result<ModelContext<'b>>
-    where
-        'a: 'b,
-    {
-        ModelContext::load(id, *self).await
+    pub fn pipelines(&self) -> Pipelines<'_> {
+        Pipelines::new(Context::from_runtime(self))
     }
 }
 
@@ -102,7 +54,7 @@ impl Builder {
         }
     }
 
-    pub fn tool<T: tools::Tool + 'static>(mut self, tool: T) -> nim_error::Result<Self> {
+    pub fn tool<T: Tool + 'static>(mut self, tool: T) -> nim_error::Result<Self> {
         self.tools.register(tool)?;
         Ok(self)
     }

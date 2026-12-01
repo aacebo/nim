@@ -10,6 +10,8 @@ pub use audio::*;
 pub use images::*;
 pub use text::*;
 
+use crate::Context;
+
 #[doc(hidden)]
 pub struct Pipelines<'a> {
     text: TextPipelines<'a>,
@@ -22,7 +24,7 @@ pub struct Pipelines<'a> {
 }
 
 impl<'a> Pipelines<'a> {
-    pub fn new(context: crate::Context<'a>) -> Self {
+    pub fn new(context: Context<'a>) -> Self {
         Self {
             text: TextPipelines::new(context),
             #[cfg(feature = "audio")]

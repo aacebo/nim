@@ -17,7 +17,7 @@ impl Default for TextSplitOptions {
     }
 }
 
-impl<'a> TextPipelines<'a> {
+impl TextPipelines {
     #[tracing::instrument(skip(self, input))]
     pub async fn split(&self, input: &str, options: TextSplitOptions) -> nim_error::Result<Vec<TextOutput>> {
         let ctx = self.context.load(&options.model).await?;

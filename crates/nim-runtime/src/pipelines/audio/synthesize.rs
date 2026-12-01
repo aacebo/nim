@@ -17,7 +17,7 @@ impl Default for AudioSynthesizeOptions {
     }
 }
 
-impl<'a> AudioPipelines<'a> {
+impl AudioPipelines {
     #[tracing::instrument(skip(self, input))]
     pub async fn synthesize<T>(&self, input: &[T], options: AudioSynthesizeOptions) -> nim_error::Result<Vec<u8>>
     where

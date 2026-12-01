@@ -27,7 +27,7 @@ impl Default for ImageClassifyOptions {
     }
 }
 
-impl<'a> ImagePipelines<'a> {
+impl ImagePipelines {
     #[tracing::instrument(skip(self, input))]
     pub async fn classify<T>(&self, input: &[T], options: ImageClassifyOptions) -> nim_error::Result<Vec<Vec<Classification>>>
     where

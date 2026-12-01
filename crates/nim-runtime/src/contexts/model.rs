@@ -4,16 +4,17 @@ use nim_error::Diagnostic;
 
 use crate::Context;
 
-pub struct ModelContext<'a> {
+#[derive(Clone)]
+pub struct ModelContext {
     model: std::sync::Arc<nim_ai::Model>,
-    context: Context<'a>,
+    context: Context,
 }
 
-impl<'a> ModelContext<'a> {
-    pub async fn load(id: &ModelId, context: Context<'a>) -> nim_error::Result<Self> {
+impl ModelContext {
+    pub async fn load(id: &ModelId, context: Context) -> nim_error::Result<Self> {
         let model = context
             .models()
-            .get_or_build(id, nim_models::load(id, context.data_source))
+            .get_or_build(id, nim_models::load(id, context.data_source.as_ref()))
             .await?;
 
         Ok(Self { model, context })
@@ -29,7 +30,7 @@ impl<'a> ModelContext<'a> {
     }
 }
 
-impl<'a> ModelContext<'a> {
+impl ModelContext {
     pub async fn notify_load(&self) -> nim_error::Result<()> {
         self.adapters.for_each(async |adapter| adapter.on_load(self).await).await
     }
@@ -38,7 +39,7 @@ impl<'a> ModelContext<'a> {
         self.adapters.for_each(async |adapter| adapter.on_call(self).await).await
     }
 
-    pub async fn notify_error(&self, error: &Diagnostic) -> nim_error::Result<()> {
+    pub async fn notify_error(&self, error: &std::sync::Arc<Diagnostic>) -> nim_error::Result<()> {
         self.adapters
             .for_each(async |adapter| adapter.on_error(self, error).await)
             .await
@@ -75,8 +76,8 @@ impl<'a> ModelContext<'a> {
     }
 }
 
-impl<'a> std::ops::Deref for ModelContext<'a> {
-    type Target = Context<'a>;
+impl std::ops::Deref for ModelContext {
+    type Target = Context;
 
     fn deref(&self) -> &Self::Target {
         &self.context

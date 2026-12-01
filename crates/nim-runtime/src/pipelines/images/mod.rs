@@ -7,12 +7,12 @@ pub use classify::*;
 use crate::Context;
 
 #[doc(hidden)]
-pub struct ImagePipelines<'a> {
-    context: Context<'a>,
+pub struct ImagePipelines {
+    context: Context,
 }
 
-impl<'a> ImagePipelines<'a> {
-    pub fn new(context: Context<'a>) -> Self {
+impl ImagePipelines {
+    pub fn new(context: Context) -> Self {
         Self { context }
     }
 }

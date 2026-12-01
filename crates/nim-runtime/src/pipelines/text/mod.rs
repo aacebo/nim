@@ -13,12 +13,12 @@ pub use summarize::*;
 use crate::Context;
 
 #[doc(hidden)]
-pub struct TextPipelines<'a> {
-    context: Context<'a>,
+pub struct TextPipelines {
+    context: Context,
 }
 
-impl<'a> TextPipelines<'a> {
-    pub fn new(context: Context<'a>) -> Self {
+impl TextPipelines {
+    pub fn new(context: Context) -> Self {
         Self { context }
     }
 }

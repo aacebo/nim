@@ -32,7 +32,7 @@ impl Default for TextEmbedOptions {
     }
 }
 
-impl<'a> TextPipelines<'a> {
+impl TextPipelines {
     #[tracing::instrument(skip(self, input))]
     pub async fn embed<T>(&self, input: &[T], options: TextEmbedOptions) -> nim_error::Result<Vec<Artifact>>
     where

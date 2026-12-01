@@ -13,38 +13,38 @@ pub use text::*;
 use crate::Context;
 
 #[doc(hidden)]
-pub struct Pipelines<'a> {
-    text: TextPipelines<'a>,
+pub struct Pipelines {
+    text: TextPipelines,
 
     #[cfg(feature = "audio")]
-    audio: AudioPipelines<'a>,
+    audio: AudioPipelines,
 
     #[cfg(feature = "vision")]
-    images: ImagePipelines<'a>,
+    images: ImagePipelines,
 }
 
-impl<'a> Pipelines<'a> {
-    pub fn new(context: Context<'a>) -> Self {
+impl Pipelines {
+    pub fn new(context: Context) -> Self {
         Self {
-            text: TextPipelines::new(context),
+            text: TextPipelines::new(context.clone()),
             #[cfg(feature = "audio")]
-            audio: AudioPipelines::new(context),
+            audio: AudioPipelines::new(context.clone()),
             #[cfg(feature = "vision")]
             images: ImagePipelines::new(context),
         }
     }
 
-    pub fn text(&self) -> &TextPipelines<'a> {
+    pub fn text(&self) -> &TextPipelines {
         &self.text
     }
 
     #[cfg(feature = "audio")]
-    pub fn audio(&self) -> &AudioPipelines<'a> {
+    pub fn audio(&self) -> &AudioPipelines {
         &self.audio
     }
 
     #[cfg(feature = "vision")]
-    pub fn images(&self) -> &ImagePipelines<'a> {
+    pub fn images(&self) -> &ImagePipelines {
         &self.images
     }
 }

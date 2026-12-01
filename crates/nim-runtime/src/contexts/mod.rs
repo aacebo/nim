@@ -4,56 +4,53 @@ pub use model::*;
 
 use crate::{AdapterRegistry, ModelRegistry, Pipelines, Runtime, ToolRegistry};
 
-#[derive(Copy, Clone)]
-pub struct Context<'a> {
-    tools: &'a ToolRegistry,
-    models: &'a ModelRegistry,
-    postgres: &'a nim_store::PgPool,
-    signals: &'a nim_signals::Client,
-    data_source: &'a dyn nim_ai::DataSource,
-    adapters: &'a AdapterRegistry,
+#[derive(Clone)]
+pub struct Context {
+    tools: std::sync::Arc<ToolRegistry>,
+    models: std::sync::Arc<ModelRegistry>,
+    postgres: std::sync::Arc<nim_store::PgPool>,
+    signals: std::sync::Arc<nim_signals::Client>,
+    data_source: std::sync::Arc<dyn nim_ai::DataSource>,
+    adapters: std::sync::Arc<AdapterRegistry>,
 }
 
-impl<'a> Context<'a> {
-    pub(crate) fn from_runtime(runtime: &'a Runtime) -> Self {
+impl Context {
+    pub(crate) fn from_runtime(runtime: &Runtime) -> Self {
         Self {
-            tools: &runtime.tools,
-            models: &runtime.models,
-            postgres: &runtime.postgres,
-            signals: &runtime.signals,
-            data_source: runtime.data_source.as_ref(),
-            adapters: &runtime.adapters,
+            tools: runtime.tools.clone(),
+            models: runtime.models.clone(),
+            postgres: runtime.postgres.clone(),
+            signals: runtime.signals.clone(),
+            data_source: runtime.data_source.clone(),
+            adapters: runtime.adapters.clone(),
         }
     }
 
     pub fn models(&self) -> &ModelRegistry {
-        self.models
+        &self.models
     }
 
     pub fn signals(&self) -> &nim_signals::Client {
-        self.signals
+        &self.signals
     }
 
     pub fn data_source(&self) -> &dyn nim_ai::DataSource {
-        self.data_source
+        self.data_source.as_ref()
     }
 
     pub fn adapters(&self) -> &AdapterRegistry {
-        self.adapters
+        &self.adapters
     }
 
-    pub fn services(&self) -> nim_state::Services<'a> {
-        nim_state::Services::new(self.postgres)
+    pub fn services(&self) -> nim_state::Services<'_> {
+        nim_state::Services::new(&self.postgres)
     }
 
-    pub fn pipelines(&self) -> Pipelines<'a> {
-        Pipelines::new(*self)
+    pub fn pipelines(&self) -> Pipelines {
+        Pipelines::new(self.clone())
     }
 
-    pub async fn load<'b>(&self, id: &nim_ai::ModelId) -> nim_error::Result<ModelContext<'b>>
-    where
-        'a: 'b,
-    {
-        ModelContext::load(id, *self).await
+    pub async fn load(&self, id: &nim_ai::ModelId) -> nim_error::Result<ModelContext> {
+        ModelContext::load(id, self.clone()).await
     }
 }

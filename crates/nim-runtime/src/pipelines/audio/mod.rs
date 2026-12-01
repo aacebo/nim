@@ -11,12 +11,12 @@ pub use transcribe::*;
 use crate::Context;
 
 #[doc(hidden)]
-pub struct AudioPipelines<'a> {
-    context: Context<'a>,
+pub struct AudioPipelines {
+    context: Context,
 }
 
-impl<'a> AudioPipelines<'a> {
-    pub fn new(context: Context<'a>) -> Self {
+impl AudioPipelines {
+    pub fn new(context: Context) -> Self {
         Self { context }
     }
 }

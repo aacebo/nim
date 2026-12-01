@@ -20,7 +20,7 @@ impl Default for TextCompleteOptions {
     }
 }
 
-impl<'a> TextPipelines<'a> {
+impl TextPipelines {
     #[tracing::instrument(skip(self))]
     pub async fn complete(&self, options: TextCompleteOptions) -> nim_error::Result<Response<ChatAgentMessage>> {
         let mut options = options;

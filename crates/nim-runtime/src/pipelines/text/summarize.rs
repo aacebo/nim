@@ -21,7 +21,7 @@ impl Default for TextSummarizeOptions {
     }
 }
 
-impl<'a> TextPipelines<'a> {
+impl TextPipelines {
     #[tracing::instrument(skip(self, input))]
     pub async fn summarize<T>(&self, input: &[T], options: TextSummarizeOptions) -> nim_error::Result<Vec<Artifact>>
     where

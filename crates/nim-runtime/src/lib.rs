@@ -21,16 +21,16 @@ pub use pipelines::{ImageCaptionsOptions, ImageClassifyOptions};
 use nim_ai::DataSource;
 
 pub struct Runtime {
-    tools: ToolRegistry,
-    models: ModelRegistry,
-    adapters: AdapterRegistry,
+    tools: std::sync::Arc<ToolRegistry>,
+    models: std::sync::Arc<ModelRegistry>,
+    adapters: std::sync::Arc<AdapterRegistry>,
     signals: std::sync::Arc<nim_signals::Client>,
     postgres: std::sync::Arc<nim_store::PgPool>,
     data_source: std::sync::Arc<dyn DataSource>,
 }
 
 impl Runtime {
-    pub fn pipelines(&self) -> Pipelines<'_> {
+    pub fn pipelines(&self) -> Pipelines {
         Pipelines::new(Context::from_runtime(self))
     }
 }
@@ -81,9 +81,9 @@ impl Builder {
 
     pub fn try_build(self) -> nim_error::Result<Runtime> {
         Ok(Runtime {
-            tools: self.tools,
+            tools: std::sync::Arc::new(self.tools),
             models: Default::default(),
-            adapters: self.adapters,
+            adapters: std::sync::Arc::new(self.adapters),
             data_source: self.data_source,
             signals: self
                 .signals

@@ -1,10 +1,10 @@
-mod context;
 mod erased;
 mod registry;
 
-pub use context::*;
 pub use erased::*;
 pub use registry::*;
+
+use crate::ModelContext;
 
 pub trait Tool: Send + Sync {
     type Error: nim_error::IntoDiagnostic;
@@ -15,7 +15,7 @@ pub trait Tool: Send + Sync {
     fn parameters(&self) -> serde_json::Value;
     fn call(
         &self,
-        ctx: &ToolContext,
+        ctx: &ModelContext,
         args: Self::Args,
     ) -> impl Future<Output = Result<nim_chat::ChatMessageContent, Self::Error>> + Send;
 }

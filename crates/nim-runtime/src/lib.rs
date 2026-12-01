@@ -84,10 +84,6 @@ impl<'a> Context<'a> {
     {
         ModelContext::load(id, *self).await
     }
-
-    pub async fn call<T: serde::Serialize>(&self, name: &str, args: T) -> nim_error::Result<nim_chat::ChatMessageContent> {
-        self.tools.call(self, name, args).await
-    }
 }
 
 pub struct Builder {

@@ -22,6 +22,11 @@ impl<'a> ModelContext<'a> {
     pub fn model(&self) -> &nim_ai::Model {
         &self.model
     }
+
+    pub async fn call<T: serde::Serialize>(&self, name: &str, args: T) -> nim_error::Result<nim_chat::ChatMessageContent> {
+        let tool = self.tools.get(name)?;
+        tool.call(self, serde_json::to_value(args)?).await
+    }
 }
 
 impl<'a> ModelContext<'a> {

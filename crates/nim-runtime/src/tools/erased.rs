@@ -1,4 +1,4 @@
-use crate::tools::{Tool, ToolContext};
+use crate::{ModelContext, Tool};
 
 #[doc(hidden)]
 #[allow(unused)]
@@ -7,7 +7,7 @@ pub trait ToolErased: Send + Sync {
     fn parameters(&self) -> serde_json::Value;
     fn call<'a>(
         &'a self,
-        ctx: &'a ToolContext,
+        ctx: &'a ModelContext,
         args: serde_json::Value,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<nim_chat::ChatMessageContent>> + Send + 'a>>;
 }
@@ -23,7 +23,7 @@ impl<T: Tool> ToolErased for T {
 
     fn call<'a>(
         &'a self,
-        ctx: &'a ToolContext,
+        ctx: &'a ModelContext,
         args: serde_json::Value,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<nim_chat::ChatMessageContent>> + Send + 'a>> {
         Box::pin(async move {

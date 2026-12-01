@@ -3,10 +3,7 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-use crate::{
-    Context,
-    tools::{Tool, ToolContext, ToolErased},
-};
+use crate::{Tool, ToolErased};
 
 #[doc(hidden)]
 #[derive(Default)]
@@ -33,25 +30,15 @@ impl ToolRegistry {
         Ok(())
     }
 
-    pub async fn call<T: serde::Serialize>(
-        &self,
-        ctx: &Context<'_>,
-        name: &str,
-        args: T,
-    ) -> nim_error::Result<nim_chat::ChatMessageContent> {
-        let tool = {
-            let entries = self
-                .entries
-                .read()
-                .map_err(|_| nim_error::Diagnostic::message("could not acquire read lock for tool registry"))?;
+    pub fn get(&self, name: &str) -> nim_error::Result<Arc<dyn ToolErased>> {
+        let entries = self
+            .entries
+            .read()
+            .map_err(|_| nim_error::Diagnostic::message("could not acquire read lock for tool registry"))?;
 
-            entries
-                .get(name)
-                .cloned()
-                .ok_or_else(|| nim_error::Diagnostic::message(format!("tool with name `{name}` not registered")))?
-        };
-
-        let ctx = ToolContext::new(name, *ctx);
-        tool.call(&ctx, serde_json::to_value(args)?).await
+        entries
+            .get(name)
+            .cloned()
+            .ok_or_else(|| nim_error::Diagnostic::message(format!("tool with name `{name}` not registered")))
     }
 }

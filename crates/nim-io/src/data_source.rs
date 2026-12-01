@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
-use nim_ai::models::ModelId;
-use nim_ai::resources::{DataSource, Repository, Uri};
+use nim_ai::{DataSource, ModelId, Repository, Uri};
 
 #[derive(Default)]
 pub struct DefaultDataSource;
@@ -20,7 +19,7 @@ impl DataSource for DefaultDataSource {
                     }
                     #[cfg(not(feature = "hf"))]
                     {
-                        let root = nim_ai::resources::cache::dir()
+                        let root = nim_ai::cache::dir()
                             .ok_or_else(|| nim_error::Diagnostic::message("model cache directory is unavailable"))?;
                         Ok(Arc::new(crate::fs::FileSystemRepository::new(root.join(id.to_string()))) as Arc<dyn Repository>)
                     }

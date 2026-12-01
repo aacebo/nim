@@ -1,13 +1,25 @@
 mod adapter;
 mod models;
+mod pipelines;
+mod render;
 mod tools;
 
 pub use adapter::*;
 use models::*;
+pub use pipelines::{
+    EmbeddingOptions, TextClassifyOptions, TextCompleteOptions, TextEmbedOptions, TextSplitOptions, TextSummarizeOptions,
+};
+pub use render::{render_document, render_message, render_message_text};
 use tools::*;
 pub use tools::{Tool, ToolContext};
 
-use nim_ai::resources::DataSource;
+#[cfg(feature = "audio")]
+pub use pipelines::{AudioCaptionsOptions, AudioClassifyOptions, AudioSynthesizeOptions, AudioTranscribeOptions};
+
+#[cfg(feature = "vision")]
+pub use pipelines::{ImageCaptionsOptions, ImageClassifyOptions};
+
+use nim_ai::DataSource;
 
 pub struct Runtime {
     tools: ToolRegistry,
@@ -18,16 +30,28 @@ pub struct Runtime {
     adapters: AdapterRegistry,
 }
 
+impl Runtime {
+    pub fn pipelines(&self) -> pipelines::Pipelines<'_> {
+        let context = Context {
+            tools: &self.tools,
+            models: &self.models,
+            postgres: &self.postgres,
+            signals: &self.signals,
+            data_source: self.data_source.as_ref(),
+            adapters: &self.adapters,
+        };
+        pipelines::Pipelines::new(context)
+    }
+}
+
+#[derive(Copy, Clone)]
 pub struct Context<'a> {
     tools: &'a ToolRegistry,
     models: &'a ModelRegistry,
+    postgres: &'a nim_store::PgPool,
     signals: &'a nim_signals::Client,
     data_source: &'a dyn DataSource,
     adapters: &'a AdapterRegistry,
-
-    context: nim_ai::Context<'a>,
-    services: nim_state::Services<'a>,
-    pipelines: nim_pipelines::Pipelines<'a>,
 }
 
 impl<'a> Context<'a> {
@@ -43,12 +67,23 @@ impl<'a> Context<'a> {
         self.data_source
     }
 
-    pub fn services(&self) -> &nim_state::Services<'a> {
-        &self.services
+    pub fn adapters(&self) -> &AdapterRegistry {
+        self.adapters
     }
 
-    pub fn pipelines(&self) -> &nim_pipelines::Pipelines<'a> {
-        &self.pipelines
+    pub fn services(&self) -> nim_state::Services<'a> {
+        nim_state::Services::new(self.postgres)
+    }
+
+    pub fn pipelines(&self) -> pipelines::Pipelines<'a> {
+        pipelines::Pipelines::new(*self)
+    }
+
+    pub async fn load<'b>(&self, id: &nim_ai::ModelId) -> nim_error::Result<ModelContext<'b>>
+    where
+        'a: 'b,
+    {
+        ModelContext::load(id, *self).await
     }
 
     pub async fn call<T: serde::Serialize>(&self, name: &str, args: T) -> nim_error::Result<nim_chat::ChatMessageContent> {
@@ -56,15 +91,7 @@ impl<'a> Context<'a> {
     }
 }
 
-impl<'a> std::ops::Deref for Context<'a> {
-    type Target = nim_ai::Context<'a>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.context
-    }
-}
-
-pub struct RuntimeBuilder {
+pub struct Builder {
     tools: ToolRegistry,
     signals: Option<std::sync::Arc<nim_signals::Client>>,
     postgres: Option<std::sync::Arc<nim_store::PgPool>>,
@@ -72,7 +99,7 @@ pub struct RuntimeBuilder {
     adapters: AdapterRegistry,
 }
 
-impl RuntimeBuilder {
+impl Builder {
     pub fn new() -> Self {
         Self {
             tools: Default::default(),
@@ -98,7 +125,7 @@ impl RuntimeBuilder {
         self
     }
 
-    pub fn data_source<T: nim_ai::resources::DataSource + 'static>(mut self, source: T) -> Self {
+    pub fn data_source<T: nim_ai::DataSource + 'static>(mut self, source: T) -> Self {
         self.data_source = std::sync::Arc::new(source);
         self
     }

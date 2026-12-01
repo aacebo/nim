@@ -1,4 +1,4 @@
-use crate::types::Keyword;
+use crate::Keyword;
 
 use super::candidates::Candidate;
 

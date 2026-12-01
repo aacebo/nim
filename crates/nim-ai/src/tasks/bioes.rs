@@ -1,4 +1,4 @@
-use crate::types::{Classification, Offset, Span, Word};
+use crate::{Classification, Offset, Span, Word};
 
 use super::char_offset;
 

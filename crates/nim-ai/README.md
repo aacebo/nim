@@ -1,7 +1,7 @@
 # AI
 
 Shared AI types, capabilities, tasks, and resource access for inference.
-Concrete models live in `nim-models`, and composed pipelines live in `nim-pipelines`.
+Concrete models live in `nim-models`, and composed pipelines live in `nim-runtime`.
 
 ## Pipelines
 

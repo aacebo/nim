@@ -1,15 +1,15 @@
-use crate::Context;
+use crate::Model;
 
 pub trait Embed: Send + Sync {
     fn embed<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<f32>>>> + Send + 'a>>;
 
     fn embed_with<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: &'a EmbedOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<f32>>>> + Send + 'a>> {
@@ -20,7 +20,7 @@ pub trait Embed: Send + Sync {
                 return Err(nim_error::Diagnostic::message("model does not support embedding options"));
             }
 
-            self.embed(ctx, input).await
+            self.embed(model, input).await
         })
     }
 }

@@ -12,8 +12,7 @@ use nim_chat::{
     StopReason, Usage, format::chatml::ChatML,
 };
 
-use nim_ai::types::TextOutput;
-use nim_ai::{Complete, Context, Summarize, SummarizeOptions};
+use nim_ai::{Complete, Model, Summarize, SummarizeOptions, TextOutput};
 
 use crate::qwen::QwenSampler;
 
@@ -76,7 +75,7 @@ impl Qwen3Generator {
         })
     }
 
-    async fn one(&self, ctx: &Context<'_>, mut chat: Chat) -> nim_error::Result<Response<ChatAgentMessage>> {
+    async fn one(&self, model: &Model, mut chat: Chat) -> nim_error::Result<Response<ChatAgentMessage>> {
         let mut usage = Usage {
             input_tokens: 0,
             output_tokens: 0,
@@ -86,7 +85,7 @@ impl Qwen3Generator {
         let mut retried_tool = false;
 
         loop {
-            let (result, stop_reason, attempt_usage, invalid_tool) = self.generate(ctx, &chat).map_err(|error| {
+            let (result, stop_reason, attempt_usage, invalid_tool) = self.generate(model, &chat).map_err(|error| {
                 nim_error::Diagnostic::message(format!(
                     "Qwen3 generation failed before stopping (input tokens: {}, output tokens: {}): {error}",
                     usage.input_tokens, usage.output_tokens
@@ -144,10 +143,10 @@ impl Qwen3Generator {
 
     fn generate(
         &self,
-        ctx: &Context<'_>,
+        model: &Model,
         chat: &Chat,
     ) -> nim_error::Result<(nim_error::Result<Option<ChatAgentMessage>>, Option<StopReason>, Usage, bool)> {
-        let tokenizer = ctx.tokenizer()?;
+        let tokenizer = model.tokenizer()?;
         let mut chat = chat.clone();
         let temperature = chat.temperature.unwrap_or(if chat.thinking { 0.6 } else { 0.7 });
         let top_p = chat.top_p.unwrap_or(if chat.thinking { 0.95 } else { 0.8 });
@@ -187,7 +186,7 @@ impl Qwen3Generator {
 
         let encoding = tokenizer.encode(prompt, false).map_err(nim_error::Diagnostic::message)?;
         let ids = encoding.get_ids();
-        let max_tokens = nim_ai::models::output_limit(
+        let max_tokens = nim_ai::output_limit(
             "Qwen3",
             self.context_limit,
             ids.len(),
@@ -247,18 +246,18 @@ impl Qwen3Generator {
         } else {
             Some(ToolConstraint::new(tokenizer, &stops)?)
         };
-        let mut model = self
+        let mut network = self
             .model
             .lock()
             .map_err(|_| nim_error::Diagnostic::message("Qwen3 model lock poisoned"))?;
 
-        model.clear_kv_cache();
+        network.clear_kv_cache();
 
         let mut stop_reason = None;
         let mut consumed = 0;
         let mut invalid_tool = false;
         let result = (|| {
-            let mut input = Tensor::from_slice(ids, (1, ids.len()), ctx.device())?;
+            let mut input = Tensor::from_slice(ids, (1, ids.len()), model.device())?;
             let mut offset = 0;
             let mut output = if thinking { vec![opening] } else { Vec::new() };
             let mut reasoning = Vec::new();
@@ -270,7 +269,7 @@ impl Qwen3Generator {
             let mut finished = false;
 
             while consumed < max_tokens {
-                let logits = model.forward(&input, offset)?.to_device(&Device::Cpu)?;
+                let logits = network.forward(&input, offset)?.to_device(&Device::Cpu)?;
                 let token = if let Some(token) = forced.pop_front() {
                     token
                 } else {
@@ -356,9 +355,9 @@ impl Qwen3Generator {
                             let mut context = ids.to_vec();
 
                             context.extend_from_slice(&output[1..]);
-                            input = Tensor::from_slice(&context, (1, context.len()), ctx.device())?;
+                            input = Tensor::from_slice(&context, (1, context.len()), model.device())?;
                             offset = 0;
-                            model.clear_kv_cache();
+                            network.clear_kv_cache();
                             forced.extend(guidance.iter().copied());
                             guided = true;
                             continue;
@@ -388,7 +387,7 @@ impl Qwen3Generator {
                         .is_empty()
                 {
                     offset += input.dim(1)?;
-                    input = Tensor::from_slice(&[token], (1, 1), ctx.device())?;
+                    input = Tensor::from_slice(&[token], (1, 1), model.device())?;
                     continue;
                 } else {
                     if let Some(constraint) = &mut constraint {
@@ -409,7 +408,7 @@ impl Qwen3Generator {
                 }
 
                 offset += input.dim(1)?;
-                input = Tensor::from_slice(&[token], (1, 1), ctx.device())?;
+                input = Tensor::from_slice(&[token], (1, 1), model.device())?;
             }
 
             if stop_reason.is_none() {
@@ -457,7 +456,7 @@ impl Qwen3Generator {
             Ok(Some(message))
         })();
 
-        model.clear_kv_cache();
+        network.clear_kv_cache();
         let usage = Usage {
             input_tokens: ids.len(),
             output_tokens: consumed,
@@ -471,7 +470,7 @@ impl Qwen3Generator {
 impl Complete for Qwen3Generator {
     fn complete<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         chat: Chat,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Response<ChatAgentMessage>>> + Send + 'a>> {
         Box::pin(async move {
@@ -481,7 +480,7 @@ impl Complete for Qwen3Generator {
                 return Err(nim_error::Diagnostic::message("Qwen3 completion supports one beam"));
             }
 
-            self.one(ctx, chat).await
+            self.one(model, chat).await
         })
     }
 }
@@ -489,7 +488,7 @@ impl Complete for Qwen3Generator {
 impl Summarize for Qwen3Generator {
     fn summarize<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: SummarizeOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>> {
@@ -518,7 +517,7 @@ impl Summarize for Qwen3Generator {
                     ..Default::default()
                 };
 
-                let response = self.complete(ctx, chat).await?;
+                let response = self.complete(model, chat).await?;
 
                 output.push(TextOutput {
                     text: nim_ai::tasks::response_text(response.body.content),

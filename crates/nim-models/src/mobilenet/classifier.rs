@@ -1,8 +1,7 @@
 use candle_core::Tensor;
 use candle_nn::{Linear, Module, VarBuilder, linear, ops};
 
-use nim_ai::types::{Classification, Span};
-use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, MediaType, models::Forward};
+use nim_ai::{Classification, Classify, ClassifyMode, ClassifyOptions, Forward, MediaType, Model, Span};
 
 use super::config::MobileNetConfig;
 use super::model::MobileNetV2;
@@ -41,13 +40,13 @@ impl Forward for MobileNetClassifier {
 impl Classify for MobileNetClassifier {
     fn classify<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: ClassifyOptions<'a>,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<Classification>>>> + Send + 'a>> {
         Box::pin(async move {
             if options.media_type != MediaType::Image {
-                return Err(ctx.error(format!(
+                return Err(model.error(format!(
                     "unsupported media type: expected Image, got {:?}",
                     options.media_type
                 )));
@@ -72,7 +71,7 @@ impl Classify for MobileNetClassifier {
                         return Ok(Vec::new());
                     }
 
-                    let (input, bounds) = self.processor.tensor(input, ctx.device())?;
+                    let (input, bounds) = self.processor.tensor(input, model.device())?;
                     let probabilities = ops::softmax(&Forward::forward(self, input)?, 1)?.to_vec2::<f32>()?;
                     let mut labels: Vec<Classification> = probabilities[0]
                         .iter()

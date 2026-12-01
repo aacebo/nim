@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use nim_ai::resources::{Asset, AssetData, Repository, Resource};
+use nim_ai::{Asset, AssetData, Repository, Resource};
 
 pub struct FileSystemRepository {
     root: PathBuf,

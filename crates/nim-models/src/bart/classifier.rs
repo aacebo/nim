@@ -3,9 +3,10 @@ use std::sync::Mutex;
 use candle_core::{IndexOp, Tensor};
 use candle_nn::{Embedding, Linear, Module, VarBuilder, embedding, ops};
 
-use nim_ai::tasks::{aggregation, classification, decode_entities};
-use nim_ai::types::Classification;
-use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, MediaType, models::Forward};
+use nim_ai::{
+    Classification, Classify, ClassifyMode, ClassifyOptions, Forward, MediaType, Model,
+    tasks::{aggregation, classification, decode_entities},
+};
 
 use super::config::BartConfig;
 use super::encoder::BartEncoder;
@@ -41,17 +42,17 @@ impl BartClassifier {
         })
     }
 
-    fn text(&self, ctx: &Context, text: &[&str]) -> nim_error::Result<Vec<Vec<Classification>>> {
+    fn text(&self, model: &Model, text: &[&str]) -> nim_error::Result<Vec<Vec<Classification>>> {
         text.iter()
             .map(|text| {
-                let encoding = ctx.encode_one(text)?;
+                let encoding = model.encode_one(text)?;
                 let ids = encoding.get_ids();
 
                 if ids.is_empty() {
                     return Err(nim_error::Diagnostic::message("empty classification input"));
                 }
 
-                let input = Tensor::from_slice(ids, (1, ids.len()), ctx.device())?;
+                let input = Tensor::from_slice(ids, (1, ids.len()), model.device())?;
                 let logits = Forward::forward(self, input)?;
                 let last = logits.i((0, logits.dim(1)? - 1))?;
                 let scores = ops::softmax(&last, 0)?.to_vec1::<f32>()?;
@@ -66,17 +67,17 @@ impl BartClassifier {
             .collect()
     }
 
-    fn spans(&self, ctx: &Context, text: &[&str]) -> nim_error::Result<Vec<Vec<Classification>>> {
+    fn spans(&self, model: &Model, text: &[&str]) -> nim_error::Result<Vec<Vec<Classification>>> {
         text.iter()
             .map(|text| {
-                let encoding = ctx.encode_one(text)?;
+                let encoding = model.encode_one(text)?;
                 let ids = encoding.get_ids();
 
                 if ids.is_empty() {
                     return Ok(Vec::new());
                 }
 
-                let input = Tensor::from_slice(ids, (1, ids.len()), ctx.device())?;
+                let input = Tensor::from_slice(ids, (1, ids.len()), model.device())?;
                 let logits = Forward::forward(self, input)?;
                 let probabilities = ops::softmax(&logits, 2)?.squeeze(0)?.to_vec2::<f32>()?;
                 let words = aggregation::words(&probabilities, &encoding, &self.labels)?;
@@ -110,13 +111,13 @@ impl Forward for BartClassifier {
 impl Classify for BartClassifier {
     fn classify<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: ClassifyOptions<'a>,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<Classification>>>> + Send + 'a>> {
         Box::pin(async move {
             if options.media_type != MediaType::Text {
-                return Err(ctx.error(format!("unsupported media type: expected Text, got {:?}", options.media_type)));
+                return Err(model.error(format!("unsupported media type: expected Text, got {:?}", options.media_type)));
             }
 
             let text = input
@@ -131,21 +132,21 @@ impl Classify for BartClassifier {
             {
                 return Err(nim_error::Diagnostic::message(format!(
                     "{} only supports fixed labels",
-                    ctx.id()
+                    model.id()
                 )));
             }
 
             if options.mode != self.mode {
                 return Err(nim_error::Diagnostic::message(format!(
                     "{} cannot classify in {:?} mode",
-                    ctx.id(),
+                    model.id(),
                     options.mode
                 )));
             }
 
             let out = match options.mode {
-                ClassifyMode::Whole => self.text(ctx, &text),
-                ClassifyMode::Regions => self.spans(ctx, &text),
+                ClassifyMode::Whole => self.text(model, &text),
+                ClassifyMode::Regions => self.spans(model, &text),
             }?;
 
             out.into_iter()

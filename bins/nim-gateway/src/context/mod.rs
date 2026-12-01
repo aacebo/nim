@@ -7,6 +7,7 @@ pub struct Context {
     config: Config,
     pool: std::sync::Arc<sqlx::PgPool>,
     signals: std::sync::Arc<nim::signals::Client>,
+    runtime: std::sync::Arc<nim::runtime::Runtime>,
     sockets: Sockets,
 }
 
@@ -19,8 +20,8 @@ impl Context {
         &self.signals
     }
 
-    pub fn pipelines(&self) -> nim::pipelines::Pipelines<'_> {
-        nim::pipelines::Pipelines::new(&self.pool, self.signals.clone())
+    pub fn runtime(&self) -> &nim::runtime::Runtime {
+        &self.runtime
     }
 
     pub fn sockets(&self) -> &Sockets {
@@ -117,11 +118,18 @@ impl Context {
         .await?;
 
         let signals = std::sync::Arc::new(signals);
+        let runtime = std::sync::Arc::new(
+            nim::runtime::Builder::new()
+                .postgres(pool.clone())
+                .signals(signals.clone())
+                .try_build()?,
+        );
 
         Ok(Self {
             config,
             pool,
             signals,
+            runtime,
             sockets: Sockets::default(),
         })
     }

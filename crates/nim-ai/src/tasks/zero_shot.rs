@@ -1,9 +1,8 @@
 use unicode_categories::UnicodeCategories;
 
-use crate::types::{Classification, Offset, Span};
-use crate::{Classify, ClassifyMode, ClassifyOptions, Context};
+use crate::{Classification, Classify, ClassifyMode, ClassifyOptions, Model, Offset, Span};
 
-use super::{char_offset, classify};
+use super::{char_offset, classify_with};
 
 pub fn softmax(logits: &[f64]) -> Vec<f64> {
     let max = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
@@ -26,8 +25,8 @@ pub fn select(labels: Vec<Classification>, multi_label: bool) -> Vec<Classificat
 }
 
 pub async fn entities<C: Classify + ?Sized>(
-    model: &C,
-    ctx: &Context<'_>,
+    classifier: &C,
+    model: &Model,
     input: &[&[u8]],
     options: ClassifyOptions<'_>,
 ) -> nim_error::Result<Vec<Vec<Classification>>> {
@@ -51,7 +50,7 @@ pub async fn entities<C: Classify + ?Sized>(
 
         for chunk in candidates.chunks(32) {
             let input: Vec<&[u8]> = chunk.iter().map(|(start, end)| &text.as_bytes()[*start..*end]).collect();
-            let scores = classify(model, ctx, &input, options.clone()).await?;
+            let scores = classify_with(classifier, model, &input, options.clone()).await?;
 
             if scores.len() != chunk.len() {
                 return Err(nim_error::Diagnostic::message("NLI output does not match candidate count"));

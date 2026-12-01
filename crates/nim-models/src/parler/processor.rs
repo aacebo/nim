@@ -1,7 +1,7 @@
 use candle_core::Tensor;
 use tokenizers::Tokenizer;
 
-use nim_ai::{Context, SpeechRate, SynthesizeOptions};
+use nim_ai::{Model, SpeechRate, SynthesizeOptions};
 
 use super::config::ParlerConfig;
 use super::voice;
@@ -13,21 +13,24 @@ pub struct ParlerProcessor {
 }
 
 impl ParlerProcessor {
-    pub async fn new(config: &ParlerConfig) -> nim_error::Result<Self> {
-        let repo = crate::files::repository(&config.description_model).await?;
+    pub async fn new(config: &ParlerConfig, data_source: &dyn nim_ai::DataSource) -> nim_error::Result<Self> {
+        let repo = data_source.load(&config.description_model).await?;
         let description_tokenizer = crate::files::tokenizer(repo.as_ref()).await?;
 
         Ok(Self { description_tokenizer })
     }
 
-    pub fn tensors(&self, ctx: &Context<'_>, text: &str, description: &str) -> nim_error::Result<(Tensor, Tensor)> {
-        let prompt = ctx.tokenizer()?.encode(text, true).map_err(nim_error::Diagnostic::message)?;
+    pub fn tensors(&self, model: &Model, text: &str, description: &str) -> nim_error::Result<(Tensor, Tensor)> {
+        let prompt = model
+            .tokenizer()?
+            .encode(text, true)
+            .map_err(nim_error::Diagnostic::message)?;
         let description = self
             .description_tokenizer
             .encode(description, true)
             .map_err(nim_error::Diagnostic::message)?;
-        let prompt = Tensor::new(prompt.get_ids(), ctx.device())?.unsqueeze(0)?;
-        let description = Tensor::new(description.get_ids(), ctx.device())?.unsqueeze(0)?;
+        let prompt = Tensor::new(prompt.get_ids(), model.device())?.unsqueeze(0)?;
+        let description = Tensor::new(description.get_ids(), model.device())?.unsqueeze(0)?;
 
         Ok((prompt, description))
     }

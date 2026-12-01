@@ -181,10 +181,14 @@ impl AdapterRegistry {
     where
         F: AsyncFn(&dyn AdapterErased) -> nim_error::Result<()>,
     {
-        let Ok(entries) = self.entries.lock() else {
-            return Err(nim_error::Diagnostic::message(
-                "could not aquire write lock for adapter registry",
-            ));
+        let entries = {
+            let Ok(entries) = self.entries.lock() else {
+                return Err(nim_error::Diagnostic::message(
+                    "could not aquire write lock for adapter registry",
+                ));
+            };
+
+            entries.clone()
         };
 
         for entry in entries.iter() {

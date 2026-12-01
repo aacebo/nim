@@ -3,7 +3,7 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-use nim_ai::models::{Model, ModelId};
+use nim_ai::{Model, ModelId};
 
 #[derive(Default)]
 pub struct ModelRegistry {

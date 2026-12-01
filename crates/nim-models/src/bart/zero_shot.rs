@@ -4,9 +4,10 @@ use candle_core::{IndexOp, Tensor};
 use candle_nn::{Linear, VarBuilder, embedding, linear};
 use tokenizers::{TruncationParams, TruncationStrategy};
 
-use nim_ai::tasks::zero_shot::{self, softmax};
-use nim_ai::types::{Classification, Offset, Span};
-use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, MediaType, models::Forward};
+use nim_ai::{
+    Classification, Classify, ClassifyMode, ClassifyOptions, Forward, MediaType, Model, Offset, Span,
+    tasks::zero_shot::{self, softmax},
+};
 
 use super::config::BartConfig;
 use super::decoder::BartDecoder;
@@ -69,19 +70,19 @@ impl BartZeroShotClassifier {
         })
     }
 
-    fn logits(&self, ctx: &Context, ids: &[u32]) -> nim_error::Result<Vec<f32>> {
-        let input = Tensor::from_slice(ids, (1, ids.len()), ctx.device())?;
+    fn logits(&self, model: &Model, ids: &[u32]) -> nim_error::Result<Vec<f32>> {
+        let input = Tensor::from_slice(ids, (1, ids.len()), model.device())?;
 
         Ok(Forward::forward(self, input)?.squeeze(0)?.to_vec1::<f32>()?)
     }
 
     fn custom_text(
         &self,
-        ctx: &Context,
+        model: &Model,
         text: &[&str],
         options: ClassifyOptions<'_>,
     ) -> nim_error::Result<Vec<Vec<Classification>>> {
-        let mut tokenizer = ctx.tokenizer()?.clone();
+        let mut tokenizer = model.tokenizer()?.clone();
         tokenizer.with_padding(None);
         tokenizer
             .with_truncation(Some(TruncationParams {
@@ -104,7 +105,7 @@ impl BartZeroShotClassifier {
                         let encoding = tokenizer
                             .encode((*text, hypothesis.as_str()), true)
                             .map_err(nim_error::Diagnostic::message)?;
-                        self.logits(ctx, encoding.get_ids())
+                        self.logits(model, encoding.get_ids())
                     })
                     .collect::<nim_error::Result<Vec<_>>>()?;
                 let scores = if options.multi_label || labels.len() == 1 {
@@ -131,8 +132,8 @@ impl BartZeroShotClassifier {
             .collect()
     }
 
-    fn text(&self, ctx: &Context, text: &[&str]) -> nim_error::Result<Vec<Vec<Classification>>> {
-        let mut tokenizer = ctx.tokenizer()?.clone();
+    fn text(&self, model: &Model, text: &[&str]) -> nim_error::Result<Vec<Vec<Classification>>> {
+        let mut tokenizer = model.tokenizer()?.clone();
         tokenizer.with_padding(None);
         tokenizer
             .with_truncation(Some(TruncationParams {
@@ -144,7 +145,7 @@ impl BartZeroShotClassifier {
         text.iter()
             .map(|text| {
                 let encoding = tokenizer.encode(*text, true).map_err(nim_error::Diagnostic::message)?;
-                let logits = self.logits(ctx, encoding.get_ids())?;
+                let logits = self.logits(model, encoding.get_ids())?;
                 let scores = softmax(&logits.into_iter().map(f64::from).collect::<Vec<_>>());
                 let (index, score) = scores
                     .into_iter()
@@ -214,13 +215,13 @@ impl Forward for BartZeroShotClassifier {
 impl Classify for BartZeroShotClassifier {
     fn classify<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: ClassifyOptions<'a>,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<Classification>>>> + Send + 'a>> {
         Box::pin(async move {
             if options.media_type != MediaType::Text {
-                return Err(ctx.error(format!("unsupported media type: expected Text, got {:?}", options.media_type)));
+                return Err(model.error(format!("unsupported media type: expected Text, got {:?}", options.media_type)));
             }
 
             let text = input
@@ -231,12 +232,12 @@ impl Classify for BartZeroShotClassifier {
 
             let out = match (options.mode, options.labels) {
                 (ClassifyMode::Whole, Some(_)) => Ok(self
-                    .custom_text(ctx, &text, options.clone())?
+                    .custom_text(model, &text, options.clone())?
                     .into_iter()
                     .map(|classifications| zero_shot::select(classifications, options.multi_label))
                     .collect()),
-                (ClassifyMode::Whole, None) => self.text(ctx, &text),
-                (ClassifyMode::Regions, Some(_)) => zero_shot::entities(self, ctx, input, options.clone())
+                (ClassifyMode::Whole, None) => self.text(model, &text),
+                (ClassifyMode::Regions, Some(_)) => zero_shot::entities(self, model, input, options.clone())
                     .await?
                     .into_iter()
                     .map(|classifications| zero_shot::retain(classifications, options.clone(), options.min_score))

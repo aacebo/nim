@@ -1,6 +1,6 @@
 use candle_core::Tensor;
 
-use nim_ai::{Context, Embed, EmbedMode, EmbedOptions, resources::Repository};
+use nim_ai::{Embed, EmbedMode, EmbedOptions, Model, Repository};
 
 use super::model;
 
@@ -52,15 +52,15 @@ impl EmbeddingGemmaEmbedder {
 impl Embed for EmbeddingGemmaEmbedder {
     fn embed<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<f32>>>> + Send + 'a>> {
-        Box::pin(async move { self.embed_with(ctx, input, &EmbedOptions::default()).await })
+        Box::pin(async move { self.embed_with(model, input, &EmbedOptions::default()).await })
     }
 
     fn embed_with<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: &'a EmbedOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<f32>>>> + Send + 'a>> {
@@ -76,7 +76,7 @@ impl Embed for EmbeddingGemmaEmbedder {
                 .iter()
                 .map(|bytes| std::str::from_utf8(bytes).map_err(nim_error::Diagnostic::from))
                 .collect::<Result<Vec<_>, _>>()?;
-            let mut tokenizer = ctx.tokenizer()?.clone();
+            let mut tokenizer = model.tokenizer()?.clone();
 
             tokenizer.with_padding(None);
             tokenizer
@@ -105,9 +105,9 @@ impl Embed for EmbeddingGemmaEmbedder {
                     return Err(nim_error::Diagnostic::message("embedding input has no tokens"));
                 }
 
-                let ids = Tensor::new(encoding.get_ids(), ctx.device())?.unsqueeze(0)?;
-                let mut model = self.model.clone();
-                let hidden = model.forward(&ids, 0)?;
+                let ids = Tensor::new(encoding.get_ids(), model.device())?.unsqueeze(0)?;
+                let mut network = self.model.clone();
+                let hidden = network.forward(&ids, 0)?;
                 let mut vector = hidden.mean(1)?;
 
                 for dense in &self.dense {

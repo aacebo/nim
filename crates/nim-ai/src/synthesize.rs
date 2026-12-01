@@ -1,9 +1,9 @@
-use crate::Context;
+use crate::Model;
 
 pub trait Synthesize: Send + Sync {
     fn synthesize<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a str],
         options: SynthesizeOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<u8>>> + Send + 'a>>;

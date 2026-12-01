@@ -30,8 +30,8 @@ impl SignalContext {
         &self.signals
     }
 
-    pub fn pipelines(&self) -> nim::pipelines::Pipelines<'_> {
-        nim::pipelines::Pipelines::new(&self.inner.pool, self.inner.signals.clone())
+    pub fn runtime(&self) -> &nim::runtime::Runtime {
+        &self.inner.runtime
     }
 
     #[tracing::instrument(skip(self))]

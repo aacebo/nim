@@ -11,7 +11,7 @@ pub use format::Format;
 pub use resource::Resource;
 pub use uri::Uri;
 
-use crate::models::ModelId;
+use crate::ModelId;
 
 pub trait Repository: Send + Sync {
     fn exists<'a>(&'a self, path: &'a Path) -> std::pin::Pin<Box<dyn Future<Output = bool> + Send + 'a>>;

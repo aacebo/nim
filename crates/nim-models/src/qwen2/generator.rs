@@ -11,7 +11,7 @@ use nim_chat::{
     Response, StopReason, Usage, format::chatml::ChatML,
 };
 
-use nim_ai::{Complete, Context, Summarize, SummarizeOptions, types::TextOutput};
+use nim_ai::{Complete, Model, Summarize, SummarizeOptions, TextOutput};
 
 use crate::qwen::QwenSampler;
 
@@ -67,8 +67,8 @@ impl Qwen2Generator {
         })
     }
 
-    async fn one(&self, ctx: &Context<'_>, mut chat: Chat) -> nim_error::Result<Response<ChatAgentMessage>> {
-        let tokenizer = ctx.tokenizer()?;
+    async fn one(&self, model: &Model, mut chat: Chat) -> nim_error::Result<Response<ChatAgentMessage>> {
+        let tokenizer = model.tokenizer()?;
         let max_tokens = chat.max_tokens;
         let temperature = chat.temperature.unwrap_or(0.7);
         let top_p = chat.top_p.unwrap_or(0.8);
@@ -99,7 +99,7 @@ impl Qwen2Generator {
         let text = ChatML.render(&chat)?;
         let encoding = tokenizer.encode(text, false).map_err(nim_error::Diagnostic::message)?;
         let ids = encoding.get_ids();
-        let max_tokens = nim_ai::models::output_limit("Qwen", self.context_limit, ids.len(), max_tokens)?;
+        let max_tokens = nim_ai::output_limit("Qwen", self.context_limit, ids.len(), max_tokens)?;
         let stops = ["<|im_end|>", "<|endoftext|>"]
             .iter()
             .map(|token| {
@@ -111,22 +111,22 @@ impl Qwen2Generator {
         let mut stop_reason = None;
         let mut output_tokens = 0;
         let result: nim_error::Result<String> = {
-            let mut model = self
+            let mut network = self
                 .model
                 .lock()
                 .map_err(|_| nim_error::Diagnostic::message("Qwen model lock poisoned"))?;
 
-            model.clear_kv_cache();
+            network.clear_kv_cache();
 
             let result = (|| {
-                let mut input = Tensor::from_slice(ids, (1, ids.len()), ctx.device())?;
+                let mut input = Tensor::from_slice(ids, (1, ids.len()), model.device())?;
                 let mut offset = 0;
                 let mut tokens = Vec::new();
                 let mut history = ids.to_vec();
                 let mut sampler = QwenSampler::new(temperature, top_p);
 
                 for _ in 0..max_tokens {
-                    let logits = model.forward(&input, offset)?;
+                    let logits = network.forward(&input, offset)?;
                     let logits = apply_repeat_penalty(&logits, 1.1, &history)?;
                     let token = sampler.sample(&logits)?;
 
@@ -140,7 +140,7 @@ impl Qwen2Generator {
                     tokens.push(token);
                     history.push(token);
                     offset += input.dim(1)?;
-                    input = Tensor::from_slice(&[token], (1, 1), ctx.device())?;
+                    input = Tensor::from_slice(&[token], (1, 1), model.device())?;
                 }
 
                 if stop_reason.is_none() {
@@ -150,7 +150,7 @@ impl Qwen2Generator {
                 tokenizer.decode(&tokens, false).map_err(nim_error::Diagnostic::message)
             })();
 
-            model.clear_kv_cache();
+            network.clear_kv_cache();
             result
         };
 
@@ -191,7 +191,7 @@ impl Qwen2Generator {
 impl Complete for Qwen2Generator {
     fn complete<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         chat: Chat,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Response<ChatAgentMessage>>> + Send + 'a>> {
         Box::pin(async move {
@@ -201,7 +201,7 @@ impl Complete for Qwen2Generator {
                 return Err(nim_error::Diagnostic::message("Qwen completion supports one beam"));
             }
 
-            self.one(ctx, chat).await
+            self.one(model, chat).await
         })
     }
 }
@@ -209,7 +209,7 @@ impl Complete for Qwen2Generator {
 impl Summarize for Qwen2Generator {
     fn summarize<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: SummarizeOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>> {
@@ -238,7 +238,7 @@ impl Summarize for Qwen2Generator {
                     ..Default::default()
                 };
 
-                responses.push(self.complete(ctx, chat).await?);
+                responses.push(self.complete(model, chat).await?);
             }
 
             Ok(responses

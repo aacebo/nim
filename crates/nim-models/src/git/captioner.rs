@@ -2,8 +2,7 @@ use std::sync::Mutex;
 
 use candle_nn::VarBuilder;
 
-use nim_ai::types::TextOutput;
-use nim_ai::{Caption, CaptionOptions, Context, MediaType};
+use nim_ai::{Caption, CaptionOptions, MediaType, Model, TextOutput};
 
 use super::config::GitConfig;
 use super::model::GitModel;
@@ -37,14 +36,14 @@ impl GitCaptioner {
         })
     }
 
-    fn one(&self, ctx: &Context, bytes: &[u8], beams: usize, max_tokens: usize) -> nim_error::Result<String> {
-        let image = self.processor.tensor(bytes, ctx.device())?;
-        let mut model = self
+    fn one(&self, model: &Model, bytes: &[u8], beams: usize, max_tokens: usize) -> nim_error::Result<String> {
+        let image = self.processor.tensor(bytes, model.device())?;
+        let mut network = self
             .model
             .lock()
             .map_err(|_| nim_error::Diagnostic::message("image-to-text model lock poisoned"))?;
-        let visual = model.vision(&image)?;
-        let limit = nim_ai::models::output_limit("GIT", self.config.max_positions, 1, Some(max_tokens))?;
+        let visual = network.vision(&image)?;
+        let limit = nim_ai::output_limit("GIT", self.config.max_positions, 1, Some(max_tokens))?;
         let beams = beams.max(1);
         let mut live = vec![(0f64, vec![self.config.bos])];
         let mut done = Vec::new();
@@ -53,7 +52,7 @@ impl GitCaptioner {
             let mut candidates = Vec::new();
 
             for (score, tokens) in &live {
-                let logits = model.logits(&visual, tokens)?;
+                let logits = network.logits(&visual, tokens)?;
                 let probabilities = candle_nn::ops::log_softmax(&logits, 1)?.to_vec2::<f32>()?;
 
                 for (token, probability) in probabilities[0].iter().enumerate() {
@@ -87,7 +86,8 @@ impl GitCaptioner {
         done.sort_by(|a, b| b.0.total_cmp(&a.0));
         let tokens = done.into_iter().next().map(|(_, tokens)| tokens).unwrap_or_default();
 
-        ctx.tokenizer()?
+        model
+            .tokenizer()?
             .decode(&tokens, true)
             .map(|text| text.trim().to_string())
             .map_err(nim_error::Diagnostic::message)
@@ -97,13 +97,13 @@ impl GitCaptioner {
 impl Caption for GitCaptioner {
     fn caption<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: CaptionOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>> {
         Box::pin(async move {
             if options.media_type != MediaType::Image {
-                return Err(ctx.error(format!(
+                return Err(model.error(format!(
                     "unsupported media type: expected Image, got {:?}",
                     options.media_type
                 )));
@@ -117,7 +117,7 @@ impl Caption for GitCaptioner {
                 .iter()
                 .map(|image| {
                     self.one(
-                        ctx,
+                        model,
                         image,
                         beams.unwrap_or(1),
                         max_tokens.unwrap_or(crate::DEFAULT_MAX_TOKENS),

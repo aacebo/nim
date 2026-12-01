@@ -1,12 +1,9 @@
-use crate::{
-    Context, MediaType,
-    types::{Classification, Span},
-};
+use crate::{Classification, MediaType, Model, Span};
 
 pub trait Classify: Send + Sync {
     fn classify<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: ClassifyOptions<'a>,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<Classification>>>> + Send + 'a>>;

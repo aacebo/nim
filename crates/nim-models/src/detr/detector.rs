@@ -2,8 +2,7 @@ use std::collections::BTreeMap;
 
 use candle_nn::{VarBuilder, ops};
 
-use nim_ai::types::{BoundingBox, Classification, Span};
-use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, MediaType};
+use nim_ai::{BoundingBox, Classification, Classify, ClassifyMode, ClassifyOptions, MediaType, Model, Span};
 
 use super::{DetrConfig, DetrModel, DetrProcessor};
 
@@ -22,8 +21,8 @@ impl DetrDetector {
         })
     }
 
-    fn regions(&self, ctx: &Context, input: &[u8], min_score: f64) -> nim_error::Result<Vec<Classification>> {
-        let (input, width, height) = self.processor.tensor(input, ctx.device())?;
+    fn regions(&self, model: &Model, input: &[u8], min_score: f64) -> nim_error::Result<Vec<Classification>> {
+        let (input, width, height) = self.processor.tensor(input, model.device())?;
         let (logits, boxes) = self.model.forward(&input)?;
         let probabilities = ops::softmax_last_dim(&logits)?.squeeze(0)?.to_vec2::<f32>()?;
         let boxes = boxes.squeeze(0)?.to_vec2::<f32>()?;
@@ -69,13 +68,13 @@ impl DetrDetector {
 impl Classify for DetrDetector {
     fn classify<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: ClassifyOptions<'a>,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<Classification>>>> + Send + 'a>> {
         Box::pin(async move {
             if options.media_type != MediaType::Image {
-                return Err(ctx.error(format!(
+                return Err(model.error(format!(
                     "unsupported media type: expected Image, got {:?}",
                     options.media_type
                 )));
@@ -98,7 +97,7 @@ impl Classify for DetrDetector {
                     }
 
                     let classifications = self.regions(
-                        ctx,
+                        model,
                         input,
                         if options.mode == ClassifyMode::Whole {
                             0.5

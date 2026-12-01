@@ -1,6 +1,6 @@
 use tokenizers::Encoding;
 
-use crate::types::{Classification, Offset, Word};
+use crate::{Classification, Offset, Word};
 
 use super::char_offset;
 

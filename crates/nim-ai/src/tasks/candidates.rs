@@ -1,4 +1,4 @@
-use crate::types::Offset;
+use crate::Offset;
 
 use super::stopwords;
 

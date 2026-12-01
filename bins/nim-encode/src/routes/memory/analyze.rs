@@ -32,24 +32,21 @@ pub async fn run(ctx: SignalContext, signal: Signal<Memory>) -> nim::error::Resu
         .collect::<Vec<_>>()
         .join("\n");
     let summary = ctx
+        .runtime()
         .pipelines()
         .text()
         .summarize(
             &[&summary],
-            nim::pipelines::TextSummarizeOptions {
-                embedding: nim::pipelines::EmbeddingOptions {
-                    model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
+            nim::runtime::TextSummarizeOptions {
+                embedding: nim::runtime::EmbeddingOptions {
+                    model: nim::ai::id("unsloth/embeddinggemma-300m")?,
                     embedding: nim::ai::EmbedOptions {
                         mode: nim::ai::EmbedMode::Document,
                         dimensions: Some(768),
                         ..Default::default()
                     },
                 },
-                task: nim::pipelines::TaskOptions {
-                    sources: artifacts.iter().map(|a| a.id.into()).collect(),
-                    ..Default::default()
-                },
-                model: nim::ai::models::id("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
+                model: nim::ai::id("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
                 ..Default::default()
             },
         )

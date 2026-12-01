@@ -25,24 +25,21 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
 
     tracing::debug!("generating captions...");
     let captions = ctx
+        .runtime()
         .pipelines()
         .audio()
         .captions(
             &[bytes.as_slice()],
-            nim::pipelines::AudioCaptionsOptions {
-                embedding: nim::pipelines::EmbeddingOptions {
-                    model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
+            nim::runtime::AudioCaptionsOptions {
+                embedding: nim::runtime::EmbeddingOptions {
+                    model: nim::ai::id("unsloth/embeddinggemma-300m")?,
                     embedding: nim::ai::EmbedOptions {
                         mode: nim::ai::EmbedMode::Document,
                         dimensions: Some(768),
                         ..Default::default()
                     },
                 },
-                task: nim::pipelines::TaskOptions {
-                    sources: vec![signal.content.id.into()],
-                    ..Default::default()
-                },
-                model: nim::ai::models::id("wsntxxn/cnn14rnn-tempgru-audiocaps-captioning")?,
+                model: nim::ai::id("wsntxxn/cnn14rnn-tempgru-audiocaps-captioning")?,
                 ..Default::default()
             },
         )
@@ -130,16 +127,13 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
     tracing::debug!("classifying audio...");
 
     let classifications = ctx
+        .runtime()
         .pipelines()
         .audio()
         .classify(
             &[bytes.as_slice()],
-            nim::pipelines::AudioClassifyOptions {
-                task: nim::pipelines::TaskOptions {
-                    sources: vec![signal.content.id.into()],
-                    ..Default::default()
-                },
-                model: nim::ai::models::id("wsntxxn/cnn8rnn-audioset-sed")?,
+            nim::runtime::AudioClassifyOptions {
+                model: nim::ai::id("wsntxxn/cnn8rnn-audioset-sed")?,
                 min_score: 0.2,
                 limit: Some(5),
                 ..Default::default()
@@ -155,21 +149,18 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
 
         tracing::debug!("generating label embeddings...");
         let embeddings = ctx
+            .runtime()
             .pipelines()
             .text()
             .embed(
                 &labels,
-                nim::pipelines::TextEmbedOptions {
+                nim::runtime::TextEmbedOptions {
                     embedding: nim::ai::EmbedOptions {
                         mode: nim::ai::EmbedMode::Document,
                         dimensions: Some(768),
                         ..Default::default()
                     },
-                    model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
-                    task: nim::pipelines::TaskOptions {
-                        sources: vec![signal.content.id.into()],
-                        ..Default::default()
-                    },
+                    model: nim::ai::id("unsloth/embeddinggemma-300m")?,
                 },
             )
             .await?;
@@ -178,16 +169,13 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
         tracing::debug!("generating label categories...");
 
         let label_classifications = ctx
+            .runtime()
             .pipelines()
             .text()
             .classify(
                 &labels,
-                nim::pipelines::TextClassifyOptions {
-                    task: nim::pipelines::TaskOptions {
-                        sources: vec![signal.content.id.into()],
-                        ..Default::default()
-                    },
-                    model: nim::ai::models::id("valhalla/distilbart-mnli-12-3")?,
+                nim::runtime::TextClassifyOptions {
+                    model: nim::ai::id("valhalla/distilbart-mnli-12-3")?,
                     mode: nim::ai::ClassifyMode::Regions,
                     labels: Some(vec![
                         nim::state::Label::Entity.as_classify_label().to_string(),
@@ -238,7 +226,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
             let spans = classification
                 .spans
                 .iter()
-                .filter_map(nim::ai::types::Span::as_time)
+                .filter_map(nim::ai::Span::as_time)
                 .map(|v| nim::state::Span::Audio {
                     start: v.begin,
                     end: v.end,

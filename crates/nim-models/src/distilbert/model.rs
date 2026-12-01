@@ -2,7 +2,7 @@ use candle_core::Tensor;
 use candle_nn::VarBuilder;
 use candle_transformers::models::distilbert;
 
-use nim_ai::models::Forward;
+use nim_ai::Forward;
 
 use super::config::DistilBertConfig;
 

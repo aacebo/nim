@@ -4,9 +4,7 @@ use candle_core::Tensor;
 use candle_nn::{VarBuilder, ops};
 use tokenizers::TruncationParams;
 
-use nim_ai::tasks::aggregation;
-use nim_ai::types::{TextOutput, Word};
-use nim_ai::{ClassifyMode, Context, Split, SplitOptions, models::Forward};
+use nim_ai::{ClassifyMode, Forward, Model, Split, SplitOptions, TextOutput, Word, tasks::aggregation};
 
 use super::{DistilBertClassifier, DistilBertConfig};
 
@@ -27,12 +25,12 @@ impl DistilBertSplitter {
 impl Split for DistilBertSplitter {
     fn split<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a str,
         options: SplitOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>> {
         Box::pin(async move {
-            let delimiters = self.split_delimited(ctx, input, options).await?;
+            let delimiters = self.split_delimited(model, input, options).await?;
             let mut start = 0;
             let mut output = Vec::with_capacity(delimiters.len() + 1);
 
@@ -57,7 +55,7 @@ impl Split for DistilBertSplitter {
 
     fn split_delimited<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a str,
         options: SplitOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Word>>> + Send + 'a>> {
@@ -74,7 +72,7 @@ impl Split for DistilBertSplitter {
                 return Err(nim_error::Diagnostic::message("split model context is too small"));
             }
 
-            let mut tokenizer = ctx.tokenizer()?.clone();
+            let mut tokenizer = model.tokenizer()?.clone();
             tokenizer
                 .with_truncation(Some(TruncationParams {
                     max_length: self.max_positions,
@@ -89,8 +87,8 @@ impl Split for DistilBertSplitter {
             for window in std::iter::once(&encoding).chain(encoding.get_overflowing()) {
                 let ids = window.get_ids();
                 let shape = (1, ids.len());
-                let ids = Tensor::from_slice(ids, shape, ctx.device())?;
-                let mask = Tensor::from_slice(window.get_attention_mask(), shape, ctx.device())?;
+                let ids = Tensor::from_slice(ids, shape, model.device())?;
+                let mask = Tensor::from_slice(window.get_attention_mask(), shape, model.device())?;
                 let padding = (mask.ones_like()? - mask)?;
                 let logits = self.classifier.forward((ids, padding))?;
                 let probabilities = ops::softmax(&logits, 2)?.squeeze(0)?.to_vec2::<f32>()?;

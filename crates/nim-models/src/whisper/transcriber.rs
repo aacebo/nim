@@ -3,8 +3,7 @@ use std::sync::Mutex;
 use candle_core::Tensor;
 use candle_nn::VarBuilder;
 
-use nim_ai::types::TextOutput;
-use nim_ai::{Context, Transcribe, TranscribeOptions};
+use nim_ai::{Model, TextOutput, Transcribe, TranscribeOptions};
 
 use super::config::WhisperConfig;
 use super::model::WhisperModel;
@@ -49,23 +48,23 @@ impl WhisperTranscriber {
 
     fn one(
         &self,
-        ctx: &Context,
+        model: &Model,
         bytes: &[u8],
         language: Option<&str>,
         beams: usize,
         max_tokens: usize,
     ) -> nim_error::Result<String> {
-        let chunks = self.processor.tensors(bytes, &self.model_config, ctx.device())?;
-        let mut model = self
+        let chunks = self.processor.tensors(bytes, &self.model_config, model.device())?;
+        let mut network = self
             .model
             .lock()
             .map_err(|_| nim_error::Diagnostic::message("transcription model lock poisoned"))?;
-        let first = model.encode(&chunks[0])?;
+        let first = network.encode(&chunks[0])?;
         let language = match language {
-            Some(language) => language_token(ctx, language)?,
-            None => self.detect_language(&mut model, &first)?,
+            Some(language) => language_token(model, language)?,
+            None => self.detect_language(&mut network, &first)?,
         };
-        let (transcript, used) = self.decode(ctx, &mut model, &first, language, beams, max_tokens)?;
+        let (transcript, used) = self.decode(model, &mut network, &first, language, beams, max_tokens)?;
         let mut remaining = max_tokens - used;
         let mut transcripts = vec![transcript];
 
@@ -74,8 +73,8 @@ impl WhisperTranscriber {
                 break;
             }
 
-            let audio = model.encode(chunk)?;
-            let (transcript, used) = self.decode(ctx, &mut model, &audio, language, beams, remaining)?;
+            let audio = network.encode(chunk)?;
+            let (transcript, used) = self.decode(model, &mut network, &audio, language, beams, remaining)?;
             remaining -= used;
             transcripts.push(transcript);
         }
@@ -94,16 +93,16 @@ impl WhisperTranscriber {
 
     fn decode(
         &self,
-        ctx: &Context,
-        model: &mut WhisperModel,
+        model: &Model,
+        network: &mut WhisperModel,
         audio: &Tensor,
         language: u32,
         beams: usize,
         max_tokens: usize,
     ) -> nim_error::Result<(String, usize)> {
-        let transcribe = token(ctx, "<|transcribe|>")?;
-        let no_timestamps = token(ctx, "<|notimestamps|>")?;
-        let limit = 4 + nim_ai::models::output_limit("Whisper", self.config.max_positions, 4, Some(max_tokens))?;
+        let transcribe = token(model, "<|transcribe|>")?;
+        let no_timestamps = token(model, "<|notimestamps|>")?;
+        let limit = 4 + nim_ai::output_limit("Whisper", self.config.max_positions, 4, Some(max_tokens))?;
         let mut live = vec![(0f64, vec![self.config.start, language, transcribe, no_timestamps])];
         let mut done = Vec::new();
 
@@ -111,7 +110,7 @@ impl WhisperTranscriber {
             let mut candidates = Vec::new();
 
             for (score, tokens) in &live {
-                let mut probabilities = candle_nn::ops::log_softmax(&model.logits(audio, tokens)?, 0)?.to_vec1::<f32>()?;
+                let mut probabilities = candle_nn::ops::log_softmax(&network.logits(audio, tokens)?, 0)?.to_vec1::<f32>()?;
 
                 for token in &self.config.suppress {
                     probabilities[*token as usize] = f32::NEG_INFINITY;
@@ -153,7 +152,7 @@ impl WhisperTranscriber {
         done.sort_by(|left, right| right.0.total_cmp(&left.0));
         let tokens = done.into_iter().next().map(|(_, tokens)| tokens).unwrap_or_default();
         let used = tokens.len().saturating_sub(4);
-        let text = ctx
+        let text = model
             .tokenizer()?
             .decode(&tokens, true)
             .map_err(nim_error::Diagnostic::message)?;
@@ -165,7 +164,7 @@ impl WhisperTranscriber {
 impl Transcribe for WhisperTranscriber {
     fn transcribe<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: TranscribeOptions<'a>,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>> {
@@ -179,7 +178,7 @@ impl Transcribe for WhisperTranscriber {
                 .iter()
                 .map(|bytes| {
                     self.one(
-                        ctx,
+                        model,
                         bytes,
                         language,
                         beams.unwrap_or(1),
@@ -192,17 +191,18 @@ impl Transcribe for WhisperTranscriber {
     }
 }
 
-fn language_token(ctx: &Context, language: &str) -> nim_error::Result<u32> {
+fn language_token(model: &Model, language: &str) -> nim_error::Result<u32> {
     if language.len() != 2 || !language.bytes().all(|byte| byte.is_ascii_lowercase()) {
         return Err(nim_error::Diagnostic::message(format!("unsupported language `{language}`")));
     }
 
-    token(ctx, &format!("<|{language}|>"))
+    token(model, &format!("<|{language}|>"))
         .map_err(|_| nim_error::Diagnostic::message(format!("unsupported language `{language}`")))
 }
 
-fn token(ctx: &Context, value: &str) -> nim_error::Result<u32> {
-    ctx.tokenizer()?
+fn token(model: &Model, value: &str) -> nim_error::Result<u32> {
+    model
+        .tokenizer()?
         .token_to_id(value)
         .ok_or_else(|| nim_error::Diagnostic::message(format!("Whisper tokenizer is missing {value}")))
 }

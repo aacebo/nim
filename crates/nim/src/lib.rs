@@ -13,7 +13,7 @@ pub use nim_io as io;
 pub use nim_models as models;
 
 #[cfg(feature = "ai")]
-pub use nim_pipelines as pipelines;
+pub use nim_runtime as runtime;
 
 #[cfg(feature = "signals")]
 pub use nim_signals as signals;

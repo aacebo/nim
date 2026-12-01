@@ -3,8 +3,7 @@ use std::sync::Mutex;
 use candle_core::Tensor;
 use candle_nn::VarBuilder;
 
-use nim_ai::types::TextOutput;
-use nim_ai::{Context, Summarize, SummarizeOptions};
+use nim_ai::{Model, Summarize, SummarizeOptions, TextOutput};
 
 use super::config::BartConfig;
 use super::generate;
@@ -40,7 +39,7 @@ impl BartSummarizer {
 impl Summarize for BartSummarizer {
     fn summarize<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: SummarizeOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>> {
@@ -57,30 +56,31 @@ impl Summarize for BartSummarizer {
                 decoding = decoding.beams(beams);
             }
 
-            let max_tokens = nim_ai::models::output_limit("BART", self.max_position_embeddings, 1, options.max_tokens)?;
+            let max_tokens = nim_ai::output_limit("BART", self.max_position_embeddings, 1, options.max_tokens)?;
 
             decoding = decoding.max_length(max_tokens);
-            text.iter().map(|text| self.one(ctx, text, &decoding)).collect()
+            text.iter().map(|text| self.one(model, text, &decoding)).collect()
         })
     }
 }
 
 impl BartSummarizer {
-    fn one(&self, ctx: &Context, text: &str, decoding: &generate::BartGenerationConfig) -> nim_error::Result<TextOutput> {
-        let encoding = ctx.encode_one(text)?;
+    fn one(&self, model: &Model, text: &str, decoding: &generate::BartGenerationConfig) -> nim_error::Result<TextOutput> {
+        let encoding = model.encode_one(text)?;
         let ids = encoding.get_ids();
 
         // The learned positional embeddings only cover `max_position_embeddings`.
         let ids = &ids[..ids.len().min(self.max_position_embeddings)];
-        let input = Tensor::from_slice(ids, (1, ids.len()), ctx.device())?;
-        let mut model = self
+        let input = Tensor::from_slice(ids, (1, ids.len()), model.device())?;
+        let mut network = self
             .model
             .lock()
             .map_err(|_| nim_error::Diagnostic::message("summarization model lock poisoned"))?;
 
-        let (tokens, confidence) = generate::run(&mut model, decoding, &input, ctx.device())?;
+        let (tokens, confidence) = generate::run(&mut network, decoding, &input, model.device())?;
 
-        ctx.tokenizer()?
+        model
+            .tokenizer()?
             .decode(&tokens, true)
             .map(|summary| TextOutput {
                 text: summary.trim().to_string(),

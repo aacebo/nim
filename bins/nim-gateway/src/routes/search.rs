@@ -24,18 +24,18 @@ pub async fn route(
     query: axum::extract::Query<Query>,
 ) -> nim::error::Result<impl axum::response::IntoResponse> {
     let artifacts = ctx
+        .runtime()
         .pipelines()
         .text()
         .embed(
             &[&query.text],
-            nim::pipelines::TextEmbedOptions {
+            nim::runtime::TextEmbedOptions {
                 embedding: nim::ai::EmbedOptions {
                     mode: nim::ai::EmbedMode::Query,
                     dimensions: Some(768),
                     ..Default::default()
                 },
-                model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
-                task: Default::default(),
+                model: nim::ai::id("unsloth/embeddinggemma-300m")?,
             },
         )
         .await?;

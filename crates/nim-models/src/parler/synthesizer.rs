@@ -3,7 +3,7 @@ use std::sync::Mutex;
 
 use candle_nn::VarBuilder;
 
-use nim_ai::{Context, Synthesize, SynthesizeOptions};
+use nim_ai::{Model, Synthesize, SynthesizeOptions};
 
 use super::config::ParlerConfig;
 use super::model::ParlerModel;
@@ -37,7 +37,7 @@ impl ParlerSynthesizer {
 impl Synthesize for ParlerSynthesizer {
     fn synthesize<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a str],
         options: SynthesizeOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<u8>>> + Send + 'a>> {
@@ -55,7 +55,7 @@ impl Synthesize for ParlerSynthesizer {
 
             for text in input {
                 for chunk in self.processor.chunks(text) {
-                    let (prompt, description) = self.processor.tensors(ctx, chunk, &description)?;
+                    let (prompt, description) = self.processor.tensors(model, chunk, &description)?;
                     let samples = self
                         .model
                         .lock()

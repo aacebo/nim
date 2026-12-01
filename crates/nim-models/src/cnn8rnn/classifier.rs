@@ -2,8 +2,7 @@ use std::sync::Mutex;
 
 use candle_nn::VarBuilder;
 
-use nim_ai::types::{Classification, Span, TimeRange};
-use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, MediaType};
+use nim_ai::{Classification, Classify, ClassifyMode, ClassifyOptions, MediaType, Model, Span, TimeRange};
 
 use super::config::Cnn8RnnConfig;
 use super::model::Cnn8RnnModel;
@@ -27,13 +26,13 @@ impl Cnn8RnnClassifier {
 impl Classify for Cnn8RnnClassifier {
     fn classify<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: ClassifyOptions<'a>,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<Classification>>>> + Send + 'a>> {
         Box::pin(async move {
             if options.media_type != MediaType::Audio {
-                return Err(ctx.error(format!(
+                return Err(model.error(format!(
                     "unsupported media type: expected Audio, got {:?}",
                     options.media_type
                 )));
@@ -58,11 +57,11 @@ impl Classify for Cnn8RnnClassifier {
                         return Ok(Vec::new());
                     }
 
-                    let model = self
+                    let network = self
                         .model
                         .lock()
                         .map_err(|_| nim_error::Diagnostic::message("audio classification model lock poisoned"))?;
-                    let (probabilities, duration) = model.forward(input, &self.config, ctx.device())?;
+                    let (probabilities, duration) = network.forward(input, &self.config, model.device())?;
                     let probabilities = probabilities.to_vec2::<f32>()?;
                     let mut labels: Vec<_> = probabilities[0]
                         .iter()

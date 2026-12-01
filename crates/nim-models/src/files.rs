@@ -1,15 +1,10 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use candle_core::{DType, Device};
 use candle_nn::VarBuilder;
-use nim_ai::resources::{Asset, AssetData, DataSource, Repository};
+use nim_ai::{Asset, AssetData, Repository};
 
-pub async fn repository(id: &nim_ai::models::ModelId) -> nim_error::Result<Arc<dyn Repository>> {
-    nim_io::DefaultDataSource.load(id).await
-}
-
-pub async fn gguf(repo: &dyn Repository, id: &nim_ai::models::ModelId) -> nim_error::Result<String> {
+pub async fn gguf(repo: &dyn Repository, id: &nim_ai::ModelId) -> nim_error::Result<String> {
     let known = match id.to_string().as_str() {
         crate::qwen2::QUANTIZED_MODEL => Some(crate::qwen2::WEIGHTS),
         crate::qwen3::QUANTIZED_MODEL => Some(crate::qwen3::WEIGHTS),
@@ -80,7 +75,7 @@ pub async fn json<T: serde::de::DeserializeOwned>(repo: &dyn Repository, name: &
 
 pub async fn tokenizer(repo: &dyn Repository) -> nim_error::Result<tokenizers::Tokenizer> {
     if repo.exists(Path::new("tokenizer.json")).await {
-        return nim_ai::models::from_file(resolve(repo, "tokenizer.json").await?);
+        return nim_ai::from_file(resolve(repo, "tokenizer.json").await?);
     }
 
     if repo.exists(Path::new("vocab.json")).await {
@@ -98,7 +93,7 @@ pub async fn tokenizer(repo: &dyn Repository) -> nim_error::Result<tokenizers::T
             None
         };
 
-        return nim_ai::models::from_bpe(vocab, merges, added.as_deref(), special.as_deref());
+        return nim_ai::from_bpe(vocab, merges, added.as_deref(), special.as_deref());
     }
 
     let lowercase = if repo.exists(Path::new("tokenizer_config.json")).await {
@@ -108,7 +103,7 @@ pub async fn tokenizer(repo: &dyn Repository) -> nim_error::Result<tokenizers::T
         false
     };
 
-    nim_ai::models::from_vocab(resolve(repo, "vocab.txt").await?, lowercase)
+    nim_ai::from_vocab(resolve(repo, "vocab.txt").await?, lowercase)
 }
 
 pub async fn vars(repo: &dyn Repository, device: &Device) -> nim_error::Result<VarBuilder<'static>> {

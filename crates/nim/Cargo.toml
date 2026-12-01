@@ -13,11 +13,11 @@ workspace = true
 
 [features]
 default = ["hf", "http"]
-ai = ["dep:nim-ai", "dep:nim-models", "dep:nim-pipelines", "dep:nim-io"]
-audio = ["nim-ai?/audio", "nim-models?/audio", "nim-pipelines?/audio"]
-vision = ["nim-ai?/vision", "nim-models?/vision", "nim-pipelines?/vision"]
-hf = ["nim-io?/hf", "nim-models?/hf", "nim-pipelines?/hf"]
-http = ["nim-io?/http", "nim-models?/http", "nim-pipelines?/http"]
+ai = ["dep:nim-ai", "dep:nim-models", "dep:nim-runtime", "dep:nim-io"]
+audio = ["nim-ai?/audio", "nim-models?/audio", "nim-runtime?/audio"]
+vision = ["nim-ai?/vision", "nim-models?/vision", "nim-runtime?/vision"]
+hf = ["nim-io?/hf", "nim-models?/hf", "nim-runtime?/hf"]
+http = ["nim-io?/http", "nim-models?/http", "nim-runtime?/http"]
 signals = ["dep:nim-signals"]
 
 [dependencies]
@@ -29,5 +29,5 @@ nim-store = { workspace = true }
 nim-ai = { workspace = true, optional = true }
 nim-io = { workspace = true, optional = true }
 nim-models = { workspace = true, optional = true }
-nim-pipelines = { workspace = true, optional = true }
+nim-runtime = { workspace = true, optional = true }
 nim-signals = { workspace = true, optional = true }

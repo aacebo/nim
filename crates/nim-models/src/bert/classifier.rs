@@ -1,9 +1,10 @@
 use candle_core::{IndexOp, Tensor};
 use candle_nn::{Linear, Module, VarBuilder, ops};
 
-use nim_ai::tasks::{aggregation, classification, decode_entities};
-use nim_ai::types::Classification;
-use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, MediaType, models::Forward};
+use nim_ai::{
+    Classification, Classify, ClassifyMode, ClassifyOptions, Forward, MediaType, Model,
+    tasks::{aggregation, classification, decode_entities},
+};
 
 use super::config::BertConfig;
 use super::model::Bert;
@@ -34,12 +35,12 @@ impl BertClassifier {
         })
     }
 
-    fn text(&self, ctx: &Context, text: &[&str]) -> nim_error::Result<Vec<Vec<Classification>>> {
+    fn text(&self, model: &Model, text: &[&str]) -> nim_error::Result<Vec<Vec<Classification>>> {
         if text.is_empty() {
             return Ok(Vec::new());
         }
 
-        let batch = ctx.encode(text)?;
+        let batch = model.encode(text)?;
         let logits = Forward::forward(self, (batch.ids, batch.mask))?.i((.., 0))?;
         let probabilities = ops::softmax(&logits, 1)?.to_vec2::<f32>()?;
 
@@ -58,10 +59,10 @@ impl BertClassifier {
             .collect()
     }
 
-    fn spans(&self, ctx: &Context, text: &[&str]) -> nim_error::Result<Vec<Vec<Classification>>> {
+    fn spans(&self, model: &Model, text: &[&str]) -> nim_error::Result<Vec<Vec<Classification>>> {
         text.iter()
             .map(|text| {
-                let encoding = ctx.encode_one(text)?;
+                let encoding = model.encode_one(text)?;
                 let ids = encoding.get_ids();
 
                 if ids.is_empty() {
@@ -69,8 +70,8 @@ impl BertClassifier {
                 }
 
                 let shape = (1, ids.len());
-                let input = Tensor::from_slice(ids, shape, ctx.device())?;
-                let mask = Tensor::from_slice(encoding.get_attention_mask(), shape, ctx.device())?;
+                let input = Tensor::from_slice(ids, shape, model.device())?;
+                let mask = Tensor::from_slice(encoding.get_attention_mask(), shape, model.device())?;
                 let logits = Forward::forward(self, (input, mask))?;
                 let probabilities = ops::softmax(&logits, 2)?.squeeze(0)?.to_vec2::<f32>()?;
                 let words = aggregation::words(&probabilities, &encoding, &self.labels)?;
@@ -99,13 +100,13 @@ impl Forward for BertClassifier {
 impl Classify for BertClassifier {
     fn classify<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: ClassifyOptions<'a>,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<Classification>>>> + Send + 'a>> {
         Box::pin(async move {
             if options.media_type != MediaType::Text {
-                return Err(ctx.error(format!("unsupported media type: expected Text, got {:?}", options.media_type)));
+                return Err(model.error(format!("unsupported media type: expected Text, got {:?}", options.media_type)));
             }
 
             let text = input
@@ -120,21 +121,21 @@ impl Classify for BertClassifier {
             {
                 return Err(nim_error::Diagnostic::message(format!(
                     "{} only supports fixed labels",
-                    ctx.id()
+                    model.id()
                 )));
             }
 
             if options.mode != self.mode {
                 return Err(nim_error::Diagnostic::message(format!(
                     "{} cannot classify in {:?} mode",
-                    ctx.id(),
+                    model.id(),
                     options.mode
                 )));
             }
 
             let out = match options.mode {
-                ClassifyMode::Whole => self.text(ctx, &text),
-                ClassifyMode::Regions => self.spans(ctx, &text),
+                ClassifyMode::Whole => self.text(model, &text),
+                ClassifyMode::Regions => self.spans(model, &text),
             }?;
 
             out.into_iter()

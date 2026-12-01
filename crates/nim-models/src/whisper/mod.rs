@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
-use nim_ai::models::{Model, ModelBuilder, ModelConfig, ModelId};
-use nim_ai::resources::Repository;
+use nim_ai::{Model, ModelBuilder, ModelConfig, ModelId, Repository};
 
 mod captioner;
 mod config;

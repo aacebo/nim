@@ -1,5 +1,6 @@
 mod architecture;
 mod batch;
+mod capabilities;
 mod model_config;
 mod model_id;
 mod model_type;
@@ -14,7 +15,7 @@ pub use tokenizer::*;
 
 use candle_core::Device;
 
-use crate::{Caption, Classify, Complete, Context, Embed, Split, Summarize};
+use crate::{Caption, Classify, Complete, Embed, Split, Summarize};
 
 #[cfg(feature = "audio")]
 use crate::{Synthesize, Transcribe};
@@ -35,12 +36,9 @@ pub fn output_limit(model: &str, context: usize, prompt: usize, requested: Optio
         .checked_sub(prompt)
         .filter(|remaining| *remaining > 0)
         .ok_or_else(|| nim_error::Diagnostic::message(format!("{model} prompt exceeds the available context")))?;
-
     Ok(requested.unwrap_or(1024).min(remaining))
 }
 
-/// A loaded model plus the tokenizer and device it needs to see text. Lends a [`Context`] per
-/// call, so one set of weights serves every capability the model has.
 #[derive(Clone)]
 pub struct Model {
     id: ModelId,
@@ -62,8 +60,20 @@ pub struct Model {
 }
 
 impl Model {
-    pub fn context(&self) -> Context<'_> {
-        Context::new(self)
+    pub fn error(&self, message: impl std::fmt::Display) -> nim_error::Diagnostic {
+        nim_error::Diagnostic::message(message).field("model", self.id())
+    }
+
+    pub fn encode(&self, text: &[&str]) -> nim_error::Result<Batch> {
+        let encodings = self
+            .tokenizer()?
+            .encode_batch(text.to_vec(), true)
+            .map_err(nim_error::Diagnostic::message)?;
+        Batch::new(encodings, self.device())
+    }
+
+    pub fn encode_one(&self, text: &str) -> nim_error::Result<tokenizers::Encoding> {
+        self.tokenizer()?.encode(text, true).map_err(nim_error::Diagnostic::message)
     }
 
     pub fn id(&self) -> &ModelId {
@@ -92,24 +102,48 @@ impl Model {
         self.embedder.as_deref()
     }
 
+    pub fn try_embed(&self) -> nim_error::Result<&dyn Embed> {
+        self.as_embed().ok_or_else(|| self.cannot("embed"))
+    }
+
     pub fn as_classify(&self) -> Option<&dyn Classify> {
         self.classifier.as_deref()
+    }
+
+    pub fn try_classify(&self) -> nim_error::Result<&dyn Classify> {
+        self.as_classify().ok_or_else(|| self.cannot("classify"))
     }
 
     pub fn as_complete(&self) -> Option<&dyn Complete> {
         self.completer.as_deref()
     }
 
+    pub fn try_complete(&self) -> nim_error::Result<&dyn Complete> {
+        self.as_complete().ok_or_else(|| self.cannot("complete"))
+    }
+
     pub fn as_split(&self) -> Option<&dyn Split> {
         self.splitter.as_deref()
+    }
+
+    pub fn try_split(&self) -> nim_error::Result<&dyn Split> {
+        self.as_split().ok_or_else(|| self.cannot("split"))
     }
 
     pub fn as_summarize(&self) -> Option<&dyn Summarize> {
         self.summarizer.as_deref()
     }
 
+    pub fn try_summarize(&self) -> nim_error::Result<&dyn Summarize> {
+        self.as_summarize().ok_or_else(|| self.cannot("summarize"))
+    }
+
     pub fn as_caption(&self) -> Option<&dyn Caption> {
         self.captioner.as_deref()
+    }
+
+    pub fn try_caption(&self) -> nim_error::Result<&dyn Caption> {
+        self.as_caption().ok_or_else(|| self.cannot("caption"))
     }
 
     #[cfg(feature = "audio")]
@@ -118,8 +152,18 @@ impl Model {
     }
 
     #[cfg(feature = "audio")]
+    pub fn try_synthesize(&self) -> nim_error::Result<&dyn Synthesize> {
+        self.as_synthesize().ok_or_else(|| self.cannot("synthesize"))
+    }
+
+    #[cfg(feature = "audio")]
     pub fn as_transcribe(&self) -> Option<&dyn Transcribe> {
         self.transcriber.as_deref()
+    }
+
+    #[cfg(feature = "audio")]
+    pub fn try_transcribe(&self) -> nim_error::Result<&dyn Transcribe> {
+        self.as_transcribe().ok_or_else(|| self.cannot("transcribe"))
     }
 }
 

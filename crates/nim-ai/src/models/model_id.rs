@@ -1,6 +1,6 @@
 use std::str::FromStr;
 
-use crate::resources::Uri;
+use crate::Uri;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ModelId {

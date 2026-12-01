@@ -43,24 +43,21 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
 
     let text = summaries.join("\n");
     let artifacts = ctx
+        .runtime()
         .pipelines()
         .text()
         .summarize(
             &[&text],
-            nim::pipelines::TextSummarizeOptions {
-                embedding: nim::pipelines::EmbeddingOptions {
-                    model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
+            nim::runtime::TextSummarizeOptions {
+                embedding: nim::runtime::EmbeddingOptions {
+                    model: nim::ai::id("unsloth/embeddinggemma-300m")?,
                     embedding: nim::ai::EmbedOptions {
                         mode: nim::ai::EmbedMode::Document,
                         dimensions: Some(768),
                         ..Default::default()
                     },
                 },
-                task: nim::pipelines::TaskOptions {
-                    sources: vec![chat.id.into(), signal.content.id.into()],
-                    ..Default::default()
-                },
-                model: nim::ai::models::id("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
+                model: nim::ai::id("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
                 ..Default::default()
             },
         )

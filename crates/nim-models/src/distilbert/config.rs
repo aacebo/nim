@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use candle_transformers::models::distilbert;
 
-use nim_ai::models::ModelType;
+use nim_ai::ModelType;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct DistilBertConfig {

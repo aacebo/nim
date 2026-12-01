@@ -1,6 +1,6 @@
 use candle_transformers::models::parler_tts::Config;
 
-use nim_ai::{models::ModelId, resources::Repository};
+use nim_ai::{ModelId, Repository};
 
 #[derive(Debug, Clone)]
 pub struct ParlerConfig {

@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
-use nim_ai::models::{Architecture, Model, ModelBuilder, ModelConfig, ModelId};
-use nim_ai::resources::Repository;
+use nim_ai::{Architecture, Model, ModelBuilder, ModelConfig, ModelId, Repository};
 
 mod embedder;
 mod generator;
@@ -18,14 +17,16 @@ pub const COMPLETION_MODEL: &str = "Qwen/Qwen3-8B";
 pub const COMPLETION_QUANTIZED_MODEL: &str = "Qwen/Qwen3-8B-GGUF";
 pub const COMPLETION_WEIGHTS: &str = "Qwen3-8B-Q4_K_M.gguf";
 
-pub async fn load(id: &ModelId, repo: &dyn Repository) -> nim_error::Result<Model> {
+pub async fn load(id: &ModelId, data_source: &dyn nim_ai::DataSource) -> nim_error::Result<Model> {
+    let repo = data_source.load(id).await?;
+    let repo = repo.as_ref();
     let device = crate::files::device()?;
     let companion;
     let quantized = matches!(id, ModelId::Id { name, .. } if name.ends_with("-GGUF"));
     let source: &dyn Repository = if let ModelId::Id { .. } = id
         && let Some(base) = id.to_string().strip_suffix("-GGUF")
     {
-        companion = crate::files::repository(&base.parse()?).await?;
+        companion = data_source.load(&base.parse()?).await?;
         companion.as_ref()
     } else {
         repo

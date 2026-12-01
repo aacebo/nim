@@ -6,8 +6,7 @@ use hf_hub::progress::{DownloadEvent, ProgressEvent, ProgressHandler};
 use hf_hub::repository::RepoTreeEntry;
 use hf_hub::{HFClient, HFError, HFRepository, RepoTypeModel};
 
-use nim_ai::models::ModelId;
-use nim_ai::resources::{Asset, AssetData, Repository, Resource, Uri, cache};
+use nim_ai::{Asset, AssetData, ModelId, Repository, Resource, Uri, cache};
 
 use crate::Download;
 

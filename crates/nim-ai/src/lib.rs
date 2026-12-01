@@ -1,14 +1,13 @@
 mod caption;
 mod chat;
 mod classify;
-mod context;
 mod embed;
-pub mod models;
-pub mod resources;
+mod models;
+mod resources;
 mod split;
 mod summarize;
 pub mod tasks;
-pub mod types;
+mod types;
 
 #[cfg(feature = "audio")]
 mod synthesize;
@@ -19,12 +18,12 @@ mod transcribe;
 pub use caption::*;
 pub use chat::*;
 pub use classify::*;
-pub use context::*;
 pub use embed::*;
-pub use models::Forward;
-pub use resources::{DataSource, Repository};
+pub use models::*;
+pub use resources::*;
 pub use split::*;
 pub use summarize::*;
+pub use types::*;
 
 #[cfg(feature = "audio")]
 pub use synthesize::*;

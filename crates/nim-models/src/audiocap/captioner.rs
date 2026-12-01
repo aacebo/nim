@@ -2,8 +2,7 @@ use std::sync::Mutex;
 
 use candle_nn::VarBuilder;
 
-use nim_ai::types::TextOutput;
-use nim_ai::{Caption, CaptionOptions, Context, MediaType};
+use nim_ai::{Caption, CaptionOptions, MediaType, Model, TextOutput};
 
 use super::config::AudioCapConfig;
 use super::model::AudioCapModel;
@@ -24,12 +23,12 @@ impl AudioCapCaptioner {
         })
     }
 
-    fn one(&self, ctx: &Context, bytes: &[u8], beams: usize, max_tokens: usize) -> nim_error::Result<String> {
-        let model = self
+    fn one(&self, model: &Model, bytes: &[u8], beams: usize, max_tokens: usize) -> nim_error::Result<String> {
+        let network = self
             .model
             .lock()
             .map_err(|_| nim_error::Diagnostic::message("audio-to-text model lock poisoned"))?;
-        let chunks = model.chunks(bytes, &self.config)?;
+        let chunks = network.chunks(bytes, &self.config)?;
         let mut captions = Vec::with_capacity(chunks.len());
         let mut remaining = max_tokens;
 
@@ -38,8 +37,8 @@ impl AudioCapCaptioner {
                 break;
             }
 
-            let audio = model.encode(chunk, ctx.device())?;
-            let (caption, used) = self.decode(ctx, &model, &audio, beams, remaining)?;
+            let audio = network.encode(chunk, model.device())?;
+            let (caption, used) = self.decode(model, &network, &audio, beams, remaining)?;
             remaining -= used;
             captions.push(caption);
         }
@@ -50,8 +49,8 @@ impl AudioCapCaptioner {
 
     fn decode(
         &self,
-        ctx: &Context,
-        model: &AudioCapModel,
+        model: &Model,
+        network: &AudioCapModel,
         audio: &candle_core::Tensor,
         beams: usize,
         max_tokens: usize,
@@ -63,7 +62,7 @@ impl AudioCapCaptioner {
             let mut candidates = Vec::new();
 
             for (score, tokens) in &live {
-                let probabilities = candle_nn::ops::log_softmax(&model.logits(audio, tokens)?, 0)?.to_vec1::<f32>()?;
+                let probabilities = candle_nn::ops::log_softmax(&network.logits(audio, tokens)?, 0)?.to_vec1::<f32>()?;
                 let mut next: Vec<_> = probabilities.iter().enumerate().collect();
 
                 next.sort_by(|(_, left), (_, right)| right.total_cmp(left));
@@ -101,7 +100,7 @@ impl AudioCapCaptioner {
         done.sort_by(|left, right| right.0.total_cmp(&left.0));
         let tokens = done.into_iter().next().map(|(_, tokens)| tokens).unwrap_or_default();
         let used = tokens.len().saturating_sub(1);
-        let caption = ctx
+        let caption = model
             .tokenizer()?
             .decode(&tokens, true)
             .map_err(nim_error::Diagnostic::message)?;
@@ -113,13 +112,13 @@ impl AudioCapCaptioner {
 impl Caption for AudioCapCaptioner {
     fn caption<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: CaptionOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>> {
         Box::pin(async move {
             if options.media_type != MediaType::Audio {
-                return Err(ctx.error(format!(
+                return Err(model.error(format!(
                     "unsupported media type: expected Audio, got {:?}",
                     options.media_type
                 )));
@@ -133,7 +132,7 @@ impl Caption for AudioCapCaptioner {
             let max_tokens = max_tokens.unwrap_or(crate::DEFAULT_MAX_TOKENS);
             input
                 .iter()
-                .map(|bytes| self.one(ctx, bytes, beams, max_tokens))
+                .map(|bytes| self.one(model, bytes, beams, max_tokens))
                 .map(|result| result.map(|text| TextOutput { text, confidence: None }))
                 .collect()
         })

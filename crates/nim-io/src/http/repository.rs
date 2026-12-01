@@ -8,7 +8,7 @@ use reqwest::header::{
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
-use nim_ai::resources::{Asset, AssetData, Repository, Resource, Uri};
+use nim_ai::{Asset, AssetData, Repository, Resource, Uri};
 
 use crate::Download;
 

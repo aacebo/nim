@@ -26,8 +26,8 @@ impl SignalContext {
         self.inner.services()
     }
 
-    pub fn pipelines(&self) -> nim::pipelines::Pipelines<'_> {
-        nim::pipelines::Pipelines::new(&self.inner.pool, self.inner.signals.clone())
+    pub fn runtime(&self) -> &nim::runtime::Runtime {
+        &self.inner.runtime
     }
 
     pub fn signals(&self) -> &nim::signals::SourceClient {

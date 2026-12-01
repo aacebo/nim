@@ -1,6 +1,4 @@
-use nim_ai::tasks;
-use nim_ai::types::{Classification, Span};
-use nim_ai::{Classify, ClassifyMode, ClassifyOptions, Context, Embed, MediaType};
+use nim_ai::{Classification, Classify, ClassifyMode, ClassifyOptions, Embed, MediaType, Model, Span, tasks};
 
 pub struct KeyBert<E: Embed> {
     embedder: E,
@@ -15,23 +13,23 @@ impl<E: Embed> KeyBert<E> {
 impl<E: Embed> Embed for KeyBert<E> {
     fn embed<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<f32>>>> + Send + 'a>> {
-        Box::pin(async move { self.embedder.embed(ctx, input).await })
+        Box::pin(async move { self.embedder.embed(model, input).await })
     }
 }
 
 impl<E: Embed> Classify for KeyBert<E> {
     fn classify<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: ClassifyOptions<'a>,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<Classification>>>> + Send + 'a>> {
         Box::pin(async move {
             if options.media_type != MediaType::Text {
-                return Err(ctx.error(format!("unsupported media type: expected Text, got {:?}", options.media_type)));
+                return Err(model.error(format!("unsupported media type: expected Text, got {:?}", options.media_type)));
             }
 
             let text = input
@@ -54,7 +52,7 @@ impl<E: Embed> Classify for KeyBert<E> {
                 return Ok(vec![Vec::new(); input.len()]);
             }
 
-            let out = tasks::keywords(self, ctx, input, usize::MAX).await?;
+            let out = tasks::keywords_with(self, model, input, usize::MAX).await?;
             out.into_iter()
                 .zip(text)
                 .map(|(keywords, text)| {

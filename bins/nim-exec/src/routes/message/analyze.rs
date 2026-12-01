@@ -25,14 +25,14 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
     let mut timestamps = Vec::with_capacity(messages.len());
 
     for item in &messages {
-        history.push(nim::pipelines::render_message(&ctx.services(), item).await?);
-        documents.extend(item.artifacts.iter().map(nim::pipelines::render_document));
+        history.push(nim::runtime::render_message(&ctx.services(), item).await?);
+        documents.extend(item.artifacts.iter().map(nim::runtime::render_document));
         timestamps.push(format!("{}: {}", item.content.role(), item.created_at.to_rfc3339()));
     }
 
     let mut request = format!(
         "Current request: {}",
-        nim::pipelines::render_message_text(&ctx.services(), &message).await?
+        nim::runtime::render_message_text(&ctx.services(), &message).await?
     );
 
     for previous in messages
@@ -45,27 +45,24 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         })
         .take(2)
     {
-        let previous = nim::pipelines::render_message_text(&ctx.services(), previous).await?;
+        let previous = nim::runtime::render_message_text(&ctx.services(), previous).await?;
 
         request.push_str("\nPrevious message: ");
         request.push_str(&previous);
     }
 
     let classifications = ctx
+        .runtime()
         .pipelines()
         .text()
         .classify(
             &[request],
-            nim::pipelines::TextClassifyOptions {
+            nim::runtime::TextClassifyOptions {
                 model: "valhalla/distilbart-mnli-12-3".parse()?,
                 labels: Some(vec![SIMPLE_REQUEST.into(), MEDIUM_REQUEST.into(), COMPLEX_REQUEST.into()]),
                 hypothesis: Some("This is {}.".into()),
                 min_score: 0.0,
                 limit: Some(1),
-                task: nim::pipelines::TaskOptions {
-                    sources: vec![message.id.into(), message.chat_id.into()],
-                    ..Default::default()
-                },
                 ..Default::default()
             },
         )
@@ -96,13 +93,13 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
 
     loop {
         let response = ctx
+            .runtime()
             .pipelines()
             .text()
-            .complete(nim::pipelines::TextCompleteOptions {
+            .complete(nim::runtime::TextCompleteOptions {
                 model: "Qwen/Qwen3-1.7B-GGUF".parse()?,
                 instructions: Some(instructions.clone()),
                 chat: chat.clone(),
-                ..Default::default()
             })
             .await?;
 

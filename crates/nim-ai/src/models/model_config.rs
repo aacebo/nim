@@ -1,4 +1,4 @@
-use crate::models::{Architecture, ModelType};
+use crate::{Architecture, ModelType};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ModelConfig {

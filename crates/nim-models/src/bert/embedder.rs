@@ -1,7 +1,7 @@
 use candle_core::{DType, Tensor};
 use candle_nn::VarBuilder;
 
-use nim_ai::{Context, Embed, models::Forward};
+use nim_ai::{Embed, Forward, Model};
 
 use super::config::BertConfig;
 use super::model::Bert;
@@ -36,7 +36,7 @@ impl Forward for BertEmbedder {
 impl Embed for BertEmbedder {
     fn embed<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<f32>>>> + Send + 'a>> {
         Box::pin(async move {
@@ -49,7 +49,7 @@ impl Embed for BertEmbedder {
                 return Ok(Vec::new());
             }
 
-            let batch = ctx.encode(&text)?;
+            let batch = model.encode(&text)?;
             Ok(self.forward(&batch.ids, &batch.mask)?.to_vec2::<f32>()?)
         })
     }
@@ -57,7 +57,6 @@ impl Embed for BertEmbedder {
 
 fn pool(hidden: &Tensor, mask: &Tensor) -> nim_error::Result<Tensor> {
     let mask = mask.to_dtype(DType::F32).and_then(|mask| mask.unsqueeze(2))?;
-
     let summed = hidden.broadcast_mul(&mask).and_then(|v| v.sum(1))?;
     let counts = mask.sum(1)?;
     Ok(summed.broadcast_div(&counts)?)
@@ -65,6 +64,5 @@ fn pool(hidden: &Tensor, mask: &Tensor) -> nim_error::Result<Tensor> {
 
 fn normalize(v: &Tensor) -> nim_error::Result<Tensor> {
     let norm = v.sqr().and_then(|v| v.sum_keepdim(1)).and_then(|v| v.sqrt())?;
-
     Ok(v.broadcast_div(&norm)?)
 }

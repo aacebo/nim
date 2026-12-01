@@ -1,9 +1,9 @@
-use crate::{Context, MediaType, types::TextOutput};
+use crate::{MediaType, Model, TextOutput};
 
 pub trait Caption: Send + Sync {
     fn caption<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: CaptionOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>>;

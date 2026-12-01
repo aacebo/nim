@@ -9,10 +9,7 @@ pub struct Cache {
 
 impl Cache {
     pub fn new(key: &str) -> Self {
-        let dir = nim_ai::resources::cache::dir()
-            .unwrap_or_else(std::env::temp_dir)
-            .join("urls")
-            .join(key);
+        let dir = nim_ai::cache::dir().unwrap_or_else(std::env::temp_dir).join("urls").join(key);
 
         Self { dir }
     }

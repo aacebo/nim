@@ -33,6 +33,6 @@ This document describes common patterns in the workspace. Follow the surrounding
 - Workspace libraries live under `crates/`; executable services live under `bins/`. Each crate has its own `Cargo.toml` and `src` tree and normally inherits workspace package settings and lints.
 - Use lowercase `snake_case.rs` filenames. A module may be a single file or a directory with `mod.rs`; follow the existing subsystem's layout.
 - State service directories commonly separate operations into files such as `create.rs`, `update.rs`, and `find_by_id.rs`, with `mod.rs` declaring modules and exposing their public items. Shared domain types live under `crates/nim-state/src/types/`.
-- AI model implementations are grouped under `crates/nim-models/src/<model>/`; pipelines are grouped by media and operation in `nim-pipelines`.
+- AI model implementations are grouped under `crates/nim-models/src/<model>/`; pipelines are grouped by media and operation in `nim-runtime`.
 - Binary entry points typically have `main.rs`, `config.rs`, and a `context` module; service handlers live under `routes/`, with route modules composing their subroutes. The gateway also has templates under `bins/nim-gateway/templates/`.
 - Keep comments and tests consistent with the task's explicit instructions; do not add them solely to enforce a style preference.

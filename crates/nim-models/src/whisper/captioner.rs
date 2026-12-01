@@ -3,8 +3,7 @@ use std::sync::Mutex;
 use candle_core::Tensor;
 use candle_nn::VarBuilder;
 
-use nim_ai::types::TextOutput;
-use nim_ai::{Caption, CaptionOptions, Context, MediaType};
+use nim_ai::{Caption, CaptionOptions, MediaType, Model, TextOutput};
 
 use super::config::WhisperConfig;
 use super::model::WhisperModel;
@@ -40,9 +39,9 @@ impl WhisperCaptioner {
         })
     }
 
-    fn one(&self, ctx: &Context, bytes: &[u8], beams: usize, max_tokens: usize) -> nim_error::Result<String> {
-        let chunks = self.processor.tensors(bytes, &self.model_config, ctx.device())?;
-        let mut model = self
+    fn one(&self, model: &Model, bytes: &[u8], beams: usize, max_tokens: usize) -> nim_error::Result<String> {
+        let chunks = self.processor.tensors(bytes, &self.model_config, model.device())?;
+        let mut network = self
             .model
             .lock()
             .map_err(|_| nim_error::Diagnostic::message("audio-to-text model lock poisoned"))?;
@@ -54,8 +53,8 @@ impl WhisperCaptioner {
                 break;
             }
 
-            let audio = model.encode(&chunk)?;
-            let (caption, used) = self.decode(ctx, &mut model, &audio, beams, remaining)?;
+            let audio = network.encode(&chunk)?;
+            let (caption, used) = self.decode(model, &mut network, &audio, beams, remaining)?;
             remaining -= used;
             captions.push(caption);
         }
@@ -66,14 +65,14 @@ impl WhisperCaptioner {
 
     fn decode(
         &self,
-        ctx: &Context,
-        model: &mut WhisperModel,
+        model: &Model,
+        network: &mut WhisperModel,
         audio: &Tensor,
         beams: usize,
         max_tokens: usize,
     ) -> nim_error::Result<(String, usize)> {
         let limit = self.config.prefix.len()
-            + nim_ai::models::output_limit(
+            + nim_ai::output_limit(
                 "Whisper",
                 self.config.max_positions,
                 self.config.prefix.len(),
@@ -86,7 +85,7 @@ impl WhisperCaptioner {
             let mut candidates = Vec::new();
 
             for (score, tokens) in &live {
-                let mut probabilities = candle_nn::ops::log_softmax(&model.logits(audio, tokens)?, 0)?.to_vec1::<f32>()?;
+                let mut probabilities = candle_nn::ops::log_softmax(&network.logits(audio, tokens)?, 0)?.to_vec1::<f32>()?;
 
                 for token in &self.config.suppress {
                     probabilities[*token as usize] = f32::NEG_INFINITY;
@@ -132,7 +131,7 @@ impl WhisperCaptioner {
         done.sort_by(|left, right| right.0.total_cmp(&left.0));
         let tokens = done.into_iter().next().map(|(_, tokens)| tokens).unwrap_or_default();
         let used = tokens.len().saturating_sub(self.config.prefix.len());
-        let text = ctx
+        let text = model
             .tokenizer()?
             .decode(&tokens, true)
             .map_err(nim_error::Diagnostic::message)?;
@@ -144,13 +143,13 @@ impl WhisperCaptioner {
 impl Caption for WhisperCaptioner {
     fn caption<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: CaptionOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>> {
         Box::pin(async move {
             if options.media_type != MediaType::Audio {
-                return Err(ctx.error(format!(
+                return Err(model.error(format!(
                     "unsupported media type: expected Audio, got {:?}",
                     options.media_type
                 )));
@@ -164,7 +163,7 @@ impl Caption for WhisperCaptioner {
                 .iter()
                 .map(|bytes| {
                     self.one(
-                        ctx,
+                        model,
                         bytes,
                         beams.unwrap_or(1),
                         max_tokens.unwrap_or(crate::DEFAULT_MAX_TOKENS),

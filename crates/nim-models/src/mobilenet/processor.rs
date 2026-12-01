@@ -3,7 +3,7 @@ use std::io::Cursor;
 use candle_core::{Device, Tensor};
 use image::{GenericImageView, ImageReader, imageops::FilterType};
 
-use nim_ai::types::BoundingBox;
+use nim_ai::BoundingBox;
 
 #[derive(serde::Deserialize)]
 pub struct MobileNetProcessor {

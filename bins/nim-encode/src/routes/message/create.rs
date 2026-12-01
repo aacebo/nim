@@ -6,26 +6,23 @@ use crate::SignalContext;
 #[tracing::instrument(skip(ctx, signal))]
 pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Result<()> {
     let message = signal.content;
-    let content = nim::pipelines::render_message_text(&ctx.services(), &message).await?;
+    let content = nim::runtime::render_message_text(&ctx.services(), &message).await?;
     let artifacts = ctx
+        .runtime()
         .pipelines()
         .text()
         .summarize(
             &[content.as_str()],
-            nim::pipelines::TextSummarizeOptions {
-                embedding: nim::pipelines::EmbeddingOptions {
-                    model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
+            nim::runtime::TextSummarizeOptions {
+                embedding: nim::runtime::EmbeddingOptions {
+                    model: nim::ai::id("unsloth/embeddinggemma-300m")?,
                     embedding: nim::ai::EmbedOptions {
                         mode: nim::ai::EmbedMode::Document,
                         dimensions: Some(768),
                         ..Default::default()
                     },
                 },
-                task: nim::pipelines::TaskOptions {
-                    sources: vec![message.id.into(), message.chat_id.into()],
-                    ..Default::default()
-                },
-                model: nim::ai::models::id("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
+                model: nim::ai::id("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
                 ..Default::default()
             },
         )
@@ -51,16 +48,13 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         tracing::debug!("extracting entities...");
 
         let classifications = ctx
+            .runtime()
             .pipelines()
             .text()
             .classify(
                 &[&text],
-                nim::pipelines::TextClassifyOptions {
-                    task: nim::pipelines::TaskOptions {
-                        sources: vec![message.id.into(), message.chat_id.into()],
-                        ..Default::default()
-                    },
-                    model: nim::ai::models::id("dbmdz/bert-base-cased-finetuned-conll03-english")?,
+                nim::runtime::TextClassifyOptions {
+                    model: nim::ai::id("dbmdz/bert-base-cased-finetuned-conll03-english")?,
                     mode: nim::ai::ClassifyMode::Regions,
                     min_score: 0.7,
                     ..Default::default()
@@ -74,16 +68,13 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         tracing::debug!("extracting keywords...");
 
         let keywords = ctx
+            .runtime()
             .pipelines()
             .text()
             .classify(
                 &[&text],
-                nim::pipelines::TextClassifyOptions {
-                    task: nim::pipelines::TaskOptions {
-                        sources: vec![message.id.into(), message.chat_id.into()],
-                        ..Default::default()
-                    },
-                    model: nim::ai::models::id("sentence-transformers/all-MiniLM-L6-v2")?,
+                nim::runtime::TextClassifyOptions {
+                    model: nim::ai::id("sentence-transformers/all-MiniLM-L6-v2")?,
                     mode: nim::ai::ClassifyMode::Regions,
                     min_score: 0.7,
                     ..Default::default()
@@ -102,21 +93,18 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
             let labels = labels.iter().map(String::as_str).collect::<Vec<_>>();
             tracing::debug!("generating label embeddings...");
             let embeddings = ctx
+                .runtime()
                 .pipelines()
                 .text()
                 .embed(
                     &labels,
-                    nim::pipelines::TextEmbedOptions {
+                    nim::runtime::TextEmbedOptions {
                         embedding: nim::ai::EmbedOptions {
                             mode: nim::ai::EmbedMode::Document,
                             dimensions: Some(768),
                             ..Default::default()
                         },
-                        task: nim::pipelines::TaskOptions {
-                            sources: vec![message.id.into(), message.chat_id.into()],
-                            ..Default::default()
-                        },
-                        model: nim::ai::models::id("unsloth/embeddinggemma-300m")?,
+                        model: nim::ai::id("unsloth/embeddinggemma-300m")?,
                     },
                 )
                 .await?;
@@ -124,16 +112,13 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
             ctx.ack_progress().await?;
             tracing::debug!("generating label categories...");
             let label_classifications = ctx
+                .runtime()
                 .pipelines()
                 .text()
                 .classify(
                     &labels,
-                    nim::pipelines::TextClassifyOptions {
-                        task: nim::pipelines::TaskOptions {
-                            sources: vec![message.id.into(), message.chat_id.into()],
-                            ..Default::default()
-                        },
-                        model: nim::ai::models::id("valhalla/distilbart-mnli-12-3")?,
+                    nim::runtime::TextClassifyOptions {
+                        model: nim::ai::id("valhalla/distilbart-mnli-12-3")?,
                         mode: nim::ai::ClassifyMode::Regions,
                         labels: Some(vec![
                             nim::state::Label::Entity.as_classify_label().to_string(),
@@ -183,7 +168,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
                 let spans = classification
                     .spans
                     .iter()
-                    .filter_map(nim::ai::types::Span::as_offset)
+                    .filter_map(nim::ai::Span::as_offset)
                     .map(|v| nim::state::Span::Text {
                         start: v.begin,
                         end: v.end,

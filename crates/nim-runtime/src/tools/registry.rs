@@ -50,7 +50,7 @@ impl ToolRegistry {
                 .ok_or_else(|| nim_error::Diagnostic::message(format!("tool with name `{name}` not registered")))?
         };
 
-        let ctx = ToolContext::new(name, ctx);
+        let ctx = ToolContext::new(name, *ctx);
         tool.call(&ctx, serde_json::to_value(args)?).await
     }
 }

@@ -1,9 +1,9 @@
-use crate::{Context, types::TextOutput};
+use crate::{Model, TextOutput};
 
 pub trait Summarize: Send + Sync {
     fn summarize<'a>(
         &'a self,
-        ctx: &'a Context<'_>,
+        model: &'a Model,
         input: &'a [&'a [u8]],
         options: SummarizeOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>>;

@@ -23,10 +23,10 @@ use nim_ai::DataSource;
 pub struct Runtime {
     tools: ToolRegistry,
     models: ModelRegistry,
+    adapters: AdapterRegistry,
     signals: std::sync::Arc<nim_signals::Client>,
     postgres: std::sync::Arc<nim_store::PgPool>,
     data_source: std::sync::Arc<dyn DataSource>,
-    adapters: AdapterRegistry,
 }
 
 impl Runtime {
@@ -37,20 +37,20 @@ impl Runtime {
 
 pub struct Builder {
     tools: ToolRegistry,
+    adapters: AdapterRegistry,
     signals: Option<std::sync::Arc<nim_signals::Client>>,
     postgres: Option<std::sync::Arc<nim_store::PgPool>>,
     data_source: std::sync::Arc<dyn DataSource>,
-    adapters: AdapterRegistry,
 }
 
 impl Builder {
     pub fn new() -> Self {
         Self {
             tools: Default::default(),
+            adapters: Default::default(),
             signals: None,
             postgres: None,
             data_source: std::sync::Arc::new(nim_io::DefaultDataSource),
-            adapters: Default::default(),
         }
     }
 
@@ -83,14 +83,14 @@ impl Builder {
         Ok(Runtime {
             tools: self.tools,
             models: Default::default(),
+            adapters: self.adapters,
+            data_source: self.data_source,
             signals: self
                 .signals
                 .ok_or_else(|| nim_error::Diagnostic::message("signal client is required"))?,
             postgres: self
                 .postgres
                 .ok_or_else(|| nim_error::Diagnostic::message("postgres database is required"))?,
-            data_source: self.data_source,
-            adapters: self.adapters,
         })
     }
 }

@@ -43,7 +43,7 @@ pub async fn load(id: &ModelId, data_source: &dyn nim_ai::DataSource) -> nim_err
 
     #[cfg(feature = "audio")]
     if config.is_cnn8rnn_audio_classification() {
-        return cnn8rnn::load(id, repo.as_ref()).await;
+        return cnn8rnn::load(id, data_source).await;
     }
 
     #[cfg(feature = "audio")]
@@ -52,7 +52,7 @@ pub async fn load(id: &ModelId, data_source: &dyn nim_ai::DataSource) -> nim_err
     }
 
     let loaded = match config.model_type {
-        ModelType::Bert => bert::load(id, repo.as_ref()).await?,
+        ModelType::Bert => bert::load(id, data_source).await?,
         ModelType::Unknown
             if config.architectures.iter().all(|a| {
                 matches!(
@@ -64,23 +64,23 @@ pub async fn load(id: &ModelId, data_source: &dyn nim_ai::DataSource) -> nim_err
                 )
             }) =>
         {
-            bert::load(id, repo.as_ref()).await?
+            bert::load(id, data_source).await?
         }
-        ModelType::Bart => bart::load(id, repo.as_ref()).await?,
-        ModelType::DistilBert => distilbert::load(id, repo.as_ref()).await?,
+        ModelType::Bart => bart::load(id, data_source).await?,
+        ModelType::DistilBert => distilbert::load(id, data_source).await?,
         ModelType::Qwen2 => qwen2::load(id, data_source).await?,
         ModelType::Qwen3 => qwen3::load(id, data_source).await?,
-        ModelType::Gemma3Text => embeddinggemma::load(id, repo.as_ref()).await?,
+        ModelType::Gemma3Text => embeddinggemma::load(id, data_source).await?,
         #[cfg(feature = "audio")]
-        ModelType::Whisper => whisper::load(id, repo.as_ref()).await?,
+        ModelType::Whisper => whisper::load(id, data_source).await?,
         #[cfg(feature = "audio")]
         ModelType::ParlerTTS => parler::load(id, data_source).await?,
         #[cfg(feature = "vision")]
-        ModelType::MobileNetV2 => mobilenet::load(id, repo.as_ref()).await?,
+        ModelType::MobileNetV2 => mobilenet::load(id, data_source).await?,
         #[cfg(feature = "vision")]
-        ModelType::Detr => detr::load(id, repo.as_ref()).await?,
+        ModelType::Detr => detr::load(id, data_source).await?,
         #[cfg(feature = "vision")]
-        ModelType::Git => git::load(id, repo.as_ref()).await?,
+        ModelType::Git => git::load(id, data_source).await?,
         other => {
             return Err(nim_error::Diagnostic::message(format!(
                 "{id} has unsupported architecture `{other}`"

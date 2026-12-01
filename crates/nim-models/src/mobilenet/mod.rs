@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use nim_ai::{Model, ModelBuilder, ModelId, Repository};
+use nim_ai::{Model, ModelBuilder, ModelId};
 
 mod classifier;
 mod config;
@@ -12,7 +12,9 @@ pub use config::MobileNetConfig;
 pub use model::MobileNetV2;
 pub use processor::MobileNetProcessor;
 
-pub async fn load(id: &ModelId, repo: &dyn Repository) -> nim_error::Result<Model> {
+pub async fn load(id: &ModelId, data_source: &dyn nim_ai::DataSource) -> nim_error::Result<Model> {
+    let repo = data_source.load(id).await?;
+    let repo = repo.as_ref();
     let device = crate::files::device()?;
     let meta = crate::files::json(repo, "config.json").await?;
     let config = crate::files::json(repo, "config.json").await?;

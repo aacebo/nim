@@ -3,11 +3,11 @@ use std::{collections::HashMap, sync::RwLock};
 use nim_ai::models::{Model, ModelId};
 
 #[derive(Default)]
-pub struct Models {
+pub struct ModelRegistry {
     entries: RwLock<HashMap<ModelId, Model>>,
 }
 
-impl Models {
+impl ModelRegistry {
     pub async fn get_or_build<F>(&self, id: &ModelId, build: F) -> nim_error::Result<Model>
     where
         F: Future<Output = nim_error::Result<Model>>,

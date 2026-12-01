@@ -1,10 +1,10 @@
 mod adapter;
 mod context;
-mod runtime;
+mod registry;
 
 pub use adapter::*;
 pub use context::*;
-pub use runtime::*;
+pub use registry::*;
 
 pub trait Tool: Send + Sync {
     type Error: nim_error::IntoDiagnostic;

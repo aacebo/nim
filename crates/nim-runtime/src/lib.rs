@@ -8,13 +8,41 @@ pub use tools::{Tool, ToolContext};
 use nim_ai::resources::DataSource;
 
 pub struct Runtime {
-    tools: Tools,
-    models: Models,
+    tools: ToolRegistry,
+    models: ModelRegistry,
     data_source: std::sync::Arc<dyn DataSource>,
 }
 
+#[derive(Copy, Clone)]
+pub struct Context<'a> {
+    context: &'a nim_ai::Context<'a>,
+    runtime: &'a Runtime,
+}
+
+impl<'a> Context<'a> {
+    pub fn models(&self) -> &ModelRegistry {
+        &self.runtime.models
+    }
+
+    pub fn data_source(&self) -> &dyn DataSource {
+        self.runtime.data_source.as_ref()
+    }
+
+    pub async fn call<T: serde::Serialize>(&self, name: &str, args: T) -> nim_error::Result<nim_chat::ChatMessageContent> {
+        self.runtime.tools.call(self, name, args).await
+    }
+}
+
+impl<'a> std::ops::Deref for Context<'a> {
+    type Target = nim_ai::Context<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        self.context
+    }
+}
+
 pub struct RuntimeBuilder {
-    tools: tools::Tools,
+    tools: ToolRegistry,
     data_source: std::sync::Arc<dyn DataSource>,
 }
 
@@ -42,33 +70,5 @@ impl RuntimeBuilder {
             models: Default::default(),
             data_source: self.data_source,
         }
-    }
-}
-
-#[derive(Copy, Clone)]
-pub struct Context<'a> {
-    context: &'a nim_ai::Context<'a>,
-    runtime: &'a Runtime,
-}
-
-impl<'a> Context<'a> {
-    pub fn tools(&self) -> &Tools {
-        &self.runtime.tools
-    }
-
-    pub fn models(&self) -> &Models {
-        &self.runtime.models
-    }
-
-    pub fn data_source(&self) -> &dyn DataSource {
-        self.runtime.data_source.as_ref()
-    }
-}
-
-impl<'a> std::ops::Deref for Context<'a> {
-    type Target = nim_ai::Context<'a>;
-
-    fn deref(&self) -> &Self::Target {
-        self.context
     }
 }

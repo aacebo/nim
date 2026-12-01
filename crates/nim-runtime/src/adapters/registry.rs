@@ -1,9 +1,6 @@
 use std::sync::Mutex;
 
-use nim_chat::{ChatAgentMessage, ChatMessage, ChatToolMessage, ChatUserMessage, ToolCall};
-use nim_error::Diagnostic;
-
-use crate::{Adapter, AdapterErased, ModelContext};
+use crate::{Adapter, AdapterErased};
 
 #[doc(hidden)]
 #[derive(Default)]
@@ -42,40 +39,5 @@ impl AdapterRegistry {
         }
 
         Ok(())
-    }
-
-    pub async fn notify_load(&self, ctx: &ModelContext<'_>) -> nim_error::Result<()> {
-        self.for_each(async |adapter| adapter.on_load(ctx).await).await
-    }
-
-    pub async fn notify_call(&self, ctx: &ModelContext<'_>) -> nim_error::Result<()> {
-        self.for_each(async |adapter| adapter.on_call(ctx).await).await
-    }
-
-    pub async fn notify_error(&self, ctx: &ModelContext<'_>, error: &Diagnostic) -> nim_error::Result<()> {
-        self.for_each(async |adapter| adapter.on_error(ctx, error).await).await
-    }
-
-    pub async fn notify_message(&self, ctx: &ModelContext<'_>, message: &ChatMessage) -> nim_error::Result<()> {
-        self.for_each(async |adapter| adapter.on_message(ctx, message).await).await
-    }
-
-    pub async fn notify_user_message(&self, ctx: &ModelContext<'_>, message: &ChatUserMessage) -> nim_error::Result<()> {
-        self.for_each(async |adapter| adapter.on_user_message(ctx, message).await)
-            .await
-    }
-
-    pub async fn notify_agent_message(&self, ctx: &ModelContext<'_>, message: &ChatAgentMessage) -> nim_error::Result<()> {
-        self.for_each(async |adapter| adapter.on_agent_message(ctx, message).await)
-            .await
-    }
-
-    pub async fn notify_tool_message(&self, ctx: &ModelContext<'_>, message: &ChatToolMessage) -> nim_error::Result<()> {
-        self.for_each(async |adapter| adapter.on_tool_message(ctx, message).await)
-            .await
-    }
-
-    pub async fn notify_tool_call(&self, ctx: &ModelContext<'_>, call: &ToolCall) -> nim_error::Result<()> {
-        self.for_each(async |adapter| adapter.on_tool_call(ctx, call).await).await
     }
 }

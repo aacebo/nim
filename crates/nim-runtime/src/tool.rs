@@ -2,7 +2,7 @@ use crate::ModelContext;
 
 pub trait Tool: Send + Sync {
     type Error: nim_error::IntoDiagnostic;
-    type Args: for<'a> serde::Deserialize<'a> + serde_valid::Validate;
+    type Args: for<'a> serde::Deserialize<'a> + serde_valid::Validate + Send;
 
     fn name(&self) -> &'static str;
     fn description(&self) -> String;
@@ -42,6 +42,7 @@ impl<T: Tool> ToolErased for T {
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<nim_chat::ChatMessageContent>> + Send + 'a>> {
         Box::pin(async move {
             let args = serde_json::from_value(args)?;
+            serde_valid::Validate::validate(&args)?;
             let out = T::call(self, ctx, args)
                 .await
                 .map_err(nim_error::IntoDiagnostic::into_diagnostic)?;

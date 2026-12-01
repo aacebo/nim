@@ -1,12 +1,12 @@
 mod adapter;
-mod context;
+mod contexts;
 mod pipelines;
 mod registry;
 mod render;
 mod tool;
 
 pub use adapter::*;
-pub use context::*;
+pub use contexts::*;
 pub use pipelines::*;
 pub use registry::*;
 pub use render::{render_document, render_message, render_message_text};

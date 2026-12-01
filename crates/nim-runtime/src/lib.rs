@@ -32,15 +32,14 @@ pub struct Runtime {
 
 impl Runtime {
     pub fn pipelines(&self) -> pipelines::Pipelines<'_> {
-        let context = Context {
+        pipelines::Pipelines::new(Context {
             tools: &self.tools,
             models: &self.models,
             postgres: &self.postgres,
             signals: &self.signals,
             data_source: self.data_source.as_ref(),
             adapters: &self.adapters,
-        };
-        pipelines::Pipelines::new(context)
+        })
     }
 }
 

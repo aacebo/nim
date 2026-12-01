@@ -1,10 +1,10 @@
-mod adapter;
+mod adapters;
 mod models;
 mod pipelines;
 mod render;
 mod tools;
 
-pub use adapter::*;
+pub use adapters::*;
 pub use models::*;
 pub use render::{render_document, render_message, render_message_text};
 pub use tools::*;

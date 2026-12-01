@@ -8,6 +8,7 @@ use crate::{
     tools::{Tool, ToolContext, ToolErased},
 };
 
+#[doc(hidden)]
 #[derive(Default)]
 pub struct ToolRegistry {
     entries: RwLock<HashMap<&'static str, Arc<dyn ToolErased>>>,

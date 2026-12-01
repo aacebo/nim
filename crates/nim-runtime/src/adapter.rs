@@ -160,6 +160,7 @@ impl<T: Adapter> AdapterErased for T {
     }
 }
 
+#[doc(hidden)]
 #[derive(Default)]
 pub struct AdapterRegistry {
     entries: Mutex<Vec<std::sync::Arc<dyn AdapterErased>>>,

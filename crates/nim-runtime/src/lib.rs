@@ -5,10 +5,9 @@ mod render;
 mod tools;
 
 pub use adapter::*;
-use models::*;
+pub use models::*;
 pub use render::{render_document, render_message, render_message_text};
-use tools::*;
-pub use tools::{Tool, ToolContext};
+pub use tools::*;
 
 pub use pipelines::{
     EmbeddingOptions, TextClassifyOptions, TextCompleteOptions, TextEmbedOptions, TextSplitOptions, TextSummarizeOptions,

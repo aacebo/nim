@@ -5,6 +5,7 @@ use std::{
 
 use nim_ai::{Model, ModelId};
 
+#[doc(hidden)]
 #[derive(Default)]
 pub struct ModelRegistry {
     entries: RwLock<HashMap<ModelId, Arc<Model>>>,

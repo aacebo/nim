@@ -1,9 +1,9 @@
-mod adapter;
 mod context;
+mod erased;
 mod registry;
 
-pub use adapter::*;
 pub use context::*;
+pub use erased::*;
 pub use registry::*;
 
 pub trait Tool: Send + Sync {

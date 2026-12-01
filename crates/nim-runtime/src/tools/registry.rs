@@ -5,12 +5,12 @@ use std::{
 
 use crate::{
     Context,
-    tools::{Tool, ToolAdapterErased, ToolContext},
+    tools::{Tool, ToolContext, ToolErased},
 };
 
 #[derive(Default)]
 pub struct ToolRegistry {
-    entries: RwLock<HashMap<&'static str, Arc<dyn ToolAdapterErased>>>,
+    entries: RwLock<HashMap<&'static str, Arc<dyn ToolErased>>>,
 }
 
 impl ToolRegistry {

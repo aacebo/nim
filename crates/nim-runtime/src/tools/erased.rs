@@ -2,7 +2,7 @@ use crate::tools::{Tool, ToolContext};
 
 #[doc(hidden)]
 #[allow(unused)]
-pub trait ToolAdapterErased: Send + Sync {
+pub trait ToolErased: Send + Sync {
     fn description(&self) -> String;
     fn parameters(&self) -> serde_json::Value;
     fn call<'a>(
@@ -12,7 +12,7 @@ pub trait ToolAdapterErased: Send + Sync {
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<nim_chat::ChatMessageContent>> + Send + 'a>>;
 }
 
-impl<T: Tool> ToolAdapterErased for T {
+impl<T: Tool> ToolErased for T {
     fn description(&self) -> String {
         Tool::description(self)
     }

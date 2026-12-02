@@ -5,10 +5,10 @@ pub mod http;
 #[derive(Clone)]
 pub struct Context {
     config: Config,
+    sockets: Sockets,
     pool: std::sync::Arc<sqlx::PgPool>,
     signals: std::sync::Arc<nim::signals::Client>,
     runtime: std::sync::Arc<nim::runtime::Runtime>,
-    sockets: Sockets,
 }
 
 impl Context {

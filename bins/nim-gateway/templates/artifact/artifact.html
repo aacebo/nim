@@ -1,5 +1,5 @@
 <template id="artifact-template" data-artifact="{{ self.artifact|json }}" data-annotations="{{ self.annotations|json }}">
-    <dialog class="message-view artifact-view">
+    <dialog class="message-view artifact-view" autofocus>
         <header class="message-view-header">
             <div class="message-view-heading">
                 <span class="artifact-view-icon" aria-hidden="true"></span>
@@ -8,7 +8,7 @@
             </div>
             <div class="artifact-view-actions">
                 <a class="artifact-download" data-download aria-disabled="true" aria-label="Preparing download" title="Preparing download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 19h14"></path></svg></a>
-                <button type="button" data-close aria-label="Close artifact details">×</button>
+                <button type="button" data-close aria-label="Close artifact details"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
             </div>
             <div class="message-view-context">
                 <span data-id></span>

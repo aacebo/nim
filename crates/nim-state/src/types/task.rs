@@ -229,6 +229,7 @@ pub enum TaskOutput {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TaskContent {
     Text { text: String },
+    Json { json: serde_json::Value },
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

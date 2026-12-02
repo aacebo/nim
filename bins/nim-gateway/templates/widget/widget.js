@@ -287,6 +287,7 @@ customElements.define("nim-widget", class extends HTMLElement {
         const dialog = document.createElement("dialog");
         const close = document.createElement("button");
         dialog.className = "nim-widget-dialog nim-widget";
+        dialog.setAttribute("autofocus", "");
         close.type = "button";
         close.textContent = "Close";
         close.addEventListener("click", () => dialog.close());

@@ -31,6 +31,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
     let Some(artifact) = artifacts.first() else {
         return Err(nim::error::Diagnostic::message("message interpretation returned no summary"));
     };
+
     let message = ctx
         .services()
         .messages()
@@ -148,6 +149,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
             for (i, classification) in classifications.iter().enumerate() {
                 let mut label_classifications = label_classifications[i].clone();
                 label_classifications.sort_by(|a, b| b.score.total_cmp(&a.score));
+
                 let label = if let Some(first) = label_classifications.first() {
                     nim::state::Label::try_from_classify_label(&first.label).unwrap_or_default()
                 } else {

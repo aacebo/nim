@@ -5,10 +5,26 @@ customElements.define("nim-message", class extends HTMLElement {
         this.message = JSON.parse(message);
         this.annotations = JSON.parse(annotations);
         this.artifacts = this.message.artifacts || [];
+        this.tasks = this.message.tasks || [];
         this.append(template.content.cloneNode(true));
         this.dialog = this.querySelector("dialog");
         this.querySelector("[data-close]")?.addEventListener("click", () => this.dialog.close());
-        this.querySelectorAll("[data-tab]").forEach((button) => { button.onclick = () => this.render(button.dataset.tab); });
+        const tabs = [...this.querySelectorAll("[data-tab]")];
+        tabs.forEach((button) => {
+            button.onclick = () => this.render(button.dataset.tab);
+            button.onkeydown = (event) => {
+                const index = tabs.indexOf(button);
+                const next = event.key === "ArrowRight" ? (index + 1) % tabs.length
+                    : event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length
+                    : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
+
+                if (next < 0) return;
+
+                event.preventDefault();
+                this.render(tabs[next].dataset.tab);
+                tabs[next].focus();
+            };
+        });
     }
 
     formatDate(value) {
@@ -50,10 +66,10 @@ customElements.define("nim-message", class extends HTMLElement {
         const icon = button.querySelector("svg");
         if (!button || !icon) return;
         clearTimeout(this.copyTimer);
-        icon.innerHTML = '<path d="m5 12 4.2 4.2L19 6.5"></path>';
+        icon.innerHTML = '<path d="m5 13 4 4L19 7"></path>';
         button.classList.add("is-copied");
         this.copyTimer = setTimeout(() => {
-            icon.innerHTML = '<rect x="8" y="8" width="11" height="11" rx="2"></rect><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path>';
+            icon.innerHTML = '<rect x="8.5" y="8.5" width="11" height="11" rx="2"></rect><path d="M16.5 8.5v-2a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path>';
             button.classList.remove("is-copied");
         }, 2000);
     }
@@ -66,7 +82,8 @@ customElements.define("nim-message", class extends HTMLElement {
             button.ariaSelected = String(button.dataset.tab === tab);
             button.tabIndex = button.dataset.tab === tab ? 0 : -1;
         });
-        body.replaceChildren(tab === "content" ? this.contentView() : tab === "json" ? this.jsonView() : this.detailsView());
+        body.replaceChildren(tab === "content" ? this.contentView() : tab === "json" ? this.jsonView()
+            : tab === "tasks" ? this.tasksView() : this.detailsView());
     }
 
     contentView() {
@@ -242,6 +259,80 @@ customElements.define("nim-message", class extends HTMLElement {
         return section;
     }
 
+    tasksView() {
+        const section = document.createElement("section");
+        const list = document.createElement("div");
+        section.className = "message-section message-tasks";
+        section.append(this.sectionHeader("Tasks", this.tasks.length, this.tasks.length === 1 ? "task" : "tasks"));
+        list.className = "message-task-list";
+
+        if (!this.tasks.length) {
+            const empty = document.createElement("p");
+            empty.className = "message-empty";
+            empty.textContent = "No tasks linked to this message.";
+            list.append(empty);
+        }
+
+        for (const task of this.tasks) {
+            const hasOutput = task.output !== null && task.output !== undefined;
+            const row = document.createElement(hasOutput ? "details" : "div");
+            const header = document.createElement(hasOutput ? "summary" : "div");
+            const icon = document.createElement("span");
+            const name = document.createElement("span");
+            const status = document.createElement("span");
+            row.className = "message-task-row";
+            icon.className = "message-task-icon";
+            icon.setAttribute("aria-hidden", "true");
+            icon.innerHTML = task.name === "tool.date_time"
+                ? '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"></circle><path d="M12 7v5l3 2"></path></svg>'
+                : '<svg viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5l-2.5 2-2-2z"></path></svg>';
+            name.className = "message-task-name";
+            status.className = "message-task-status";
+            name.textContent = this.label((task.name || "Task").replace(/^tool\./, ""));
+            status.textContent = task.status === "complete" ? "Completed" : task.status === "error" ? "Failed"
+                : task.status === "started" ? "Running" : this.label(task.status || "pending");
+            header.append(icon, name, status);
+
+            if (hasOutput) {
+                const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+                chevron.classList.add("message-task-chevron");
+                chevron.setAttribute("viewBox", "0 0 24 24");
+                chevron.setAttribute("aria-hidden", "true");
+                chevron.innerHTML = '<path d="m9 6 6 6-6 6"></path>';
+                header.append(chevron);
+            }
+
+            row.append(header);
+
+            if (hasOutput) {
+                const output = document.createElement("div");
+                const parts = Array.isArray(task.output) ? task.output : [task.output];
+                output.className = "message-task-output";
+
+                for (const part of parts) {
+                    if (part?.type === "json") {
+                        const tree = document.createElement("div");
+                        tree.className = "message-json-tree";
+                        tree.tabIndex = 0;
+                        tree.append(this.treeRoot(part.json));
+                        output.append(tree);
+                    } else if (part?.type === "text") {
+                        const text = document.createElement("pre");
+                        text.textContent = part.text;
+                        output.append(text);
+                    }
+                }
+
+                row.append(output);
+            }
+
+            list.append(row);
+        }
+
+        section.append(list);
+        return section;
+    }
+
     jsonView() {
         const section = document.createElement("section");
         section.className = "message-json";
@@ -258,7 +349,7 @@ customElements.define("nim-message", class extends HTMLElement {
         }
         const copy = document.createElement("button");
         copy.type = "button";
-        copy.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"></rect><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path></svg><span>Copy</span>';
+        copy.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2"></rect><path d="M16.5 8.5v-2a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path></svg><span>Copy</span>';
         copy.onclick = () => this.copyPayload(copy);
         controls.append(copy);
         heading.append(title, controls);
@@ -282,10 +373,12 @@ customElements.define("nim-message", class extends HTMLElement {
     }
 
     treeRoot(value) {
+        if (value === null || typeof value !== "object") return this.treeNode("", value);
+
         const detail = document.createElement("details");
         detail.open = true;
         const summary = document.createElement("summary");
-        summary.textContent = `{${Object.keys(value).length} properties}`;
+        summary.textContent = Array.isArray(value) ? `Array(${value.length})` : `{${Object.keys(value).length} properties}`;
         const children = document.createElement("div");
         children.className = "message-json-children";
         for (const [key, childValue] of Object.entries(value)) children.append(this.treeNode(key, childValue));
@@ -313,7 +406,7 @@ customElements.define("nim-message", class extends HTMLElement {
         line.className = "message-json-value";
         const name = document.createElement("span");
         const content = document.createElement("span");
-        name.textContent = `${key}:`;
+        name.textContent = key ? `${key}:` : "";
         content.textContent = value === null ? "null" : typeof value === "string" ? `"${value}"` : String(value);
         content.dataset.type = value === null ? "null" : typeof value;
         line.append(name, content);

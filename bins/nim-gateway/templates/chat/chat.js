@@ -65,7 +65,7 @@ customElements.define("nim-chat", class extends HTMLElement {
         let awaitingResponse = false;
         let activity;
         let activityTimer;
-        let pendingResponses = [];
+        let pendingMessageEvents = [];
         let orbCenterFrame;
         const drawerPreferenceKey = "nim.chat.drawer-open";
         const pushDrawer = matchMedia("(min-width: 701px) and (min-height: 421px)");
@@ -232,7 +232,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             document.getElementById("message-template")?.remove();
             document.querySelector("nim-message")?.remove();
             document.body.append(template);
-            await Promise.all([loadAsset("message/message.css?v=39", "css"), loadAsset("message/message.js?v=27", "js")]);
+            await Promise.all([loadAsset("message/message.css?v=46", "css"), loadAsset("message/message.js?v=32", "js")]);
             const view = document.createElement("nim-message");
             document.body.append(view);
             view.open(trigger);
@@ -267,7 +267,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             orbScene.dataset.reasoning = String(value);
             reasoningOverlay.style.opacity = value ? "1" : "0";
             if (value) {
-                pendingResponses = [];
+                pendingMessageEvents = [];
                 activity = { active: true, elapsed: "", startedAt: Date.now(), updates: [] };
                 activityTimer = setInterval(() => {
                     activity.elapsed = formatElapsed(activity.startedAt);
@@ -290,6 +290,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             if (Number.isInteger(update.sequence) && activity.updates.at(-1)?.sequence >= update.sequence) return;
             if (activity.updates.at(-1)?.text === update.text) return;
             activity.updates.push({ text: update.text, sequence: update.sequence });
+            renderChatTranscript();
         }
 
         function isChatOpen() {
@@ -332,8 +333,15 @@ customElements.define("nim-chat", class extends HTMLElement {
                 const previousFraction = (previous.updated_at.match(/\.(\d+)/)?.[1] || "").padEnd(9, "0");
                 const taskFraction = (task.updated_at.match(/\.(\d+)/)?.[1] || "").padEnd(9, "0");
 
-                if (previousTime > taskTime || previousTime === taskTime && previousFraction >= taskFraction) return false;
+                if (previousTime > taskTime || previousTime === taskTime && previousFraction > taskFraction) return false;
+
+                if (previousTime === taskTime && previousFraction === taskFraction) {
+                    if (!task.external_id || previous.external_id) return false;
+                    task = { ...previous, external_id: task.external_id };
+                }
             }
+
+            if (previous?.external_id && !task.external_id) task = { ...task, external_id: previous.external_id };
 
             tasks.set(task.id, task);
             return true;
@@ -396,6 +404,22 @@ customElements.define("nim-chat", class extends HTMLElement {
             }
         }
 
+        async function refreshActivityHistory() {
+            if (!chatId) return;
+
+            try {
+                const query = new URLSearchParams({ limit: historyLimit });
+                const response = await fetch(`/chats/${encodeURIComponent(chatId)}/messages?${query}`);
+                if (!response.ok) return;
+                const page = await response.json();
+                let changed = false;
+
+                for (const message of page.data) changed = mergeChatMessage(message) || changed;
+
+                if (changed) renderChatTranscript();
+            } catch {}
+        }
+
         socket.binaryType = "arraybuffer";
         socket.addEventListener("open", () => { void loadChatHistory(); }, { signal });
         socket.addEventListener("close", () => {
@@ -427,37 +451,57 @@ customElements.define("nim-chat", class extends HTMLElement {
                     return;
                 }
 
-                const response = signal?.subject === "nim.message.response.completed";
-
-                if (response && awaitingResponse && !activity?.messageId) {
-                    pendingResponses.push(signal.content);
+                if (awaitingResponse && !activity?.messageId
+                    && (signal?.subject?.startsWith("nim.message.response.")
+                        || signal?.subject === "nim.message.created" && signal.content?.content?.role === "agent")) {
+                    pendingMessageEvents.push(signal);
+                    return;
                 }
 
-                if (["nim.message.interpretation.failed", "nim.message.response.failed"].includes(signal?.subject)
-                    && signal.content?.chat_id === chatId && activity?.messageId === signal.content?.id) {
-                    setAwaitingResponse(false, true);
-                    setChatError("Unable to generate a response.");
-                }
-
-                const matchesActivity = response && signal.content?.chat_id === chatId
-                    && activity?.messageId && signal.content?.reply_to_id === activity.messageId;
-                if (signal?.subject === "nim.message.response.delta" && signal.content?.chat_id === chatId) {
-                    updateActivity(signal.content);
-                }
-                const messageEvent = ["nim.message.created", "nim.message.updated", "nim.message.interpretation.completed", "nim.message.response.completed"].includes(signal?.subject);
-                const changed = messageEvent && mergeChatMessage(signal?.content);
-                if (matchesActivity) {
-                    if (awaitingResponse) setAwaitingResponse(false);
-                    else if (changed) renderChatTranscript();
-                    updateActiveChatPreview(signal.content);
-                    void loadChatList();
-                } else if (changed) {
-                    renderChatTranscript();
-                }
+                handleMessageEvent(signal);
             } catch {
                 return;
             }
         }, { signal });
+
+        function handleMessageEvent(signal) {
+            const subject = signal?.subject;
+            const message = signal?.content;
+            const started = subject === "nim.message.response.started";
+            const completed = subject === "nim.message.response.completed";
+
+            if (started && message?.chat_id === chatId && message.reply_to_id && !awaitingResponse) {
+                setAwaitingResponse(true);
+                activity.messageId = message.reply_to_id;
+            }
+
+            if (["nim.message.interpretation.failed", "nim.message.response.failed"].includes(subject)
+                && message?.chat_id === chatId && activity?.messageId === message?.id) {
+                setAwaitingResponse(false, true);
+                setChatError("Unable to generate a response.");
+            }
+
+            if (subject === "nim.message.response.delta" && message?.chat_id === chatId) {
+                updateActivity(message);
+            }
+
+            const matchesActivity = completed && message?.chat_id === chatId
+                && activity?.messageId && message?.reply_to_id === activity.messageId;
+            const messageEvent = ["nim.message.created", "nim.message.updated", "nim.message.interpretation.completed",
+                "nim.message.response.started", "nim.message.response.completed"].includes(subject);
+            const changed = messageEvent && mergeChatMessage(message);
+
+            if (matchesActivity) {
+                if (awaitingResponse) setAwaitingResponse(false);
+                else if (changed) renderChatTranscript();
+                try { localStorage.setItem(`nim.activity.elapsed.${message.id}`, activity.elapsed); } catch {}
+                updateActiveChatPreview(message);
+                void loadChatList();
+                void refreshActivityHistory();
+            } else if (changed) {
+                renderChatTranscript();
+            }
+        }
 
         function handleArtifactEvent(event) {
             const id = event.content?.id;
@@ -687,14 +731,11 @@ customElements.define("nim-chat", class extends HTMLElement {
                 renderAttachments();
                 mergeChatMessage(message);
                 if (activity) activity.messageId = message.id;
-                const pending = pendingResponses.find((value) => value?.chat_id === chatId && value.reply_to_id === message.id);
-                pendingResponses = [];
-                if (pending) {
-                    mergeChatMessage(pending);
-                    setAwaitingResponse(false);
-                    updateActiveChatPreview(pending);
-                    void loadChatList();
-                }
+
+                const pending = pendingMessageEvents;
+                pendingMessageEvents = [];
+                for (const event of pending) handleMessageEvent(event);
+
                 renderChatTranscript();
 
                 if (firstMessage) {

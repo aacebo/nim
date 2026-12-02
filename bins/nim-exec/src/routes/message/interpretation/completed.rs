@@ -81,8 +81,28 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         format!("Today's current date/time is `{}`", chrono::Utc::now()),
     ];
 
+    let response = ctx
+        .services()
+        .messages()
+        .create(nim::state::MessageCreate {
+            chat_id: message.chat_id,
+            reply_to_id: Some(message.id),
+            content: nim::chat::ChatAgentMessage {
+                name: None,
+                content: None,
+                annotations: Default::default(),
+                tool_calls: Default::default(),
+                extra: Default::default(),
+            }
+            .into(),
+            artifacts: Default::default(),
+        })
+        .await?;
+
+    ctx.signals().publish("nim.message.response.started", &response).await?;
+
     let model_id: nim::ai::ModelId = "Qwen/Qwen3-1.7B-GGUF".parse()?;
-    let context = ctx.runtime().context().load(&model_id).await?.into_chat(message.id);
+    let context = ctx.runtime().context().load(&model_id).await?.into_chat(response.id);
     let mut parts = Vec::new();
     let mut rounds = 0;
     let mut usage = nim::chat::Usage {
@@ -103,13 +123,13 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
             })
             .await?;
 
+        let mut agent_message = response.body;
         usage.input_tokens += response.usage.input_tokens;
         usage.output_tokens += response.usage.output_tokens;
         usage.total_tokens = usage.input_tokens + usage.output_tokens;
         tracing::info!(stop_reason = ?response.stop_reason, input_tokens = usage.input_tokens, output_tokens = usage.output_tokens, "chat completion stopped");
-        let mut assistant = response.body;
 
-        if let Some(content) = &assistant.content {
+        if let Some(content) = &agent_message.content {
             match content {
                 nim::chat::ChatMessageContent::String(text) if !text.is_empty() => {
                     parts.push(nim::chat::ChatMessageContentPart::Text { text: text.clone() })
@@ -119,7 +139,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
             }
         }
 
-        if assistant.tool_calls.is_empty() {
+        if agent_message.tool_calls.is_empty() {
             break;
         }
 
@@ -128,53 +148,54 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         }
 
         rounds += 1;
-        let calls = assistant.tool_calls.clone();
+        agent_message
+            .extra
+            .insert("usage".into(), serde_json::to_value(&response.usage)?);
+        agent_message
+            .extra
+            .insert("meta".into(), serde_json::to_value(&response.meta)?);
+        agent_message
+            .extra
+            .insert("stop_reason".into(), serde_json::to_value(&response.stop_reason)?);
 
-        assistant.extra.insert(
-            "completion".into(),
-            serde_json::json!({"usage": response.usage, "stop_reason": response.stop_reason, "meta": response.meta}),
-        );
-
-        let step: nim::chat::ChatMessage = assistant.into();
-        let saved = ctx
-            .services()
+        ctx.services()
             .messages()
             .create(nim::state::MessageCreate {
                 chat_id: message.chat_id,
                 reply_to_id: Some(message.id),
-                content: step.clone(),
+                content: agent_message.clone().into(),
                 artifacts: Default::default(),
             })
             .await?;
-        ctx.signals().publish("nim.message.updated", saved).await?;
-        chat.messages.push(step);
+
+        chat.messages.push(agent_message.clone().into());
 
         // Tool Calling
-        for call in calls {
-            let result = match context.call(&call).await {
+        for call in &agent_message.tool_calls {
+            let result = match context.call(call).await {
                 Ok(content) => content,
                 Err(error) => nim::chat::ChatMessageContent::String(format!("Tool failed: {error}")),
             };
 
-            let step: nim::chat::ChatMessage = nim::chat::ChatToolMessage {
-                tool_call_id: call.id,
+            let tool_message = nim::chat::ChatToolMessage {
+                tool_call_id: call.id.clone(),
                 content: Some(result),
                 extra: Default::default(),
-            }
-            .into();
-            let saved = ctx
+            };
+
+            let message = ctx
                 .services()
                 .messages()
                 .create(nim::state::MessageCreate {
                     chat_id: message.chat_id,
                     reply_to_id: Some(message.id),
-                    content: step.clone(),
+                    content: tool_message.clone().into(),
                     artifacts: Default::default(),
                 })
                 .await?;
 
-            ctx.signals().publish("nim.message.updated", saved).await?;
-            chat.messages.push(step);
+            ctx.signals().publish("nim.message.created", message).await?;
+            chat.messages.push(tool_message.into());
         }
     }
 
@@ -182,25 +203,39 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         return Err(nim::error::Diagnostic::message("assistant response has no content"));
     }
 
-    let content = nim::chat::ChatMessageContent::Parts(parts);
     let response = ctx
         .services()
         .messages()
-        .create(nim::state::MessageCreate {
-            chat_id: message.chat_id,
-            reply_to_id: Some(message.id),
-            content: nim::chat::ChatAgentMessage {
-                name: None,
-                content: Some(content),
-                annotations: Default::default(),
-                tool_calls: Default::default(),
-                extra: Default::default(),
-            }
-            .into(),
-            artifacts: Default::default(),
-        })
+        .update(
+            response.id,
+            nim::state::MessageUpdate {
+                content: Some(
+                    nim::chat::ChatAgentMessage {
+                        name: None,
+                        content: Some(nim::chat::ChatMessageContent::Parts(parts)),
+                        annotations: Default::default(),
+                        tool_calls: Default::default(),
+                        extra: Default::default(),
+                    }
+                    .into(),
+                ),
+                ..Default::default()
+            },
+        )
+        .await?;
+    ctx.services()
+        .chats()
+        .update(
+            message.chat_id,
+            nim::state::ChatUpdate {
+                last_message_id: Some(response.id),
+                last_message_at: Some(response.created_at),
+                ..Default::default()
+            },
+        )
         .await?;
 
-    ctx.signals().publish("nim.message.response.completed", response).await?;
+    ctx.signals().publish("nim.message.response.completed", &response).await?;
+    ctx.signals().publish("nim.message.created", response).await?;
     Ok(())
 }

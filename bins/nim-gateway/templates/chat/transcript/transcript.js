@@ -4,6 +4,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         this.followLatest = true;
         this.scrollPosition = 0;
         this.expandedThinking = new Set();
+        this.expandedTools = new Set();
         this.renderedMessages = new WeakMap();
         this.widgets = new Map();
 
@@ -49,6 +50,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
     }
 
     messageText(content) {
+        if (content === null || content === undefined) return "";
         if (typeof content === "string") return content;
         if (Array.isArray(content)) return content.map((item) => this.messageText(item)).filter(Boolean).join("");
         switch (content?.type) {
@@ -75,6 +77,21 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
     messageOrder(message) {
         const timestamp = message.created_at.replace(/(?:\.(\d+))?Z$/, (_, fraction = "") => `.${fraction.padEnd(9, "0")}Z`);
         return `${timestamp} ${message.id}`;
+    }
+
+    activityElapsed(message, request) {
+        try {
+            const elapsed = localStorage.getItem(`nim.activity.elapsed.${message.id}`);
+            if (elapsed) return elapsed;
+        } catch {}
+
+        if (message.version !== 1) return "";
+        const start = Date.parse(request?.created_at || message.created_at);
+        const created = Date.parse(message.created_at);
+        const end = Date.parse(message.updated_at);
+        if (!Number.isFinite(start) || !Number.isFinite(created) || !Number.isFinite(end) || end <= created || start > created) return "";
+        const seconds = Math.max(1, Math.floor((end - start) / 1000));
+        return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
     }
 
     messageTimestamp(value) {
@@ -116,93 +133,224 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         }
     }
 
-    toolSteps(tasks, steps = []) {
+    animateDisclosure(details, panel, open) {
+        const height = details.open ? panel.getBoundingClientRect().height : 0;
+        for (const animation of panel.getAnimations()) animation.cancel();
+
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            details.open = open;
+            details.classList.remove("is-collapsing");
+            return;
+        }
+
+        details.open = true;
+        details.classList.toggle("is-collapsing", !open);
+        const animation = panel.animate(
+            [{ height: `${height}px` }, { height: open ? `${panel.scrollHeight}px` : "0px" }],
+            { duration: 200, easing: "cubic-bezier(0.32, 0.72, 0, 1)" },
+        );
+        animation.onfinish = () => {
+            details.open = open;
+            details.classList.remove("is-collapsing");
+        };
+    }
+
+    toolSteps(tasks, steps = [], thinking = [], updates = []) {
         const list = document.createElement("div");
+        const seenThinking = new Set();
+        const seenTasks = new Set();
+        const calls = new Map();
         list.className = "chat-tool-steps";
 
         for (const step of steps) {
-            if (step?.role !== "agent" || !Array.isArray(step.content)) continue;
-
-            for (const part of step.content) {
-                if (part?.type !== "thinking" || !part.thinking) continue;
-
-                const reasoning = document.createElement("div");
-                reasoning.className = "chat-message-text";
-                reasoning.innerHTML = this.renderMarkdown(part.thinking.replaceAll("<", "&lt;"));
-                list.append(reasoning);
-            }
+            for (const call of step?.tool_calls || []) calls.set(call.id, call);
         }
 
-        for (const task of tasks) {
-            const row = document.createElement("div");
+        const appendThinking = (text) => {
+            text = text?.replace(/<\/?(?:think|tool_response)>/g, "").trim();
+            if (!text || seenThinking.has(text)) return;
+            seenThinking.add(text);
+            const reasoning = document.createElement("div");
+            reasoning.className = "chat-activity-commentary chat-message-text";
+            reasoning.innerHTML = this.renderMarkdown(text.replaceAll("<", "&lt;"));
+
+            for (const link of reasoning.querySelectorAll("a")) {
+                link.target = "_blank";
+                link.rel = "noopener noreferrer";
+            }
+
+            list.append(reasoning);
+        };
+        const appendTask = (task) => {
+            if (!task || seenTasks.has(task.id)) return;
+            seenTasks.add(task.id);
+            const call = calls.get(task.external_id);
+            const output = task.output === null || task.output === undefined ? []
+                : Array.isArray(task.output) ? task.output : [task.output];
+            const hasInput = call?.args && Object.keys(call.args).length > 0;
+            const expandable = hasInput || output.length > 0 || task.status === "error" && task.reason;
+            const row = document.createElement(expandable ? "details" : "div");
+            const header = document.createElement(expandable ? "summary" : "div");
             const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
             const label = document.createElement("span");
             const name = task.name.slice("tool.".length);
-            const status = task.status === "complete" ? "Completed" : task.status === "error" ? "Failed" : "Running";
-
             row.className = "chat-tool-step";
+            row.dataset.taskId = task.id;
+            header.className = "chat-tool-step-header";
             icon.setAttribute("viewBox", "0 0 24 24");
             icon.setAttribute("aria-hidden", "true");
-            icon.innerHTML = this.toolIcon(name);
-            label.textContent = this.toolMessage(name, status);
-            row.append(icon, label);
+            icon.innerHTML = task.status === "error" ? '<path d="M6 6l12 12M18 6 6 18"></path>'
+                : task.status === "complete" ? '<path d="m5 13 4 4L19 7"></path>'
+                : '<circle cx="12" cy="12" r="8"></circle>';
+            label.append(document.createTextNode(task.status === "error" ? "Failed tool: "
+                : task.status === "complete" ? "Used tool: " : "Using tool: "));
+            const title = document.createElement("strong");
+            title.textContent = name;
+            label.append(title);
+            header.append(icon, label);
+
+            if (expandable) {
+                const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+                chevron.classList.add("chat-activity-chevron");
+                chevron.setAttribute("viewBox", "0 0 24 24");
+                chevron.setAttribute("aria-hidden", "true");
+                chevron.innerHTML = '<path d="m9 6 6 6-6 6"></path>';
+                header.append(chevron);
+            }
+
+            row.append(header);
+
+            if (expandable) {
+                row.open = this.expandedTools.has(task.id);
+                const content = document.createElement("div");
+                content.className = "chat-tool-step-content";
+
+                if (hasInput) {
+                    const input = document.createElement("pre");
+                    input.textContent = JSON.stringify(call.args);
+                    content.append(input);
+                }
+
+                if (output.length || task.status === "error" && task.reason) {
+                    const caption = document.createElement("span");
+                    caption.textContent = task.status === "error" ? "Error:" : "Result:";
+                    content.append(caption);
+                    const result = document.createElement("pre");
+                    result.textContent = task.status === "error" ? task.reason : output.map((part) => part?.type === "json"
+                        ? JSON.stringify(part.json, null, 2) : part?.text || "").join("\n");
+                    content.append(result);
+                }
+
+                const panel = document.createElement("div");
+                panel.className = "chat-activity-panel";
+                panel.append(content);
+                row.append(panel);
+                header.addEventListener("click", (event) => {
+                    event.preventDefault();
+                    const open = !this.expandedTools.has(task.id);
+                    if (open) this.expandedTools.add(task.id);
+                    else this.expandedTools.delete(task.id);
+                    this.animateDisclosure(row, panel, open);
+                });
+            }
+
             list.append(row);
+        };
+
+        for (const step of steps) {
+            if (step?.role !== "agent") continue;
+
+            for (const part of Array.isArray(step.content) ? step.content : []) {
+                if (part?.type === "thinking") appendThinking(part.thinking);
+            }
+
+            for (const call of step.tool_calls || []) appendTask(tasks.find((task) => task.external_id === call.id));
         }
+
+        for (const text of thinking) appendThinking(text);
+        for (const update of updates) appendThinking(update.text);
+        for (const task of tasks) appendTask(task);
 
         return list;
     }
 
-    thinkingDetails(key) {
-        const details = document.createElement("details");
-        const summary = document.createElement("summary");
-        details.className = "chat-message-thinking";
-        details.open = this.expandedThinking.has(key);
-        summary.textContent = "Thinking";
-        summary.addEventListener("click", () => {
-            if (details.open) this.expandedThinking.delete(key);
-            else this.expandedThinking.add(key);
-        });
-        details.append(summary);
+    activityView(key, activity, tasks = [], steps = [], thinking = []) {
+        const updates = activity?.updates || [];
+        const entries = this.toolSteps(tasks, steps, thinking, updates);
+        const active = activity?.active;
+        const label = active ? "Working" : activity?.elapsed ? `Worked for ${activity.elapsed}`
+            : activity?.incomplete ? "Incomplete" : "Completed";
+        const container = document.createElement("div");
+        container.className = "chat-run-activity";
+        container.classList.toggle("is-active", !!active);
 
-        return details;
+        if (entries.childNodes.length) {
+            const details = document.createElement("details");
+            const summary = document.createElement("summary");
+            const status = document.createElement("span");
+            const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            const panel = document.createElement("div");
+            details.open = this.expandedThinking.has(key);
+            details.dataset.runId = key;
+            summary.className = "chat-activity-label";
+            status.textContent = label;
+            chevron.classList.add("chat-activity-chevron");
+            chevron.setAttribute("viewBox", "0 0 24 24");
+            chevron.setAttribute("aria-hidden", "true");
+            chevron.innerHTML = '<path d="m9 6 6 6-6 6"></path>';
+            summary.append(chevron, status);
+            panel.className = "chat-activity-panel";
+            panel.append(entries);
+            summary.addEventListener("click", (event) => {
+                event.preventDefault();
+                const open = !this.expandedThinking.has(key);
+                if (open) this.expandedThinking.add(key);
+                else this.expandedThinking.delete(key);
+                this.animateDisclosure(details, panel, open);
+            });
+            details.append(summary, panel);
+            container.append(details);
+
+            if (active) {
+                const latest = document.createElement("div");
+                latest.className = "chat-activity-latest";
+                const task = tasks.at(-1);
+                latest.textContent = updates.at(-1)?.text || (task ? this.toolMessage(task.name.slice(5), task.status === "complete"
+                    ? "Completed" : task.status === "error" ? "Failed" : "Running") : "");
+                if (latest.textContent) container.append(latest);
+            }
+        } else {
+            const status = document.createElement("span");
+            status.className = "chat-activity-label";
+            status.textContent = label;
+            container.append(status);
+        }
+
+        return container;
     }
 
-    activityRow(activity, tasks = [], steps = []) {
+    activityRow(activity) {
         const row = document.createElement("li");
-        const label = document.createElement("span");
-
         row.className = "chat-activity";
-        row.classList.toggle("is-active", activity.active);
-        label.className = "chat-activity-label";
-        label.textContent = activity.active ? activity.elapsed ? `Working for ${activity.elapsed}` : "Working…"
-            : `Worked for ${activity.elapsed}`;
-        row.append(label);
-
-        if (tasks.length || steps.length) {
-            const details = this.thinkingDetails(activity.messageId);
-            details.append(this.toolSteps(tasks, steps));
-            row.append(details);
-        }
-
-        if (activity.active) {
-            const bubble = document.createElement("div");
-            const first = document.createElement("span");
-            const second = document.createElement("span");
-            bubble.className = "chat-message-bubble chat-message-loading";
-            bubble.style.setProperty("--loading-elapsed", `${activity.startedAt - Date.now()}ms`);
-            bubble.setAttribute("role", "status");
-            bubble.setAttribute("aria-label", "Generating response");
-            bubble.append(first, second);
-            row.append(bubble);
-        }
-
+        row.append(this.activityView(activity.messageId, activity));
+        if (activity.active) row.append(this.loadingBubble(activity));
         return row;
     }
 
-    updateActivity(activity) {
-        const label = this.querySelector(".chat-activity.is-active .chat-activity-label");
+    loadingBubble(activity) {
+        const bubble = document.createElement("div");
+        bubble.className = "chat-message-bubble chat-message-loading";
+        bubble.style.setProperty("--loading-elapsed", `${activity.startedAt - Date.now()}ms`);
+        bubble.setAttribute("role", "status");
+        bubble.setAttribute("aria-label", "Generating response");
+        bubble.append(document.createElement("span"), document.createElement("span"));
+        return bubble;
+    }
 
-        if (label && activity?.active) label.textContent = activity.elapsed ? `Working for ${activity.elapsed}` : "Working…";
+    updateActivity(activity) {
+        const label = this.querySelector(".chat-run-activity.is-active .chat-activity-label span, .chat-run-activity.is-active > .chat-activity-label");
+
+        if (label && activity?.active) label.textContent = "Working";
     }
 
     render({ open, chatMessages, messageTasks, historyLoading, historyError, activity, sendWidgetMessage }) {
@@ -332,43 +480,59 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             appendText();
             const attachments = this.messageArtifacts(message.artifacts);
             if (attachments.length && window.nimArtifact) body.append(window.nimArtifact.list(attachments));
-            const toolSteps = !isUser && message.reply_to_id
-                && messages.find((item) => item.content?.role === "agent" && item.reply_to_id === message.reply_to_id)?.id === message.id
-                ? tasksFor(message.reply_to_id) : [];
-            if (thinking || toolSteps.length) {
-                const details = this.thinkingDetails(message.reply_to_id || message.id);
-                const reasoning = document.createElement("div");
-                reasoning.className = "chat-message-text";
-                reasoning.innerHTML = rendered.thinking;
-                for (const link of reasoning.querySelectorAll("a")) {
-                    link.target = "_blank";
-                    link.rel = "noopener noreferrer";
+            if (!isUser) {
+                const run = activity?.messageId === message.reply_to_id ? activity : null;
+                const taskSteps = tasksFor(message.id);
+                const reasoning = Array.isArray(messageContent)
+                    ? messageContent.filter((part) => part?.type === "thinking").map((part) => part.thinking) : [];
+                const history = steps.get(message.reply_to_id) || [];
+                const status = run || { incomplete: !messageContent, elapsed: messageContent
+                    ? this.activityElapsed(message, chatMessages.get(message.reply_to_id)) : "" };
+                const hasHistory = history.some((step) => step?.role === "agent" && Array.isArray(step.content)
+                    && step.content.some((part) => part?.type === "thinking" && part.thinking));
+
+                if (run || taskSteps.length || reasoning.length || hasHistory) {
+                    body.append(this.activityView(message.reply_to_id || message.id, status, taskSteps, history, reasoning));
                 }
-                if (reasoning.textContent.trim() || reasoning.querySelector("img")) details.append(reasoning);
-                if (toolSteps.length) details.append(this.toolSteps(toolSteps));
-                body.append(details);
             }
-            if (bubble.childNodes.length) body.append(bubble);
-            body.append(metadata);
+            if (!isUser && !messageContent && !(activity?.active && activity.messageId === message.reply_to_id)) {
+                const text = document.createElement("div");
+                text.className = "chat-message-text";
+                text.textContent = "Response incomplete.";
+                bubble.append(text);
+            }
+
+            const generating = !isUser && !messageContent && activity?.active && activity.messageId === message.reply_to_id;
+            if (generating) {
+                body.classList.add("is-generating");
+                body.append(this.loadingBubble(activity));
+            } else {
+                if (bubble.childNodes.length) body.append(bubble);
+                body.append(metadata);
+            }
             row.append(body);
             rows.append(row);
 
-            if (activity?.messageId === message.id) {
-                const hasReply = messages.some((item) => item.content?.role === "agent" && item.reply_to_id === message.id);
-                rows.append(this.activityRow(activity, hasReply ? [] : tasksFor(message.id), hasReply ? [] : steps.get(message.id) || []));
-            } else if (isUser && tasksFor(message.id).length && !messages.some((item) => item.content?.role === "agent" && item.reply_to_id === message.id)) {
-                const activity = document.createElement("li");
-                const details = this.thinkingDetails(message.id);
-                activity.className = "chat-activity";
-                details.append(this.toolSteps(tasksFor(message.id), steps.get(message.id) || []));
-                activity.append(details);
-                rows.append(activity);
+            if (activity?.messageId === message.id
+                && !messages.some((item) => item.content?.role === "agent" && item.reply_to_id === message.id)) {
+                rows.append(this.activityRow(activity));
             }
         }
 
         if (activity && !activity.messageId) rows.append(this.activityRow(activity));
 
+        const focused = document.activeElement?.closest("summary");
+        const focusedTask = focused?.parentElement?.dataset.taskId;
+        const focusedRun = focused?.parentElement?.dataset.runId;
+
         chatMessageList.replaceChildren(rows);
+
+        if (focusedTask || focusedRun) {
+            const target = [...chatMessageList.querySelectorAll("details")].find((detail) => focusedTask
+                ? detail.dataset.taskId === focusedTask : detail.dataset.runId === focusedRun);
+            target?.querySelector(":scope > summary")?.focus({ preventScroll: true });
+        }
+
         chatHistoryStatus.textContent = historyLoading ? "Loading history…"
             : historyError ? "Unable to load chat history." : "";
         const restoreScroll = () => {

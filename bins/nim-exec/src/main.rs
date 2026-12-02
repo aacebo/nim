@@ -47,7 +47,7 @@ async fn main() -> nim::error::Result<()> {
 
 #[tracing::instrument(skip(ctx, shutdown))]
 async fn messages(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>) -> nim::error::Result<()> {
-    let mut messages: nim::signals::Stream = ctx.signals().subscribe("nim.message.interpretation.completed").await?;
+    let mut messages = ctx.signals().subscribe("nim.message.interpretation.completed").await?;
 
     loop {
         let req = tokio::select! {
@@ -67,9 +67,14 @@ async fn messages(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>
 
             tracing::info!("[{subject}] -> processing...");
 
-            ctx.signals().publish("nim.message.response.started", &signal.content).await?;
+            let signal: nim::signals::Signal<nim::state::Message> = signal.to_signal()?;
 
-            let res = routes::message::interpretation::completed::run(ctx.clone(), signal.to_signal()?)
+            if !matches!(&signal.content.content, nim::chat::ChatMessage::User(_)) {
+                ctx.ack().await?;
+                return Ok(());
+            }
+
+            let res = routes::message::interpretation::completed::run(ctx.clone(), signal.clone())
                 .in_current_span()
                 .await;
 

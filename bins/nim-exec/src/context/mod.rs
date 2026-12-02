@@ -157,14 +157,37 @@ async fn on_tool_response(
 
     let ended_at = chrono::Utc::now();
     let (subject, status) = match result {
-        Ok(_) => (
-            "nim.message.task.completed",
-            nim::state::TaskStatus::Complete {
-                output: None,
-                started_at,
-                ended_at,
-            },
-        ),
+        Ok(content) => {
+            let output = match content {
+                nim::chat::ChatMessageContent::String(text) => {
+                    nim::state::TaskOutput::Object(nim::state::TaskContent::Text { text })
+                }
+                nim::chat::ChatMessageContent::Parts(parts) => nim::state::TaskOutput::Array(
+                    parts
+                        .into_iter()
+                        .map(|part| match part {
+                            nim::chat::ChatMessageContentPart::Text { text } => Ok(nim::state::TaskContent::Text { text }),
+                            nim::chat::ChatMessageContentPart::Json { json } => Ok(nim::state::TaskContent::Json { json }),
+                            part => Ok(nim::state::TaskContent::Json {
+                                json: serde_json::to_value(part)?,
+                            }),
+                        })
+                        .collect::<nim::error::Result<_>>()?,
+                ),
+                content => nim::state::TaskOutput::Object(nim::state::TaskContent::Json {
+                    json: serde_json::to_value(content)?,
+                }),
+            };
+
+            (
+                "nim.message.task.completed",
+                nim::state::TaskStatus::Complete {
+                    output: Some(output),
+                    started_at,
+                    ended_at,
+                },
+            )
+        }
         Err(error) => (
             "nim.message.task.failed",
             nim::state::TaskStatus::Error {

@@ -4,7 +4,7 @@ pub struct DateTime;
 
 impl Tool for DateTime {
     type Error = nim_error::Diagnostic;
-    type Args = ();
+    type Args = serde_json::Value;
 
     fn name(&self) -> &'static str {
         "date_time"

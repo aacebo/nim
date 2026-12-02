@@ -89,7 +89,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             : { month: "short", day: "numeric" });
     }
 
-    toolSteps(steps, includeThinking = false) {
+    toolSteps(steps, includeThinking = false, active = false) {
         const list = document.createElement("div");
         list.className = "chat-tool-steps";
         const results = new Map(steps.filter((step) => step?.role === "tool").map((step) => [step.tool_call_id, step.content]));
@@ -107,16 +107,49 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
 
             for (const call of step?.tool_calls || []) {
                 const row = document.createElement("div");
+                const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+                const label = document.createElement("span");
                 const result = results.get(call.id);
                 const text = typeof result === "string" ? result : this.messageText(result);
-                const status = !results.has(call.id) ? "Running" : text.startsWith("Tool failed:") ? "Failed" : "Completed";
+                const failed = results.has(call.id) && text.startsWith("Tool failed:");
+                const name = typeof call.name === "string" ? call.name.replaceAll("_", " ") : "tool";
+                const action = call.name === "date_time" ? "current date and time" : name;
+                const status = !results.has(call.id) ? active ? "Running" : "Result unavailable"
+                    : failed ? "Failed" : "Completed";
+
                 row.className = "chat-tool-step";
-                row.textContent = `${status}: ${call.name}`;
+                icon.setAttribute("viewBox", "0 0 24 24");
+                icon.setAttribute("aria-hidden", "true");
+                icon.innerHTML = call.name === "date_time"
+                    ? '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path>'
+                    : '<path d="M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5l-2.5 2-2-2z"></path>';
+                label.textContent = call.name === "date_time" && status === "Completed" ? "Checked the current date and time"
+                    : call.name === "date_time" && status === "Running" ? "Checking the current date and time"
+                    : call.name === "date_time" && status === "Failed" ? "Failed to check the current date and time"
+                    : status === "Completed" ? `Used ${action}`
+                    : status === "Running" ? `Using ${action}`
+                    : status === "Failed" ? `Failed to use ${action}` : `Result unavailable: ${action}`;
+                row.append(icon, label);
                 list.append(row);
             }
         }
 
         return list;
+    }
+
+    thinkingDetails(key) {
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        details.className = "chat-message-thinking";
+        details.open = this.expandedThinking.has(key);
+        summary.textContent = "Thinking";
+        summary.addEventListener("click", () => {
+            if (details.open) this.expandedThinking.delete(key);
+            else this.expandedThinking.add(key);
+        });
+        details.append(summary);
+
+        return details;
     }
 
     activityRow(activity, steps = []) {
@@ -131,11 +164,8 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         row.append(label);
 
         if (steps.length) {
-            const details = document.createElement("details");
-            const summary = document.createElement("summary");
-            details.className = "chat-message-thinking";
-            summary.textContent = "Thinking";
-            details.append(summary, this.toolSteps(steps, true));
+            const details = this.thinkingDetails(activity.messageId);
+            details.append(this.toolSteps(steps, true, activity.active));
             row.append(details);
         }
 
@@ -283,25 +313,18 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             appendText();
             const attachments = this.messageArtifacts(message.artifacts);
             if (attachments.length && window.nimArtifact) body.append(window.nimArtifact.list(attachments));
-            const toolSteps = !isUser && message.reply_to_id ? steps.get(message.reply_to_id) || [] : [];
+            const toolSteps = !isUser && message.reply_to_id
+                && messages.find((item) => item.content?.role === "agent" && item.reply_to_id === message.reply_to_id)?.id === message.id
+                ? steps.get(message.reply_to_id) || [] : [];
             if (thinking || toolSteps.length) {
-                const details = document.createElement("details");
-                const summary = document.createElement("summary");
+                const details = this.thinkingDetails(message.reply_to_id || message.id);
                 const reasoning = document.createElement("div");
-                details.className = "chat-message-thinking";
-                details.open = this.expandedThinking.has(message.id);
-                details.addEventListener("toggle", () => {
-                    if (details.open) this.expandedThinking.add(message.id);
-                    else this.expandedThinking.delete(message.id);
-                });
-                summary.textContent = "Thinking";
                 reasoning.className = "chat-message-text";
                 reasoning.innerHTML = rendered.thinking;
                 for (const link of reasoning.querySelectorAll("a")) {
                     link.target = "_blank";
                     link.rel = "noopener noreferrer";
                 }
-                details.append(summary);
                 if (reasoning.textContent.trim() || reasoning.querySelector("img")) details.append(reasoning);
                 if (toolSteps.length) details.append(this.toolSteps(toolSteps));
                 body.append(details);
@@ -313,12 +336,9 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             if (activity?.messageId === message.id) rows.append(this.activityRow(activity, messages.some((item) => item.content?.role === "agent" && item.reply_to_id === message.id) ? [] : steps.get(message.id) || []));
             else if (isUser && steps.get(message.id)?.length && !messages.some((item) => item.content?.role === "agent" && item.reply_to_id === message.id)) {
                 const activity = document.createElement("li");
-                const details = document.createElement("details");
-                const summary = document.createElement("summary");
+                const details = this.thinkingDetails(message.id);
                 activity.className = "chat-activity";
-                details.className = "chat-message-thinking";
-                summary.textContent = "Thinking";
-                details.append(summary, this.toolSteps(steps.get(message.id)));
+                details.append(this.toolSteps(steps.get(message.id), true));
                 activity.append(details);
                 rows.append(activity);
             }

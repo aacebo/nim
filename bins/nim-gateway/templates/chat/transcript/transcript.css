@@ -325,4 +325,6 @@ nim-chat-transcript {
 }
 
 .chat-tool-steps { display: grid; gap: 8px; margin-top: 8px; color: #8c98a9; }
-.chat-tool-step { overflow-wrap: anywhere; }
+.chat-tool-step { display: flex; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; }
+.chat-tool-step svg { width: 15px; height: 15px; flex: 0 0 15px; margin-top: 2px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.chat-tool-step span { min-width: 0; }

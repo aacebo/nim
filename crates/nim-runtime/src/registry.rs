@@ -58,6 +58,27 @@ impl ToolRegistry {
         Ok(())
     }
 
+    pub fn list(&self) -> nim_error::Result<Vec<nim_chat::Tool>> {
+        let Ok(entries) = self.entries.read() else {
+            return Err(nim_error::Diagnostic::message(
+                "could not aquire write lock for tool registry",
+            ));
+        };
+
+        Ok(entries
+            .clone()
+            .into_iter()
+            .map(|(name, tool)| nim_chat::Tool {
+                name: name.to_string(),
+                description: Some(tool.description()),
+                params: match tool.parameters() {
+                    serde_json::Value::Object(v) => v,
+                    _ => serde_json::Map::new(),
+                },
+            })
+            .collect())
+    }
+
     pub fn get(&self, name: &str) -> nim_error::Result<Arc<dyn ToolErased>> {
         let entries = self
             .entries

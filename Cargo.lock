@@ -2956,6 +2956,7 @@ dependencies = [
  "nim-signals",
  "nim-state",
  "nim-store",
+ "schemars",
  "serde",
  "serde_json",
  "serde_valid",

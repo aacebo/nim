@@ -52,6 +52,7 @@ impl Context {
             nim::runtime::Builder::new()
                 .postgres(pool.clone())
                 .signals(signals.clone())
+                .builtin()?
                 .try_build()?,
         );
 

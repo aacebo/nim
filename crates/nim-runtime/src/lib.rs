@@ -4,6 +4,7 @@ mod pipelines;
 mod registry;
 mod render;
 mod tool;
+pub mod tools;
 
 pub use adapter::*;
 pub use contexts::*;
@@ -32,6 +33,16 @@ pub struct Runtime {
 impl Runtime {
     pub fn pipelines(&self) -> Pipelines {
         Pipelines::new(Context::from_runtime(self))
+    }
+
+    pub fn tools(&self) -> nim_error::Result<Vec<nim_chat::Tool>> {
+        self.tools.list()
+    }
+
+    pub async fn call<T: serde::Serialize>(&self, name: &str, args: T) -> nim_error::Result<nim_chat::ChatMessageContent> {
+        let tool = self.tools.get(name)?;
+        let ctx = Context::from_runtime(self);
+        tool.call(&ctx, serde_json::to_value(args)?).await
     }
 }
 
@@ -76,6 +87,11 @@ impl Builder {
 
     pub fn adapter<T: Adapter + 'static>(mut self, adapter: T) -> nim_error::Result<Self> {
         self.adapters.register(adapter)?;
+        Ok(self)
+    }
+
+    pub fn builtin(mut self) -> nim_error::Result<Self> {
+        self.tools.register(tools::DateTime)?;
         Ok(self)
     }
 

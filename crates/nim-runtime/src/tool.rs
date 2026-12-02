@@ -1,15 +1,15 @@
-use crate::ModelContext;
+use crate::Context;
 
 pub trait Tool: Send + Sync {
     type Error: nim_error::IntoDiagnostic;
-    type Args: for<'a> serde::Deserialize<'a> + serde_valid::Validate + Send;
+    type Args: for<'a> serde::Deserialize<'a> + Send;
 
     fn name(&self) -> &'static str;
     fn description(&self) -> String;
     fn parameters(&self) -> serde_json::Value;
     fn call(
         &self,
-        ctx: &ModelContext,
+        ctx: &Context,
         args: Self::Args,
     ) -> impl Future<Output = Result<nim_chat::ChatMessageContent, Self::Error>> + Send;
 }
@@ -21,7 +21,7 @@ pub trait ToolErased: Send + Sync {
     fn parameters(&self) -> serde_json::Value;
     fn call<'a>(
         &'a self,
-        ctx: &'a ModelContext,
+        ctx: &'a Context,
         args: serde_json::Value,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<nim_chat::ChatMessageContent>> + Send + 'a>>;
 }
@@ -37,12 +37,11 @@ impl<T: Tool> ToolErased for T {
 
     fn call<'a>(
         &'a self,
-        ctx: &'a ModelContext,
+        ctx: &'a Context,
         args: serde_json::Value,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<nim_chat::ChatMessageContent>> + Send + 'a>> {
         Box::pin(async move {
             let args = serde_json::from_value(args)?;
-            serde_valid::Validate::validate(&args)?;
             let out = T::call(self, ctx, args)
                 .await
                 .map_err(nim_error::IntoDiagnostic::into_diagnostic)?;

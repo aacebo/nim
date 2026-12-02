@@ -2,8 +2,6 @@ use nim::{signals::Signal, state::Message};
 
 use crate::SignalContext;
 
-use super::super::tools;
-
 const SIMPLE_REQUEST: &str = "a simple greeting or request that needs no reasoning";
 const MEDIUM_REQUEST: &str = "a moderately difficult task requiring some reasoning";
 const COMPLEX_REQUEST: &str = "a highly complex task requiring extensive reasoning";
@@ -75,7 +73,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
     let mut chat = nim::chat::Chat {
         messages: history,
         documents,
-        tools: tools::definitions()?,
+        tools: ctx.runtime().tools()?,
         thinking,
         ..Default::default()
     };
@@ -151,15 +149,8 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         chat.messages.push(step);
 
         for call in calls {
-            let result = match tools::execute(&call) {
-                Ok(widget) => {
-                    if let Some(widget) = widget {
-                        parts.push(widget.clone());
-                        nim::chat::ChatMessageContent::Parts(vec![widget])
-                    } else {
-                        nim::chat::ChatMessageContent::String("Tool completed successfully.".into())
-                    }
-                }
+            let result = match ctx.runtime().call(&call.name, call.args).await {
+                Ok(content) => content,
                 Err(error) => nim::chat::ChatMessageContent::String(format!("Tool failed: {error}")),
             };
 

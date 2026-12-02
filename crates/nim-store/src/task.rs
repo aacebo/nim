@@ -442,6 +442,7 @@ impl<'a> MessageTasksStorage<'a> {
             SELECT
                 message_id,
                 task_id,
+                external_id,
                 created_at
             FROM messages_tasks
             WHERE message_id = $1 AND task_id = $2
@@ -454,28 +455,51 @@ impl<'a> MessageTasksStorage<'a> {
     }
 
     #[tracing::instrument(skip(self))]
+    pub async fn find_by_external_id(
+        &self,
+        message_id: uuid::Uuid,
+        external_id: &str,
+    ) -> Result<Option<types::MessageTaskRow>, sqlx::Error> {
+        sqlx::query_as(
+            r#"
+            SELECT message_id, task_id, external_id, created_at
+            FROM messages_tasks
+            WHERE message_id = $1 AND external_id = $2
+            "#,
+        )
+        .bind(message_id)
+        .bind(external_id)
+        .fetch_optional(self.pool)
+        .await
+    }
+
+    #[tracing::instrument(skip(self))]
     pub async fn create(&self, value: types::MessageTaskRow) -> Result<types::MessageTaskRow, sqlx::Error> {
         let row = sqlx::query_as(
             r#"
             INSERT INTO messages_tasks (
                 message_id,
                 task_id,
+                external_id,
                 created_at
             )
             VALUES (
                 $1,
                 $2,
-                $3
+                $3,
+                $4
             )
             ON CONFLICT DO NOTHING
             RETURNING
                 message_id,
                 task_id,
+                external_id,
                 created_at
             "#,
         )
         .bind(value.message_id)
         .bind(value.task_id)
+        .bind(value.external_id)
         .bind(value.created_at)
         .fetch_optional(self.pool)
         .await?;

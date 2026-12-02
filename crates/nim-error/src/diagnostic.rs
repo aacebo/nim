@@ -2,11 +2,12 @@ use std::sync::Arc;
 
 use crate::{IntoDiagnostic, Source};
 
+#[derive(Clone)]
 pub struct Diagnostic {
     _span: tracing::Span,
     _source: Source,
     _location: &'static std::panic::Location<'static>,
-    _backtrace: std::backtrace::Backtrace,
+    _backtrace: Arc<std::backtrace::Backtrace>,
     _fields: serde_json::Map<String, serde_json::Value>,
     _children: Vec<Self>,
 }
@@ -18,7 +19,7 @@ impl Diagnostic {
             _span: tracing::Span::current(),
             _source: Source::None,
             _location: std::panic::Location::caller(),
-            _backtrace: std::backtrace::Backtrace::capture(),
+            _backtrace: Arc::new(std::backtrace::Backtrace::capture()),
             _fields: Default::default(),
             _children: Vec::new(),
         }
@@ -30,7 +31,7 @@ impl Diagnostic {
             _span: tracing::Span::current(),
             _source: Source::Message(message.to_string()),
             _location: std::panic::Location::caller(),
-            _backtrace: std::backtrace::Backtrace::capture(),
+            _backtrace: Arc::new(std::backtrace::Backtrace::capture()),
             _fields: Default::default(),
             _children: Vec::new(),
         }
@@ -42,7 +43,7 @@ impl Diagnostic {
             _span: tracing::Span::current(),
             _source: Source::Error(Arc::new(error)),
             _location: std::panic::Location::caller(),
-            _backtrace: std::backtrace::Backtrace::capture(),
+            _backtrace: Arc::new(std::backtrace::Backtrace::capture()),
             _fields: Default::default(),
             _children: Vec::new(),
         }

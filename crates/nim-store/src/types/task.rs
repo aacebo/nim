@@ -35,6 +35,7 @@ pub struct ChatTaskRow {
 pub struct MessageTaskRow {
     pub message_id: uuid::Uuid,
     pub task_id: uuid::Uuid,
+    pub external_id: Option<String>,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 

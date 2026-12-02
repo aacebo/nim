@@ -161,10 +161,14 @@ impl Context {
                             // Response
                             "nim.message.response.started".into(),
                             "nim.message.response.delta".into(),
-                            "nim.message.response.tool_call".into(),
                             "nim.message.response.completed".into(),
                             "nim.message.response.failed".into(),
                             "nim.message.response.cancelled".into(),
+                            // Tasks
+                            "nim.message.task.created".into(),
+                            "nim.message.task.started".into(),
+                            "nim.message.task.completed".into(),
+                            "nim.message.task.failed".into(),
                         ],
                         ..Default::default()
                     },
@@ -173,8 +177,6 @@ impl Context {
             },
         )
         .await?;
-
-        update_message_consumers(&config.nats_url).await?;
 
         let signals = std::sync::Arc::new(signals);
         let runtime = std::sync::Arc::new(
@@ -200,48 +202,4 @@ impl std::ops::Deref for Context {
     fn deref(&self) -> &Self::Target {
         &self.config
     }
-}
-
-async fn update_message_consumers(nats_url: &str) -> nim::error::Result<()> {
-    let client = nim::signals::NatsConnectOptions::new().connect(nats_url).await?;
-
-    for (name, subject) in [("gateway", "nim.message.>"), ("exec", "nim.message.interpretation.completed")] {
-        let response = client
-            .request(format!("$JS.API.CONSUMER.INFO.MESSAGES.{name}"), Vec::new().into())
-            .await?;
-        let info: serde_json::Value = serde_json::from_slice(&response.payload)?;
-
-        if let Some(error) = info.get("error") {
-            if error.get("code").and_then(serde_json::Value::as_u64) == Some(404) {
-                continue;
-            }
-
-            return Err(nim::error::Diagnostic::message(error.to_string()));
-        }
-
-        let mut consumer = info
-            .get("config")
-            .cloned()
-            .ok_or_else(|| nim::error::Diagnostic::message("consumer config missing"))?;
-
-        if consumer.get("filter_subject").and_then(serde_json::Value::as_str) == Some(subject) {
-            continue;
-        }
-
-        consumer["filter_subject"] = subject.into();
-        let request = serde_json::json!({ "stream_name": "MESSAGES", "config": consumer, "action": "update" });
-        let response = client
-            .request(
-                format!("$JS.API.CONSUMER.CREATE.MESSAGES.{name}"),
-                serde_json::to_vec(&request)?.into(),
-            )
-            .await?;
-        let result: serde_json::Value = serde_json::from_slice(&response.payload)?;
-
-        if let Some(error) = result.get("error") {
-            return Err(nim::error::Diagnostic::message(error.to_string()));
-        }
-    }
-
-    Ok(())
 }

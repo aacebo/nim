@@ -53,7 +53,11 @@ impl Context {
                 .postgres(pool.clone())
                 .signals(signals.clone())
                 .builtin()?
-                .adapter(nim::runtime::CustomAdapter::new())?
+                .adapter(
+                    nim::runtime::CustomAdapter::new()
+                        .on_tool_call(on_tool_call)
+                        .on_tool_response(on_tool_response),
+                )?
                 .try_build()?,
         );
 
@@ -73,4 +77,116 @@ impl std::ops::Deref for Context {
     fn deref(&self) -> &Self::Target {
         &self.config
     }
+}
+
+async fn on_tool_call(ctx: nim::runtime::ChatContext, call: nim::chat::ToolCall) -> nim::error::Result<()> {
+    let tasks = ctx.services().tasks();
+    let existing = tasks.find_by_message_external_id(*ctx.message_id(), &call.id).await?;
+
+    let (task, created) = match existing {
+        Some(task) => (task, false),
+        None => {
+            let task = tasks
+                .create(nim::state::TaskCreate {
+                    name: format!("tool.{}", call.name),
+                    parent_id: None,
+                    source: nim::state::Source::System,
+                })
+                .await?;
+
+            match tasks.link_message(*ctx.message_id(), task.id, Some(call.id.clone())).await {
+                Ok(_) => (task, true),
+                Err(error) => {
+                    tasks.delete(task.id).await?;
+
+                    match tasks.find_by_message_external_id(*ctx.message_id(), &call.id).await? {
+                        Some(task) => (task, false),
+                        None => return Err(error),
+                    }
+                }
+            }
+        }
+    };
+
+    if created {
+        ctx.signals()
+            .publish("nim.message.task.created", (ctx.message_id(), &task))
+            .await?;
+    }
+
+    if !matches!(task.status, nim::state::TaskStatus::Pending) {
+        return Ok(());
+    }
+
+    let task = ctx
+        .services()
+        .tasks()
+        .update(
+            task.id,
+            nim::state::TaskUpdate {
+                status: Some(nim::state::TaskStatus::Started {
+                    output: None,
+                    started_at: chrono::Utc::now(),
+                }),
+                ..Default::default()
+            },
+        )
+        .await?;
+
+    ctx.signals()
+        .publish("nim.message.task.started", (ctx.message_id(), &task))
+        .await?;
+    Ok(())
+}
+
+async fn on_tool_response(
+    ctx: nim::runtime::ChatContext,
+    call: nim::chat::ToolCall,
+    result: nim::error::Result<nim::chat::ChatMessageContent>,
+) -> nim::error::Result<()> {
+    let task = ctx
+        .services()
+        .tasks()
+        .find_by_message_external_id(*ctx.message_id(), &call.id)
+        .await?
+        .ok_or_else(|| nim::error::Diagnostic::message("tool task not found"))?;
+
+    let nim::state::TaskStatus::Started { started_at, .. } = task.status else {
+        return Ok(());
+    };
+
+    let ended_at = chrono::Utc::now();
+    let (subject, status) = match result {
+        Ok(_) => (
+            "nim.message.task.completed",
+            nim::state::TaskStatus::Complete {
+                output: None,
+                started_at,
+                ended_at,
+            },
+        ),
+        Err(error) => (
+            "nim.message.task.failed",
+            nim::state::TaskStatus::Error {
+                reason: error.to_string(),
+                started_at,
+                ended_at,
+            },
+        ),
+    };
+
+    let task = ctx
+        .services()
+        .tasks()
+        .update(
+            task.id,
+            nim::state::TaskUpdate {
+                status: Some(status),
+                ..Default::default()
+            },
+        )
+        .await?;
+
+    ctx.signals().publish(subject, (ctx.message_id(), &task)).await?;
+    Ok(())
 }

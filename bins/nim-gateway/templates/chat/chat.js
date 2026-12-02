@@ -32,6 +32,12 @@ customElements.define("nim-chat", class extends HTMLElement {
         const initialChat = initialChatView?.chat ?? null;
         const initialMessages = initialChatView?.messages ?? [];
         const chatMessages = new Map(initialMessages.map((message) => [message.id, message]));
+        const messageTasks = new Map();
+
+        for (const message of initialMessages) {
+            for (const task of message.tasks || []) mergeMessageTask(message.id, task);
+        }
+
         const signalDecoder = new TextDecoder();
         const historyLimit = 100;
         const reasoningBackground = "radial-gradient(ellipse var(--orb-hue-inner-x, 50vmax) var(--orb-hue-inner-y, 50vmax) at var(--orb-center-x, 50%) var(--orb-center-y, 50%), rgb(15 58 126 / 42%), transparent), #02070f";
@@ -312,6 +318,27 @@ customElements.define("nim-chat", class extends HTMLElement {
             }
         }
 
+        function mergeMessageTask(messageId, task) {
+            if (typeof messageId !== "string" || typeof task?.id !== "string" || typeof task.updated_at !== "string") return false;
+
+            if (!messageTasks.has(messageId)) messageTasks.set(messageId, new Map());
+
+            const tasks = messageTasks.get(messageId);
+            const previous = tasks.get(task.id);
+
+            if (previous) {
+                const previousTime = Date.parse(previous.updated_at);
+                const taskTime = Date.parse(task.updated_at);
+                const previousFraction = (previous.updated_at.match(/\.(\d+)/)?.[1] || "").padEnd(9, "0");
+                const taskFraction = (task.updated_at.match(/\.(\d+)/)?.[1] || "").padEnd(9, "0");
+
+                if (previousTime > taskTime || previousTime === taskTime && previousFraction >= taskFraction) return false;
+            }
+
+            tasks.set(task.id, task);
+            return true;
+        }
+
         function mergeChatMessage(message) {
             if (!chatId || message?.chat_id !== chatId || typeof message.id !== "string"
                 || typeof message.created_at !== "string" || !Number.isInteger(message.version)) {
@@ -319,9 +346,12 @@ customElements.define("nim-chat", class extends HTMLElement {
             }
 
             const previous = chatMessages.get(message.id);
+            let tasksChanged = false;
+
+            for (const task of message.tasks || []) tasksChanged = mergeMessageTask(message.id, task) || tasksChanged;
 
             if (previous && previous.version >= message.version) {
-                return false;
+                return tasksChanged;
             }
 
             chatMessages.set(message.id, message);
@@ -336,7 +366,7 @@ customElements.define("nim-chat", class extends HTMLElement {
                 void loadArtifactView().then(renderChatTranscript).catch(() => {});
             }
             transcript.render({
-                open: isChatOpen(), chatMessages, historyLoading, historyError, activity, sendWidgetMessage,
+                open: isChatOpen(), chatMessages, messageTasks, historyLoading, historyError, activity, sendWidgetMessage,
             });
         }
 
@@ -386,6 +416,14 @@ customElements.define("nim-chat", class extends HTMLElement {
                 const signal = JSON.parse(payload);
                 if (signal?.subject?.startsWith("nim.artifact.")) {
                     handleArtifactEvent(signal);
+                    return;
+                }
+
+                if (signal?.subject?.startsWith("nim.message.task.")) {
+                    const [messageId, task] = signal.content || [];
+
+                    if (mergeMessageTask(messageId, task) && chatMessages.has(messageId)) renderChatTranscript();
+
                     return;
                 }
 

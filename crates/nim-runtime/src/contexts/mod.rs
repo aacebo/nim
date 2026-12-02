@@ -1,5 +1,7 @@
+mod chat;
 mod model;
 
+pub use chat::*;
 pub use model::*;
 
 use crate::{AdapterRegistry, ModelRegistry, Pipelines, Runtime, ToolRegistry};

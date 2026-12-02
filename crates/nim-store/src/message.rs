@@ -37,6 +37,22 @@ impl<'a> MessageStorage<'a> {
                     JOIN artifacts ON artifacts.id = messages_artifacts.artifact_id
                     WHERE messages_artifacts.message_id = messages.id
                 ), '[]'::jsonb) AS artifacts,
+                COALESCE((
+                    SELECT array_agg(
+                        jsonb_build_object(
+                            'id', tasks.id,
+                            'name', tasks.name,
+                            'source', tasks.source,
+                            'status', tasks.status,
+                            'external_id', messages_tasks.external_id,
+                            'created_at', tasks.created_at,
+                            'updated_at', tasks.updated_at
+                        ) ORDER BY messages_tasks.created_at, tasks.id
+                    )
+                    FROM messages_tasks
+                    JOIN tasks ON tasks.id = messages_tasks.task_id
+                    WHERE messages_tasks.message_id = messages.id
+                ), ARRAY[]::jsonb[]) AS tasks,
                 summary,
                 embedding,
                 confidence,
@@ -79,6 +95,22 @@ impl<'a> MessageStorage<'a> {
                     JOIN artifacts ON artifacts.id = messages_artifacts.artifact_id
                     WHERE messages_artifacts.message_id = messages.id
                 ), '[]'::jsonb) AS artifacts,
+                COALESCE((
+                    SELECT array_agg(
+                        jsonb_build_object(
+                            'id', tasks.id,
+                            'name', tasks.name,
+                            'source', tasks.source,
+                            'status', tasks.status,
+                            'external_id', messages_tasks.external_id,
+                            'created_at', tasks.created_at,
+                            'updated_at', tasks.updated_at
+                        ) ORDER BY messages_tasks.created_at, tasks.id
+                    )
+                    FROM messages_tasks
+                    JOIN tasks ON tasks.id = messages_tasks.task_id
+                    WHERE messages_tasks.message_id = messages.id
+                ), ARRAY[]::jsonb[]) AS tasks,
                 summary,
                 embedding,
                 confidence,
@@ -135,6 +167,22 @@ impl<'a> MessageStorage<'a> {
                     JOIN artifacts ON artifacts.id = messages_artifacts.artifact_id
                     WHERE messages_artifacts.message_id = messages.id
                 ), '[]'::jsonb) AS artifacts,
+                COALESCE((
+                    SELECT array_agg(
+                        jsonb_build_object(
+                            'id', tasks.id,
+                            'name', tasks.name,
+                            'source', tasks.source,
+                            'status', tasks.status,
+                            'external_id', messages_tasks.external_id,
+                            'created_at', tasks.created_at,
+                            'updated_at', tasks.updated_at
+                        ) ORDER BY messages_tasks.created_at, tasks.id
+                    )
+                    FROM messages_tasks
+                    JOIN tasks ON tasks.id = messages_tasks.task_id
+                    WHERE messages_tasks.message_id = messages.id
+                ), ARRAY[]::jsonb[]) AS tasks,
                 summary,
                 embedding,
                 confidence,
@@ -185,6 +233,22 @@ impl<'a> MessageStorage<'a> {
                     JOIN artifacts ON artifacts.id = messages_artifacts.artifact_id
                     WHERE messages_artifacts.message_id = messages.id
                 ), '[]'::jsonb) AS artifacts,
+                COALESCE((
+                    SELECT array_agg(
+                        jsonb_build_object(
+                            'id', tasks.id,
+                            'name', tasks.name,
+                            'source', tasks.source,
+                            'status', tasks.status,
+                            'external_id', messages_tasks.external_id,
+                            'created_at', tasks.created_at,
+                            'updated_at', tasks.updated_at
+                        ) ORDER BY messages_tasks.created_at, tasks.id
+                    )
+                    FROM messages_tasks
+                    JOIN tasks ON tasks.id = messages_tasks.task_id
+                    WHERE messages_tasks.message_id = messages.id
+                ), ARRAY[]::jsonb[]) AS tasks,
                 summary,
                 embedding,
                 confidence,
@@ -247,6 +311,22 @@ impl<'a> MessageStorage<'a> {
                     JOIN artifacts ON artifacts.id = messages_artifacts.artifact_id
                     WHERE messages_artifacts.message_id = messages.id
                 ), '[]'::jsonb) AS artifacts,
+                COALESCE((
+                    SELECT array_agg(
+                        jsonb_build_object(
+                            'id', tasks.id,
+                            'name', tasks.name,
+                            'source', tasks.source,
+                            'status', tasks.status,
+                            'external_id', messages_tasks.external_id,
+                            'created_at', tasks.created_at,
+                            'updated_at', tasks.updated_at
+                        ) ORDER BY messages_tasks.created_at, tasks.id
+                    )
+                    FROM messages_tasks
+                    JOIN tasks ON tasks.id = messages_tasks.task_id
+                    WHERE messages_tasks.message_id = messages.id
+                ), ARRAY[]::jsonb[]) AS tasks,
                 summary,
                 embedding,
                 confidence,
@@ -311,6 +391,7 @@ impl<'a> MessageStorage<'a> {
                 version,
                 content,
                 '[]'::jsonb AS artifacts,
+                ARRAY[]::jsonb[] AS tasks,
                 summary,
                 embedding,
                 confidence,
@@ -352,6 +433,7 @@ impl<'a> MessageStorage<'a> {
                 version,
                 content,
                 '[]'::jsonb AS artifacts,
+                ARRAY[]::jsonb[] AS tasks,
                 summary,
                 embedding,
                 confidence,

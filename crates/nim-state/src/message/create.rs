@@ -25,6 +25,7 @@ impl<'a> MessageService<'a> {
                 version: 0,
                 content: serde_json::to_value(&value.content)?,
                 artifacts: Default::default(),
+                tasks: Default::default(),
                 summary: None,
                 embedding: None,
                 confidence: 0.0,

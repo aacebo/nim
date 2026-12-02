@@ -82,6 +82,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
     ];
 
     let model_id: nim::ai::ModelId = "Qwen/Qwen3-1.7B-GGUF".parse()?;
+    let context = ctx.runtime().context().load(&model_id).await?.into_chat(message.id);
     let mut parts = Vec::new();
     let mut rounds = 0;
     let mut usage = nim::chat::Usage {
@@ -128,6 +129,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
 
         rounds += 1;
         let calls = assistant.tool_calls.clone();
+
         assistant.extra.insert(
             "completion".into(),
             serde_json::json!({"usage": response.usage, "stop_reason": response.stop_reason, "meta": response.meta}),
@@ -149,7 +151,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
 
         // Tool Calling
         for call in calls {
-            let result = match ctx.runtime().call(&model_id, &call).await {
+            let result = match context.call(&call).await {
                 Ok(content) => content,
                 Err(error) => nim::chat::ChatMessageContent::String(format!("Tool failed: {error}")),
             };

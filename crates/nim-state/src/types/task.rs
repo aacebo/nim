@@ -13,6 +13,47 @@ pub struct Task {
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct TaskPartial {
+    pub id: TaskId,
+    pub name: String,
+    pub source: Source,
+    #[serde(flatten)]
+    pub status: TaskStatus,
+    pub external_id: Option<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl TryFrom<serde_json::Value> for TaskPartial {
+    type Error = nim_error::Diagnostic;
+
+    fn try_from(value: serde_json::Value) -> Result<Self, Self::Error> {
+        #[derive(serde::Deserialize)]
+        struct Data {
+            id: uuid::Uuid,
+            name: String,
+            source: Source,
+            status: TaskStatus,
+            external_id: Option<String>,
+            created_at: chrono::DateTime<chrono::Utc>,
+            updated_at: chrono::DateTime<chrono::Utc>,
+        }
+
+        let value: Data = serde_json::from_value(value)?;
+
+        Ok(Self {
+            id: value.id.into(),
+            name: value.name,
+            source: value.source,
+            status: value.status,
+            external_id: value.external_id,
+            created_at: value.created_at,
+            updated_at: value.updated_at,
+        })
+    }
+}
+
 #[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TaskId(uuid::Uuid);
 
@@ -142,6 +183,7 @@ impl From<nim_store::ChatTaskRow> for ChatTask {
 pub struct MessageTask {
     pub message_id: MessageId,
     pub task_id: TaskId,
+    pub external_id: Option<String>,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
@@ -150,6 +192,7 @@ impl From<nim_store::MessageTaskRow> for MessageTask {
         Self {
             message_id: value.message_id.into(),
             task_id: value.task_id.into(),
+            external_id: value.external_id,
             created_at: value.created_at,
         }
     }

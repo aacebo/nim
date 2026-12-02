@@ -27,9 +27,11 @@ CREATE TABLE IF NOT EXISTS message_annotations (
 CREATE TABLE IF NOT EXISTS messages_tasks (
     message_id      UUID            NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
     task_id         UUID            NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    external_id     TEXT,
     created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
 
-    PRIMARY KEY (message_id, task_id)
+    PRIMARY KEY (message_id, task_id),
+    UNIQUE (message_id, external_id)
 );
 
 CREATE TABLE IF NOT EXISTS messages_artifacts (

@@ -42,15 +42,6 @@ impl Runtime {
     pub fn context(&self) -> Context {
         Context::from_runtime(self)
     }
-
-    pub async fn call(
-        &self,
-        id: &nim_ai::ModelId,
-        tool_call: &nim_chat::ToolCall,
-    ) -> nim_error::Result<nim_chat::ChatMessageContent> {
-        let ctx = Context::from_runtime(self).load(id).await?;
-        ctx.call(tool_call).await
-    }
 }
 
 pub struct Builder {

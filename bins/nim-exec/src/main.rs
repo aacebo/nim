@@ -32,13 +32,14 @@ async fn main() -> nim::error::Result<()> {
     start().await?;
 
     let (shutdown, receiver) = tokio::sync::watch::channel(false);
-    let mut worker = tokio::spawn(messages(ctx, receiver));
+    let worker = messages(ctx, receiver);
+    tokio::pin!(worker);
 
     tokio::select! {
-        result = &mut worker => result?,
+        result = &mut worker => result,
         result = stop() => {
             let _ = shutdown.send(true);
-            worker.await??;
+            worker.await?;
             result
         }
     }
@@ -68,9 +69,9 @@ async fn messages(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>
 
             ctx.signals().publish("nim.message.response.started", &signal.content).await?;
 
-            let res =
-                tokio::spawn(routes::message::interpretation::completed::run(ctx.clone(), signal.to_signal()?).in_current_span())
-                    .await?;
+            let res = routes::message::interpretation::completed::run(ctx.clone(), signal.to_signal()?)
+                .in_current_span()
+                .await;
 
             match res {
                 Ok(_) => {

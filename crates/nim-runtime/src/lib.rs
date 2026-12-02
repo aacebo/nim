@@ -39,10 +39,9 @@ impl Runtime {
         self.tools.list()
     }
 
-    pub async fn call<T: serde::Serialize>(&self, name: &str, args: T) -> nim_error::Result<nim_chat::ChatMessageContent> {
-        let tool = self.tools.get(name)?;
+    pub async fn call(&self, tool_call: &nim_chat::ToolCall) -> nim_error::Result<nim_chat::ChatMessageContent> {
         let ctx = Context::from_runtime(self);
-        tool.call(&ctx, serde_json::to_value(args)?).await
+        ctx.call(tool_call).await
     }
 }
 

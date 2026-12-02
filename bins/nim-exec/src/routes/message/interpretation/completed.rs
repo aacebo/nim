@@ -149,7 +149,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         chat.messages.push(step);
 
         for call in calls {
-            let result = match ctx.runtime().call(&call.name, call.args).await {
+            let result = match ctx.runtime().call(&call).await {
                 Ok(content) => content,
                 Err(error) => nim::chat::ChatMessageContent::String(format!("Tool failed: {error}")),
             };

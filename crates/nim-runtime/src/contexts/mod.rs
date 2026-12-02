@@ -2,6 +2,9 @@ mod model;
 
 pub use model::*;
 
+use nim_chat::*;
+use nim_error::Diagnostic;
+
 use crate::{AdapterRegistry, ModelRegistry, Pipelines, Runtime, ToolRegistry};
 
 #[derive(Clone)]
@@ -54,8 +57,56 @@ impl Context {
         ModelContext::load(id, self.clone()).await
     }
 
-    pub async fn call<T: serde::Serialize>(&self, name: &str, args: T) -> nim_error::Result<nim_chat::ChatMessageContent> {
-        let tool = self.tools.get(name)?;
-        tool.call(self, serde_json::to_value(args)?).await
+    pub async fn call(&self, tool_call: &nim_chat::ToolCall) -> nim_error::Result<nim_chat::ChatMessageContent> {
+        let tool = self.tools.get(&tool_call.name)?;
+        let out = tool.call(self, serde_json::Value::Object(tool_call.args.clone())).await?;
+        self.notify_tool_call(tool_call).await?;
+        Ok(out)
+    }
+}
+
+impl Context {
+    pub async fn notify_load(&self) -> nim_error::Result<()> {
+        self.adapters.for_each(async |adapter| adapter.on_load(self).await).await
+    }
+
+    pub async fn notify_call(&self) -> nim_error::Result<()> {
+        self.adapters.for_each(async |adapter| adapter.on_call(self).await).await
+    }
+
+    pub async fn notify_error(&self, error: &std::sync::Arc<Diagnostic>) -> nim_error::Result<()> {
+        self.adapters
+            .for_each(async |adapter| adapter.on_error(self, error).await)
+            .await
+    }
+
+    pub async fn notify_message(&self, message: &ChatMessage) -> nim_error::Result<()> {
+        self.adapters
+            .for_each(async |adapter| adapter.on_message(self, message).await)
+            .await
+    }
+
+    pub async fn notify_user_message(&self, message: &ChatUserMessage) -> nim_error::Result<()> {
+        self.adapters
+            .for_each(async |adapter| adapter.on_user_message(self, message).await)
+            .await
+    }
+
+    pub async fn notify_agent_message(&self, message: &ChatAgentMessage) -> nim_error::Result<()> {
+        self.adapters
+            .for_each(async |adapter| adapter.on_agent_message(self, message).await)
+            .await
+    }
+
+    pub async fn notify_tool_message(&self, message: &ChatToolMessage) -> nim_error::Result<()> {
+        self.adapters
+            .for_each(async |adapter| adapter.on_tool_message(self, message).await)
+            .await
+    }
+
+    pub async fn notify_tool_call(&self, call: &ToolCall) -> nim_error::Result<()> {
+        self.adapters
+            .for_each(async |adapter| adapter.on_tool_call(self, call).await)
+            .await
     }
 }

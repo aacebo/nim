@@ -1,6 +1,4 @@
 use nim_ai::ModelId;
-use nim_chat::*;
-use nim_error::Diagnostic;
 
 use crate::Context;
 
@@ -22,52 +20,6 @@ impl ModelContext {
 
     pub fn model(&self) -> &nim_ai::Model {
         &self.model
-    }
-}
-
-impl ModelContext {
-    pub async fn notify_load(&self) -> nim_error::Result<()> {
-        self.adapters.for_each(async |adapter| adapter.on_load(self).await).await
-    }
-
-    pub async fn notify_call(&self) -> nim_error::Result<()> {
-        self.adapters.for_each(async |adapter| adapter.on_call(self).await).await
-    }
-
-    pub async fn notify_error(&self, error: &std::sync::Arc<Diagnostic>) -> nim_error::Result<()> {
-        self.adapters
-            .for_each(async |adapter| adapter.on_error(self, error).await)
-            .await
-    }
-
-    pub async fn notify_message(&self, message: &ChatMessage) -> nim_error::Result<()> {
-        self.adapters
-            .for_each(async |adapter| adapter.on_message(self, message).await)
-            .await
-    }
-
-    pub async fn notify_user_message(&self, message: &ChatUserMessage) -> nim_error::Result<()> {
-        self.adapters
-            .for_each(async |adapter| adapter.on_user_message(self, message).await)
-            .await
-    }
-
-    pub async fn notify_agent_message(&self, message: &ChatAgentMessage) -> nim_error::Result<()> {
-        self.adapters
-            .for_each(async |adapter| adapter.on_agent_message(self, message).await)
-            .await
-    }
-
-    pub async fn notify_tool_message(&self, message: &ChatToolMessage) -> nim_error::Result<()> {
-        self.adapters
-            .for_each(async |adapter| adapter.on_tool_message(self, message).await)
-            .await
-    }
-
-    pub async fn notify_tool_call(&self, call: &ToolCall) -> nim_error::Result<()> {
-        self.adapters
-            .for_each(async |adapter| adapter.on_tool_call(self, call).await)
-            .await
     }
 }
 

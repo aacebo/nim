@@ -131,7 +131,7 @@
 .message-json-tree summary span:first-child, .message-json-value span:first-child { margin-right: 6px; }
 .message-json-tree summary span:last-child { color: #c2c2c2; }
 .message-json-children { padding-left: 7px; border-left: 1px solid #2e2e2e; }
-.message-json-value { width: max-content; max-width: 100%; margin-left: 10px; overflow-x: auto; overflow-y: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.message-json-value { width: max-content; margin-left: 10px; white-space: nowrap; }
 .message-json-value span[data-type=string] { color: #00d463; }
 .message-json-value span[data-type=number] { color: #4aa3ff; }
 .message-json-value span[data-type=boolean], .message-json-value span[data-type=null] { color: #d789ff; }

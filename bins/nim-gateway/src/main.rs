@@ -57,6 +57,7 @@ async fn start(ctx: std::sync::Arc<Context>, mut shutdown: tokio::sync::watch::R
         let mut chats = ctx.signals().subscribe("nim.chat.>").await?;
         let mut messages = ctx.signals().subscribe("nim.message.>").await?;
         let mut memories = ctx.signals().subscribe("nim.memory.>").await?;
+        let mut artifacts = ctx.signals().subscribe("nim.artifact.>").await?;
 
         loop {
             tokio::select! {
@@ -71,6 +72,10 @@ async fn start(ctx: std::sync::Arc<Context>, mut shutdown: tokio::sync::watch::R
                     message.ack().await.map_err(nim::error::Diagnostic::message)?;
                 },
                 Some(Ok((message, signal, _span))) = memories.next() => {
+                    ctx.sockets().send(message.subject.to_string(), signal).await?;
+                    message.ack().await.map_err(nim::error::Diagnostic::message)?;
+                },
+                Some(Ok((message, signal, _span))) = artifacts.next() => {
                     ctx.sockets().send(message.subject.to_string(), signal).await?;
                     message.ack().await.map_err(nim::error::Diagnostic::message)?;
                 },

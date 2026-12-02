@@ -16,6 +16,7 @@ customElements.define("nim-chat", class extends HTMLElement {
         const chatHistory = host.querySelector("#chat-history");
         const chatNew = host.querySelector("#chat-new");
         const pendingAttachments = [];
+        const pendingArtifactEvents = new Map();
         // Leave room for multipart headers within the gateway's 10 MiB request limit.
         const maxAttachmentSize = 10 * 1024 * 1024 - 64 * 1024;
         const textExtensions = /\.(txt|md|csv|json|log|ya?ml)$/i;
@@ -70,6 +71,10 @@ customElements.define("nim-chat", class extends HTMLElement {
             clearTimeout(chatErrorTimer);
             cancelAnimationFrame(orbCenterFrame);
             orbResizeObserver.disconnect();
+            for (const attachment of pendingAttachments) {
+                attachment.controller?.abort();
+                if (attachment.preview) URL.revokeObjectURL(attachment.preview);
+            }
         }, { once: true });
 
         function syncOrbCenter() {
@@ -363,10 +368,27 @@ customElements.define("nim-chat", class extends HTMLElement {
 
         socket.binaryType = "arraybuffer";
         socket.addEventListener("open", () => { void loadChatHistory(); }, { signal });
+        socket.addEventListener("close", () => {
+            pendingArtifactEvents.clear();
+            for (const attachment of pendingAttachments) {
+                if (attachment.status === "uploading" || attachment.status === "evaluating") {
+                    attachment.attempt++;
+                    attachment.controller?.abort();
+                    attachment.status = "error";
+                    attachment.error = "Connection lost. Retry this attachment.";
+                }
+            }
+            renderAttachments();
+        }, { signal });
         socket.addEventListener("message", async (event) => {
             try {
                 const payload = typeof event.data === "string" ? event.data : signalDecoder.decode(event.data);
                 const signal = JSON.parse(payload);
+                if (signal?.subject?.startsWith("nim.artifact.")) {
+                    handleArtifactEvent(signal);
+                    return;
+                }
+
                 const response = signal?.subject === "nim.message.response.completed";
 
                 if (response && awaitingResponse && !activity?.messageId) {
@@ -399,44 +421,103 @@ customElements.define("nim-chat", class extends HTMLElement {
             }
         }, { signal });
 
+        function handleArtifactEvent(event) {
+            const id = event.content?.id;
+            const status = event.subject === "nim.artifact.evaluation.completed" ? "ready"
+                : ["nim.artifact.interpretation.failed", "nim.artifact.evaluation.failed"].includes(event.subject) ? "error" : null;
+            if (!id || !status) return;
+
+            const attachment = pendingAttachments.find((item) => item.artifactId === id && item.status === "evaluating");
+            if (attachment) {
+                attachment.status = status;
+                if (status === "error") attachment.error = "Processing failed. Retry this attachment.";
+                renderAttachments();
+            } else if (pendingAttachments.some((item) => item.status === "uploading") && !pendingArtifactEvents.has(id)) {
+                pendingArtifactEvents.set(id, event);
+            }
+        }
+
         function renderAttachments() {
             chatAttachments.hidden = pendingAttachments.length === 0;
             chatAttachmentDrawer.hidden = pendingAttachments.length === 0;
+            chatSend.disabled = chatInput.readOnly || pendingAttachments.some((attachment) => attachment.status !== "ready");
             chatAttachments.replaceChildren(...pendingAttachments.map((attachment) => {
                 const item = document.createElement("li");
-                const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-                const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-                icon.setAttribute("viewBox", "0 0 24 24");
-                icon.setAttribute("aria-hidden", "true");
-                path.setAttribute("d", attachmentPaths[attachment.kind]);
-                icon.append(path);
+                item.className = `attachment-tile is-${attachment.status}`;
+                item.title = attachment.file.name;
+                const thumbnail = document.createElement("div");
+                thumbnail.className = "attachment-thumbnail";
+                if (attachment.preview) {
+                    const image = document.createElement("img");
+                    image.src = attachment.preview;
+                    image.alt = "";
+                    thumbnail.append(image);
+                } else {
+                    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+                    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+                    icon.setAttribute("viewBox", "0 0 24 24");
+                    icon.setAttribute("aria-hidden", "true");
+                    path.setAttribute("d", attachmentPaths[attachment.kind]);
+                    icon.append(path);
+                    thumbnail.append(icon);
+                }
+
+                const status = document.createElement("span");
+                status.className = "attachment-status";
+                status.setAttribute("role", "status");
+                status.textContent = attachment.status === "uploading" ? "Uploading"
+                    : attachment.status === "evaluating" ? "Evaluating"
+                    : attachment.status === "error" ? "Failed" : "Ready";
+                if (attachment.status === "uploading" || attachment.status === "evaluating") {
+                    const spinner = document.createElement("span");
+                    spinner.className = "attachment-spinner";
+                    spinner.setAttribute("aria-hidden", "true");
+                    thumbnail.append(spinner);
+                }
+                if (attachment.status === "error") {
+                    thumbnail.title = attachment.error;
+                    const retry = document.createElement("button");
+                    retry.type = "button";
+                    retry.className = "attachment-retry";
+                    const retryIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+                    const retryPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+                    retryIcon.setAttribute("viewBox", "0 0 24 24");
+                    retryIcon.setAttribute("aria-hidden", "true");
+                    retryPath.setAttribute("d", "M20 7v5h-5 M20 12a8 8 0 1 0-2.3 5.7");
+                    retryIcon.append(retryPath);
+                    retry.append(retryIcon);
+                    retry.setAttribute("aria-label", `Retry ${attachment.file.name}`);
+                    retry.disabled = chatInput.readOnly;
+                    retry.addEventListener("click", () => { void uploadAttachment(attachment); });
+                    thumbnail.append(retry);
+                }
+
                 const name = document.createElement("span");
                 name.className = "attachment-name";
                 name.textContent = attachment.file.name;
-                const size = document.createElement("span");
-                size.className = "attachment-size";
-                size.textContent = attachment.file.size < 1024 * 1024
-                    ? `${Math.ceil(attachment.file.size / 1024)} KB`
-                    : `${(attachment.file.size / (1024 * 1024)).toFixed(1)} MB`;
                 const remove = document.createElement("button");
                 remove.type = "button";
+                remove.className = "attachment-remove";
                 remove.textContent = "×";
                 remove.setAttribute("aria-label", `Remove ${attachment.file.name}`);
-                remove.disabled = chatSend.disabled;
+                remove.disabled = chatInput.readOnly;
                 remove.addEventListener("click", () => {
-                    if (chatSend.disabled) return;
+                    if (chatInput.readOnly) return;
+                    attachment.attempt++;
+                    attachment.controller?.abort();
+                    if (attachment.preview) URL.revokeObjectURL(attachment.preview);
                     pendingAttachments.splice(pendingAttachments.indexOf(attachment), 1);
+                    if (!pendingAttachments.some((item) => item.status === "uploading")) pendingArtifactEvents.clear();
                     renderAttachments();
                     chatAttach.focus();
                 });
-                item.title = attachment.file.name;
-                item.append(icon, name, size, remove);
+                item.append(thumbnail, name, status, remove);
                 return item;
             }));
         }
 
         function handleChatFiles(files) {
-            if (chatSend.disabled) return;
+            if (chatInput.readOnly) return;
             const errors = [];
             for (const file of files) {
                 const kind = file.type.startsWith("image/") ? "image"
@@ -447,7 +528,12 @@ customElements.define("nim-chat", class extends HTMLElement {
                 } else if (file.size > maxAttachmentSize) {
                     errors.push(`${file.name}: must be smaller than 10 MiB.`);
                 } else {
-                    pendingAttachments.push({ file, kind, artifactId: null, name: null, size: null, mediaType: null });
+                    const attachment = {
+                        file, kind, artifactId: null, status: "uploading", attempt: 0,
+                        preview: kind === "image" ? URL.createObjectURL(file) : null,
+                    };
+                    pendingAttachments.push(attachment);
+                    void uploadAttachment(attachment);
                 }
             }
             chatFiles.value = "";
@@ -456,27 +542,43 @@ customElements.define("nim-chat", class extends HTMLElement {
         }
 
         async function uploadAttachment(attachment) {
-            if (attachment.artifactId) return;
-            // Some text extensions have an empty or application/* browser MIME type.
-            const file = attachment.kind === "text" && !attachment.file.type.startsWith("text/")
-                ? new File([attachment.file], attachment.file.name, { type: "text/plain" })
-                : attachment.file;
-            const body = new FormData();
-            body.append("files", file);
-            const response = await fetch("/artifacts", { method: "POST", body });
-            if (!response.ok) {
-                const detail = (await response.text()).replace(/\s+/g, " ").trim().slice(0, 200);
-                throw new Error(`Upload failed for ${file.name} (${response.status}). ${detail || "Try again."}`);
+            const attempt = ++attachment.attempt;
+            attachment.artifactId = null;
+            attachment.error = null;
+            attachment.status = "uploading";
+            attachment.controller = new AbortController();
+            renderAttachments();
+
+            try {
+                if (!socket.connected) throw new Error("Connection unavailable. Retry this attachment.");
+                const file = attachment.kind === "text" && !attachment.file.type.startsWith("text/")
+                    ? new File([attachment.file], attachment.file.name, { type: "text/plain" })
+                    : attachment.file;
+                const body = new FormData();
+                body.append("files", file);
+                const response = await fetch("/artifacts", { method: "POST", body, signal: attachment.controller.signal });
+                if (!response.ok) {
+                    const detail = (await response.text()).replace(/\s+/g, " ").trim().slice(0, 200);
+                    throw new Error(detail || `Upload failed (${response.status}).`);
+                }
+                const artifacts = await response.json();
+                if (!Array.isArray(artifacts) || artifacts.length !== 1 || typeof artifacts[0]?.id !== "string" || !artifacts[0].id) {
+                    throw new Error("Invalid upload response.");
+                }
+                if (attachment.attempt !== attempt || signal.aborted) return;
+                attachment.artifactId = artifacts[0].id;
+                attachment.status = "evaluating";
+                const event = pendingArtifactEvents.get(attachment.artifactId);
+                pendingArtifactEvents.delete(attachment.artifactId);
+                if (event) handleArtifactEvent(event);
+            } catch (error) {
+                if (attachment.attempt !== attempt || signal.aborted) return;
+                attachment.status = "error";
+                attachment.error = error.message || "Upload failed. Retry this attachment.";
+            } finally {
+                if (!pendingAttachments.some((item) => item.status === "uploading")) pendingArtifactEvents.clear();
+                if (attachment.attempt === attempt && !signal.aborted) renderAttachments();
             }
-            const artifacts = await response.json();
-            if (!Array.isArray(artifacts) || artifacts.length !== 1 || typeof artifacts[0]?.id !== "string" || !artifacts[0].id) {
-                throw new Error(`Invalid upload response for ${file.name}. Try again.`);
-            }
-            const artifact = artifacts[0];
-            attachment.artifactId = artifact.id;
-            attachment.name = typeof artifact.name === "string" ? artifact.name : null;
-            attachment.size = Number.isFinite(artifact.size) ? artifact.size : null;
-            attachment.mediaType = typeof artifact.media_type === "string" ? artifact.media_type : null;
         }
 
         function sendWidgetMessage(content, replyTo) {
@@ -487,6 +589,13 @@ customElements.define("nim-chat", class extends HTMLElement {
 
             if (chatInput.readOnly) {
                 if (widget) throw new Error("A message is already being sent.");
+                return;
+            }
+
+            if (pendingAttachments.some((attachment) => attachment.status !== "ready")) {
+                const error = "Wait for attachments to finish or retry or remove failed attachments.";
+                setChatError(error);
+                if (widget) throw new Error(error);
                 return;
             }
 
@@ -508,10 +617,6 @@ customElements.define("nim-chat", class extends HTMLElement {
             renderAttachments();
 
             try {
-                const uploads = widget ? [] : pendingAttachments.filter((attachment) => !attachment.artifactId);
-                for (const [index, attachment] of uploads.entries()) {
-                    await uploadAttachment(attachment);
-                }
                 const artifacts = widget ? [] : pendingAttachments.map(({ artifactId }) => artifactId);
                 const path = chatId ? `/chats/${encodeURIComponent(chatId)}/messages` : "/chats/messages";
                 setAwaitingResponse(true);
@@ -536,6 +641,9 @@ customElements.define("nim-chat", class extends HTMLElement {
                 if (!widget) {
                     state.draft = "";
                     requestAnimationFrame(resizeChatInput);
+                    for (const attachment of pendingAttachments) {
+                        if (attachment.preview) URL.revokeObjectURL(attachment.preview);
+                    }
                     pendingAttachments.length = 0;
                 }
                 renderAttachments();

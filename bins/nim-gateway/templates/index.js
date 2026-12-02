@@ -6,6 +6,7 @@ class NimSocket extends EventTarget {
         this.url = url;
         this.binaryType = "arraybuffer";
         this.retryDelay = 1000;
+        this.connected = false;
         this.connect();
     }
 
@@ -14,12 +15,14 @@ class NimSocket extends EventTarget {
         connection.binaryType = this.binaryType;
         connection.addEventListener("open", () => {
             this.retryDelay = 1000;
+            this.connected = true;
             this.dispatchEvent(new Event("open"));
         });
         connection.addEventListener("message", (event) => {
             this.dispatchEvent(new MessageEvent("message", { data: event.data }));
         });
         connection.addEventListener("close", () => {
+            this.connected = false;
             this.dispatchEvent(new Event("close"));
             setTimeout(() => this.connect(), this.retryDelay);
             this.retryDelay = Math.min(this.retryDelay * 2, 30000);
@@ -131,13 +134,13 @@ socket.addEventListener("message", (event) => {
 const viewAssets = {
     artifact: { css: ["message/message.css?v=39", "artifact/artifact.css?v=14"], js: ["artifact/artifact.js?v=8"] },
     chat: {
-        css: ["chat/transcript/transcript.css?v=42", "chat/chat.css?v=48", "widget/widget.css"],
+        css: ["chat/transcript/transcript.css?v=42", "chat/chat.css?v=50", "widget/widget.css"],
         js: [
             "https://unpkg.com/marked@15.0.7/marked.min.js",
             "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js",
             "widget/widget.js",
             "chat/transcript/transcript.js?v=31",
-            "chat/chat.js?v=65",
+            "chat/chat.js?v=67",
         ],
     },
     memory: {

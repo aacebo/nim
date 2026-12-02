@@ -110,7 +110,7 @@ socket.addEventListener("message", (event) => {
         const parts = subject.split(".").filter(Boolean);
         if (parts[0] === "nim") parts.shift();
         const events = window.Alpine?.store?.("nim")?.events ?? devEvents;
-        events.push({
+        events.unshift({
             key: nextDevEvent++,
             date: new Date().toISOString(),
             time: new Date().toLocaleTimeString(),
@@ -118,7 +118,7 @@ socket.addEventListener("message", (event) => {
             label: parts.map((part) => part.replaceAll("_", " ")).join(" / ") || "Event",
             content: signal.content ?? null,
         });
-        if (events.length > 100) events.shift();
+        if (events.length > 100) events.pop();
         if (!signal.subject?.startsWith("nim.memory.")) return;
         if (!document.querySelector("nim-memory")?.controller) {
             pendingMemorySignals.push(signal);

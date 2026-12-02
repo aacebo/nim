@@ -89,6 +89,33 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             : { month: "short", day: "numeric" });
     }
 
+    toolMessage(name, status) {
+        if (name === "date_time") {
+            switch (status) {
+                case "Completed": return "Checked the current date and time";
+                case "Running": return "Checking the current date and time";
+                case "Failed": return "Failed to check the current date and time";
+                default: return "Result unavailable: current date and time";
+            }
+        }
+
+        const action = typeof name === "string" ? name.replaceAll("_", " ") : "tool";
+
+        switch (status) {
+            case "Completed": return `Used ${action}`;
+            case "Running": return `Using ${action}`;
+            case "Failed": return `Failed to use ${action}`;
+            default: return `Result unavailable: ${action}`;
+        }
+    }
+
+    toolIcon(name) {
+        switch (name) {
+            case "date_time": return '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path>';
+            default: return '<path d="M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5l-2.5 2-2-2z"></path>';
+        }
+    }
+
     toolSteps(steps, includeThinking = false, active = false) {
         const list = document.createElement("div");
         list.className = "chat-tool-steps";
@@ -112,23 +139,14 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 const result = results.get(call.id);
                 const text = typeof result === "string" ? result : this.messageText(result);
                 const failed = results.has(call.id) && text.startsWith("Tool failed:");
-                const name = typeof call.name === "string" ? call.name.replaceAll("_", " ") : "tool";
-                const action = call.name === "date_time" ? "current date and time" : name;
                 const status = !results.has(call.id) ? active ? "Running" : "Result unavailable"
                     : failed ? "Failed" : "Completed";
 
                 row.className = "chat-tool-step";
                 icon.setAttribute("viewBox", "0 0 24 24");
                 icon.setAttribute("aria-hidden", "true");
-                icon.innerHTML = call.name === "date_time"
-                    ? '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path>'
-                    : '<path d="M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5l-2.5 2-2-2z"></path>';
-                label.textContent = call.name === "date_time" && status === "Completed" ? "Checked the current date and time"
-                    : call.name === "date_time" && status === "Running" ? "Checking the current date and time"
-                    : call.name === "date_time" && status === "Failed" ? "Failed to check the current date and time"
-                    : status === "Completed" ? `Used ${action}`
-                    : status === "Running" ? `Using ${action}`
-                    : status === "Failed" ? `Failed to use ${action}` : `Result unavailable: ${action}`;
+                icon.innerHTML = this.toolIcon(call.name);
+                label.textContent = this.toolMessage(call.name, status);
                 row.append(icon, label);
                 list.append(row);
             }

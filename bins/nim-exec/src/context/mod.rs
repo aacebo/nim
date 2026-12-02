@@ -53,6 +53,7 @@ impl Context {
                 .postgres(pool.clone())
                 .signals(signals.clone())
                 .builtin()?
+                .adapter(nim::runtime::CustomAdapter::new())?
                 .try_build()?,
         );
 

@@ -20,12 +20,10 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
     messages.push(message.clone());
     let mut history = Vec::with_capacity(messages.len());
     let mut documents = Vec::new();
-    let mut timestamps = Vec::with_capacity(messages.len());
 
     for item in &messages {
         history.push(nim::runtime::render_message(&ctx.services(), item).await?);
         documents.extend(item.artifacts.iter().map(nim::runtime::render_document));
-        timestamps.push(format!("{}: {}", item.content.role(), item.created_at.to_rfc3339()));
     }
 
     let mut request = format!(
@@ -83,6 +81,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         format!("Today's current date/time is `{}`", chrono::Utc::now()),
     ];
 
+    let model_id: nim::ai::ModelId = "Qwen/Qwen3-1.7B-GGUF".parse()?;
     let mut parts = Vec::new();
     let mut rounds = 0;
     let mut usage = nim::chat::Usage {
@@ -97,7 +96,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
             .pipelines()
             .text()
             .complete(nim::runtime::TextCompleteOptions {
-                model: "Qwen/Qwen3-1.7B-GGUF".parse()?,
+                model: model_id.clone(),
                 instructions: Some(instructions.clone()),
                 chat: chat.clone(),
             })
@@ -148,8 +147,9 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         ctx.signals().publish("nim.message.updated", saved).await?;
         chat.messages.push(step);
 
+        // Tool Calling
         for call in calls {
-            let result = match ctx.runtime().call(&call).await {
+            let result = match ctx.runtime().call(&model_id, &call).await {
                 Ok(content) => content,
                 Err(error) => nim::chat::ChatMessageContent::String(format!("Tool failed: {error}")),
             };

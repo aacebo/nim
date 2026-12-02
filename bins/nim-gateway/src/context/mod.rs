@@ -161,6 +161,7 @@ impl Context {
                             // Response
                             "nim.message.response.started".into(),
                             "nim.message.response.delta".into(),
+                            "nim.message.response.tool_call".into(),
                             "nim.message.response.completed".into(),
                             "nim.message.response.failed".into(),
                             "nim.message.response.cancelled".into(),

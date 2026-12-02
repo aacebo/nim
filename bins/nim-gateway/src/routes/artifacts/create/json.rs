@@ -61,14 +61,14 @@ pub async fn route(ctx: HttpContext, body: extract::Json<Body>) -> nim::error::R
         artifact.name.rsplit_once('.').and_then(|(_, extension)| {
             let mime = mime_guess::from_ext(extension).first_or_octet_stream();
             match mime.type_() {
-                mime::AUDIO => Some("nim.audio.artifact.create"),
-                mime::IMAGE | mime::VIDEO => Some("nim.vision.artifact.create"),
-                mime::TEXT => Some("nim.text.artifact.create"),
+                mime::AUDIO => Some("nim.artifact.audio.created"),
+                mime::IMAGE => Some("nim.artifact.image.created"),
+                mime::TEXT => Some("nim.artifact.text.created"),
                 _ => None,
             }
         })
     } else {
-        Some("nim.text.artifact.create")
+        Some("nim.artifact.text.created")
     };
 
     if let Some(subject) = subject {

@@ -38,9 +38,8 @@ flowchart TD
 
 ## Responsibility
 
-- Consumes `nim.message.analyze`.
+- Consumes `nim.message.interpretation.completed`.
 
 ## Current status
 
-The message handler is a no-op. Inference, tool execution, response creation, and
-downstream signals are not implemented.
+Generates responses, executes supported tools, and emits message updates and response lifecycle events.

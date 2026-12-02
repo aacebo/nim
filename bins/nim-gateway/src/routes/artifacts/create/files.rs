@@ -89,15 +89,14 @@ pub async fn route(
         let media_path = mime_type
             .map(|v| match v.type_() {
                 mime::AUDIO => "audio",
-                mime::IMAGE => "vision",
-                mime::VIDEO => "vision",
+                mime::IMAGE => "image",
                 mime::TEXT => "text",
                 _ => "unknown",
             })
             .unwrap_or("unknown");
 
         ctx.signals()
-            .publish(format!("nim.{media_path}.artifact.create"), artifact.clone())
+            .publish(format!("nim.artifact.{media_path}.created"), artifact.clone())
             .await?;
 
         artifacts.push(artifact);

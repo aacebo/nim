@@ -38,6 +38,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
     }
 
     let Some((last_analyzed_id, last_analyzed_at)) = last_analyzed else {
+        ctx.signals().publish("nim.chat.summarization.completed", chat).await?;
         return Ok(());
     };
 
@@ -86,6 +87,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         )
         .await?;
 
-    ctx.signals().publish("nim.chat.update", chat).await?;
+    ctx.signals().publish("nim.chat.updated", chat.clone()).await?;
+    ctx.signals().publish("nim.chat.summarization.completed", chat).await?;
     Ok(())
 }

@@ -54,6 +54,6 @@ pub async fn route(
         })
         .await?;
 
-    ctx.signals().publish("nim.message.create", message.clone()).await?;
+    ctx.signals().publish("nim.message.created", message.clone()).await?;
     Ok((axum::http::StatusCode::CREATED, axum::Json(message)).into_response())
 }

@@ -6,17 +6,14 @@
         x-ref="devTools"
         @close="devToolsOpen = false"
         @cancel.prevent="closeDevTools()"
-        @click.self="closeDevTools()"
     >
-        <button id="dev-tools-close" type="button" aria-label="Close developer overlay" @click="closeDevTools()">
-            ×
-        </button>
         <section class="dev-widget" aria-labelledby="dev-tools-title">
             <header class="dev-widget-header">
-                <div class="dev-widget-heading">
-                    <span class="dev-status-dot" aria-hidden="true"></span>
-                    <h1 id="dev-tools-title">Events</h1>
+                <div class="dev-window-controls">
+                    <button id="dev-tools-close" type="button" aria-label="Close developer overlay" @click="closeDevTools()"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg></button>
+                    <button id="dev-tools-maximize" type="button" aria-label="Maximize events panel" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12l8-8M5 4h7v7" /></svg></button>
                 </div>
+                <h1 id="dev-tools-title">Events</h1>
                 <span class="dev-widget-count" x-text="`${$store.nim.events.length} captured`"></span>
             </header>
             <ol id="dev-tools-events" aria-live="polite" aria-label="Live websocket events">
@@ -42,5 +39,6 @@
                 </template>
             </ol>
         </section>
+        <button class="dev-widget-resize" type="button" aria-label="Resize events panel"></button>
     </dialog>
 </template>

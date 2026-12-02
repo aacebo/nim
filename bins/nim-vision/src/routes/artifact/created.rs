@@ -108,7 +108,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
             )
             .await?;
 
-        (memory, "update")
+        (memory, "updated")
     } else {
         tracing::debug!("creating new memory...");
         let memory = ctx
@@ -121,7 +121,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
             })
             .await?;
 
-        (memory, "create")
+        (memory, "created")
     };
 
     ctx.ack_progress().await?;
@@ -318,8 +318,9 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
             .await?;
     }
 
-    ctx.signals().publish("nim.artifact.create", artifact.clone()).await?;
     ctx.signals().publish(format!("nim.memory.{subject}"), memory).await?;
-    ctx.signals().publish("nim.artifact.analyze", artifact).await?;
+    ctx.signals()
+        .publish("nim.artifact.interpretation.completed", artifact)
+        .await?;
     Ok(())
 }

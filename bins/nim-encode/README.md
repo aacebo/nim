@@ -38,11 +38,7 @@ flowchart TD
 
 ## Responsibilities
 
-- Consumes `nim.artifact.analyze`, `nim.memory.analyze`, `nim.memory.recall`, and `nim.message.{create|analyze}`.
+- Consumes `nim.artifact.{interpretation|evaluation}.completed`, `nim.memory.recall.completed`, `nim.message.created`, and `nim.message.interpretation.completed`.
 - Computes artifact and memory confidence, salience, and strength.
 - Summarizes and embeds memories and chats; enriches messages with summaries and annotations.
-- Emits `nim.memory.encode`, `nim.memory.update`, `nim.message.update`, `nim.message.analyze`, and `nim.chat.update`.
-
-## Current limits
-
-`nim.memory.encode` has no consumer yet.
+- Emits lifecycle events for artifact and memory evaluation, message interpretation, and chat summarization, plus `nim.memory.updated`, `nim.message.updated`, and `nim.chat.updated`.

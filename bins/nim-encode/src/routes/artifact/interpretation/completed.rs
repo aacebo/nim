@@ -30,7 +30,8 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
 
     let initial_strength = 1.0 + 6.0 * salience.clamp(0.0, 1.0);
 
-    ctx.services()
+    let artifact = ctx
+        .services()
         .artifacts()
         .update(
             signal.content.id,
@@ -43,11 +44,6 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
         )
         .await?;
 
-    let memories = ctx.services().memories().find_by_artifact_id(signal.content.id).await?;
-
-    for memory in memories {
-        ctx.signals().publish("nim.memory.analyze", memory).await?;
-    }
-
+    ctx.signals().publish("nim.artifact.evaluation.completed", artifact).await?;
     Ok(())
 }

@@ -45,7 +45,7 @@ async fn main() -> nim::error::Result<()> {
 
 #[tracing::instrument(skip(ctx, shutdown))]
 async fn artifacts(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>) -> nim::error::Result<()> {
-    let mut artifacts = ctx.signals().subscribe("nim.audio.artifact.create").await?;
+    let mut artifacts = ctx.signals().subscribe("nim.artifact.audio.created").await?;
 
     loop {
         let req = tokio::select! {
@@ -65,7 +65,11 @@ async fn artifacts(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool
 
             tracing::info!("[{subject}] -> processing...");
 
-            let res = tokio::spawn(routes::artifact::create::run(ctx.clone(), signal.to_signal()?).in_current_span()).await?;
+            ctx.signals()
+                .publish("nim.artifact.interpretation.started", &signal.content)
+                .await?;
+
+            let res = tokio::spawn(routes::artifact::created::run(ctx.clone(), signal.to_signal()?).in_current_span()).await?;
 
             match res {
                 Ok(_) => {
@@ -73,6 +77,9 @@ async fn artifacts(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool
                     ctx.ack().await?
                 }
                 Err(err) => {
+                    ctx.signals()
+                        .publish("nim.artifact.interpretation.failed", &signal.content)
+                        .await?;
                     tracing::Span::current().record("otel.status_code", "ERROR");
                     tracing::error!("[{subject}.error] -> {err}");
                     ctx.nack().await?

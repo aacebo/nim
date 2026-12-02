@@ -2,7 +2,7 @@ use nim::{signals::Signal, state::Message};
 
 use crate::SignalContext;
 
-use super::tools;
+use super::super::tools;
 
 const SIMPLE_REQUEST: &str = "a simple greeting or request that needs no reasoning";
 const MEDIUM_REQUEST: &str = "a moderately difficult task requiring some reasoning";
@@ -144,7 +144,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
                 artifacts: Default::default(),
             })
             .await?;
-        ctx.signals().publish("nim.message.update", saved).await?;
+        ctx.signals().publish("nim.message.updated", saved).await?;
         chat.messages.push(step);
 
         for call in calls {
@@ -175,7 +175,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
                     artifacts: Default::default(),
                 })
                 .await?;
-            ctx.signals().publish("nim.message.update", saved).await?;
+            ctx.signals().publish("nim.message.updated", saved).await?;
             chat.messages.push(step);
         }
     }
@@ -203,6 +203,6 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         })
         .await?;
 
-    ctx.signals().publish("nim.message.response", response).await?;
+    ctx.signals().publish("nim.message.response.completed", response).await?;
     Ok(())
 }

@@ -124,7 +124,7 @@ socket.addEventListener("message", (event) => {
                 memorySignalsOverflowed = true;
             }
         }
-        if (signal.subject === "nim.memory.create") window.dispatchEvent(new Event("memory-available"));
+        if (signal.subject === "nim.memory.created") window.dispatchEvent(new Event("memory-available"));
     } catch {}
 });
 
@@ -144,7 +144,7 @@ const viewAssets = {
         css: ["memory/timeline/timeline.css", "memory/graph/graph.css?v=3", "memory/details/details.css", "memory/memory.css?v=4"],
         js: ["memory/timeline/timeline.js", "memory/graph/graph.js", "memory/details/details.js?v=3", "memory/memory.js?v=10"],
     },
-    "dev-tools": { css: ["dev-tools/dev-tools.css?v=6"], js: ["dev-tools/dev-tools.js?v=8"] },
+    "dev-tools": { css: ["dev-tools/dev-tools.css?v=9"], js: ["dev-tools/dev-tools.js?v=9"] },
 };
 const viewLoads = new Map();
 const assetLoads = new Map();
@@ -334,14 +334,15 @@ document.addEventListener("alpine:init", () => {
                 if (!this.$refs.devTools?.open) {
                     try { await loadView("dev-tools"); }
                     catch (error) { console.error(error); this.viewError = "Unable to load developer tools. Please try again."; return; }
-                    this.$refs.devTools.showModal();
+                    this.$refs.devTools.show();
+                    this.$refs.devTools.dispatchEvent(new Event("dev-tools-open"));
                     this.devToolsOpen = true;
                     this.$refs.devTools.focus({ preventScroll: true });
                 } else {
                     this.closeDevTools();
                 }
             } else if (event.key === "Escape") {
-                const dialog = document.querySelector("dialog[open]");
+                const dialog = document.querySelector("dialog:modal");
                 if (dialog) dialog.close();
                 else if (!this.chat?.dismissOverlayDrawer()) {
                     if (this.devToolsOpen) this.closeDevTools();

@@ -38,24 +38,28 @@ async fn main() -> nim::error::Result<()> {
     tokio::select! {
         result = &mut memories => {
             artifacts.abort();
-            let _ = artifacts.await;
+            messages.abort();
+            let _ = tokio::join!(artifacts, messages);
             result?
         }
         result = &mut artifacts => {
             memories.abort();
-            let _ = memories.await;
+            messages.abort();
+            let _ = tokio::join!(memories, messages);
             result?
         }
         result = &mut messages => {
-            messages.abort();
-            let _ = messages.await;
+            memories.abort();
+            artifacts.abort();
+            let _ = tokio::join!(memories, artifacts);
             result?
         }
         result = stop() => {
             let _ = shutdown.send(true);
-            let (memories, artifacts) = tokio::join!(memories, artifacts);
+            let (memories, artifacts, messages) = tokio::join!(memories, artifacts, messages);
             memories??;
             artifacts??;
+            messages??;
             result
         }
     }
@@ -120,12 +124,10 @@ async fn memories(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>
             tracing::info!("[{subject}] -> processing...");
 
             let res = match subject.as_str() {
-                "nim.memory.analyze" => {
-                    Some(tokio::spawn(routes::memory::analyze::run(ctx.clone(), signal.to_signal()?).in_current_span()).await?)
-                }
-                "nim.memory.recall" => {
-                    Some(tokio::spawn(routes::memory::recall::run(ctx.clone(), signal.to_signal()?).in_current_span()).await?)
-                }
+                "nim.memory.recall.completed" => Some(
+                    tokio::spawn(routes::memory::recall::completed::run(ctx.clone(), signal.to_signal()?).in_current_span())
+                        .await?,
+                ),
                 _ => None,
             };
 
@@ -162,7 +164,7 @@ async fn memories(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>
 
 #[tracing::instrument(skip(ctx, shutdown))]
 async fn artifacts(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>) -> nim::error::Result<()> {
-    let mut artifacts = ctx.signals().subscribe("nim.artifact.analyze").await?;
+    let mut artifacts = ctx.signals().subscribe("nim.artifact.>").await?;
 
     loop {
         let req = tokio::select! {
@@ -182,17 +184,48 @@ async fn artifacts(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool
 
             tracing::info!("[{subject}] -> processing...");
 
-            let res = tokio::spawn(routes::artifact::analyze::run(ctx.clone(), signal.to_signal()?).in_current_span()).await?;
+            let res = match subject.as_str() {
+                "nim.artifact.interpretation.completed" => {
+                    ctx.signals()
+                        .publish("nim.artifact.evaluation.started", &signal.content)
+                        .await?;
+                    Some(
+                        tokio::spawn(
+                            routes::artifact::interpretation::completed::run(ctx.clone(), signal.to_signal()?).in_current_span(),
+                        )
+                        .await?,
+                    )
+                }
+                "nim.artifact.evaluation.completed" => Some(
+                    tokio::spawn(
+                        routes::artifact::evaluation::completed::run(ctx.clone(), signal.to_signal()?).in_current_span(),
+                    )
+                    .await?,
+                ),
+                _ => None,
+            };
 
-            match res {
-                Ok(_) => {
+            match (subject.as_str(), res) {
+                (_, Some(Ok(_))) => {
                     tracing::info!("[{subject}.success] -> complete");
                     ctx.ack().await?
                 }
-                Err(err) => {
+                ("nim.artifact.interpretation.completed", Some(Err(err))) => {
+                    ctx.signals()
+                        .publish("nim.artifact.evaluation.failed", &signal.content)
+                        .await?;
                     tracing::Span::current().record("otel.status_code", "ERROR");
                     tracing::error!("[{subject}.error] -> {err}");
                     ctx.nack().await?
+                }
+                (_, Some(Err(err))) => {
+                    tracing::Span::current().record("otel.status_code", "ERROR");
+                    tracing::error!("[{subject}.error] -> {err}");
+                    ctx.nack().await?
+                }
+                (_, None) => {
+                    tracing::info!("[{subject}.success] -> ignored");
+                    ctx.ack().await?
                 }
             };
 
@@ -234,26 +267,49 @@ async fn messages(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>
             tracing::info!("[{subject}] -> processing...");
 
             let res = match subject.as_str() {
-                "nim.message.analyze" => {
-                    Some(tokio::spawn(routes::message::analyze::run(ctx.clone(), signal.to_signal()?).in_current_span()).await?)
+                "nim.message.interpretation.completed" => {
+                    ctx.signals()
+                        .publish("nim.chat.summarization.started", &signal.content)
+                        .await?;
+                    Some(
+                        tokio::spawn(
+                            routes::message::interpretation::completed::run(ctx.clone(), signal.to_signal()?).in_current_span(),
+                        )
+                        .await?,
+                    )
                 }
-                "nim.message.create" => {
-                    Some(tokio::spawn(routes::message::create::run(ctx.clone(), signal.to_signal()?).in_current_span()).await?)
+                "nim.message.created" => {
+                    ctx.signals()
+                        .publish("nim.message.interpretation.started", &signal.content)
+                        .await?;
+                    Some(tokio::spawn(routes::message::created::run(ctx.clone(), signal.to_signal()?).in_current_span()).await?)
                 }
                 _ => None,
             };
 
-            match res {
-                Some(Ok(_)) => {
+            match (subject.as_str(), res) {
+                (_, Some(Ok(_))) => {
                     tracing::info!("[{subject}.success] -> complete");
                     ctx.ack().await?
                 }
-                Some(Err(err)) => {
+                ("nim.message.created", Some(Err(err))) => {
+                    ctx.signals()
+                        .publish("nim.message.interpretation.failed", &signal.content)
+                        .await?;
                     tracing::Span::current().record("otel.status_code", "ERROR");
                     tracing::error!("[{subject}.error] -> {err}");
                     ctx.nack().await?
                 }
-                None => {
+                ("nim.message.interpretation.completed", Some(Err(err))) => {
+                    ctx.signals()
+                        .publish("nim.chat.summarization.failed", &signal.content)
+                        .await?;
+                    tracing::Span::current().record("otel.status_code", "ERROR");
+                    tracing::error!("[{subject}.error] -> {err}");
+                    ctx.nack().await?
+                }
+                (_, Some(Err(err))) => unreachable!("unexpected error for {subject}: {err}"),
+                (_, None) => {
                     tracing::info!("[{subject}.success] -> ignored");
                     ctx.ack().await?
                 }

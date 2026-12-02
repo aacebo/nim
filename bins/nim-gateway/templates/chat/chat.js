@@ -367,18 +367,25 @@ customElements.define("nim-chat", class extends HTMLElement {
             try {
                 const payload = typeof event.data === "string" ? event.data : signalDecoder.decode(event.data);
                 const signal = JSON.parse(payload);
-                const response = signal?.subject === "nim.message.response";
+                const response = signal?.subject === "nim.message.response.completed";
 
                 if (response && awaitingResponse && !activity?.messageId) {
                     pendingResponses.push(signal.content);
                 }
 
+                if (["nim.message.interpretation.failed", "nim.message.response.failed"].includes(signal?.subject)
+                    && signal.content?.chat_id === chatId && activity?.messageId === signal.content?.id) {
+                    setAwaitingResponse(false, true);
+                    setChatError("Unable to generate a response.");
+                }
+
                 const matchesActivity = response && signal.content?.chat_id === chatId
                     && activity?.messageId && signal.content?.reply_to_id === activity.messageId;
-                if (signal?.subject === "nim.message.progress" && signal.content?.chat_id === chatId) {
+                if (signal?.subject === "nim.message.response.delta" && signal.content?.chat_id === chatId) {
                     updateActivity(signal.content);
                 }
-                const changed = mergeChatMessage(signal?.content);
+                const messageEvent = ["nim.message.created", "nim.message.updated", "nim.message.interpretation.completed", "nim.message.response.completed"].includes(signal?.subject);
+                const changed = messageEvent && mergeChatMessage(signal?.content);
                 if (matchesActivity) {
                     if (awaitingResponse) setAwaitingResponse(false);
                     else if (changed) renderChatTranscript();

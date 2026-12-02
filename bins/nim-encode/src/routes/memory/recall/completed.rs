@@ -50,7 +50,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<MemoryRecall>) -> nim::error
         )
         .await?;
 
-    ctx.signals().publish("nim.memory.update", memory).await?;
+    ctx.signals().publish("nim.memory.updated", memory).await?;
     Ok(())
 }
 

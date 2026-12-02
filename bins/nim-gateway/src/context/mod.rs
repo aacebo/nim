@@ -49,13 +49,19 @@ impl Context {
                         name: "ARTIFACTS".into(),
                         max_messages: 10_000,
                         subjects: vec![
-                            "nim.artifact.create".into(),
-                            "nim.artifact.update".into(),
-                            "nim.artifact.analyze".into(),
-                            "nim.vision.artifact.create".into(),
-                            "nim.audio.artifact.create".into(),
-                            "nim.text.artifact.create".into(),
-                            "nim.unknown.artifact.create".into(),
+                            // Persistence
+                            "nim.artifact.image.created".into(),
+                            "nim.artifact.audio.created".into(),
+                            "nim.artifact.text.created".into(),
+                            "nim.artifact.unknown.created".into(),
+                            // Interpretation
+                            "nim.artifact.interpretation.started".into(),
+                            "nim.artifact.interpretation.completed".into(),
+                            "nim.artifact.interpretation.failed".into(),
+                            // Evaluation
+                            "nim.artifact.evaluation.started".into(),
+                            "nim.artifact.evaluation.completed".into(),
+                            "nim.artifact.evaluation.failed".into(),
                         ],
                         ..Default::default()
                     },
@@ -63,12 +69,30 @@ impl Context {
                         name: "MEMORIES".into(),
                         max_messages: 10_000,
                         subjects: vec![
-                            "nim.memory.create".into(),
-                            "nim.memory.update".into(),
-                            "nim.memory.analyze".into(),
-                            "nim.memory.encode".into(),
-                            "nim.memory.delete".into(),
-                            "nim.memory.recall".into(),
+                            // Persistence
+                            "nim.memory.created".into(),
+                            "nim.memory.updated".into(),
+                            "nim.memory.deleted".into(),
+                            // Encoding
+                            "nim.memory.encoding.started".into(),
+                            "nim.memory.encoding.completed".into(),
+                            "nim.memory.encoding.failed".into(),
+                            // Recall
+                            "nim.memory.recall.started".into(),
+                            "nim.memory.recall.completed".into(),
+                            "nim.memory.recall.failed".into(),
+                            // Classification
+                            "nim.memory.classification.started".into(),
+                            "nim.memory.classification.completed".into(),
+                            "nim.memory.classification.failed".into(),
+                            // Evaluation
+                            "nim.memory.evaluation.started".into(),
+                            "nim.memory.evaluation.completed".into(),
+                            "nim.memory.evaluation.failed".into(),
+                            // Consolidation
+                            "nim.memory.consolidation.started".into(),
+                            "nim.memory.consolidation.completed".into(),
+                            "nim.memory.consolidation.failed".into(),
                         ],
                         ..Default::default()
                     },
@@ -76,38 +100,70 @@ impl Context {
                         name: "ENTITIES".into(),
                         max_messages: 10_000,
                         subjects: vec![
-                            "nim.entity.create".into(),
-                            "nim.entity.update".into(),
-                            "nim.entity.delete".into(),
-                        ],
-                        ..Default::default()
-                    },
-                    nim::signals::StreamConfig {
-                        name: "TASKS".into(),
-                        max_messages: 10_000,
-                        subjects: vec![
-                            "nim.task.create".into(),
-                            "nim.task.start".into(),
-                            "nim.task.complete".into(),
-                            "nim.task.error".into(),
+                            // Persistence
+                            "nim.entity.created".into(),
+                            "nim.entity.updated".into(),
+                            "nim.entity.deleted".into(),
+                            // Extraction
+                            "nim.entity.extraction.started".into(),
+                            "nim.entity.extraction.completed".into(),
+                            "nim.entity.extraction.failed".into(),
+                            // Resolution
+                            "nim.entity.resolution.started".into(),
+                            "nim.entity.resolution.completed".into(),
+                            "nim.entity.resolution.failed".into(),
+                            // Classification
+                            "nim.entity.classification.started".into(),
+                            "nim.entity.classification.completed".into(),
+                            "nim.entity.classification.failed".into(),
+                            // Linking
+                            "nim.entity.linking.started".into(),
+                            "nim.entity.linking.completed".into(),
+                            "nim.entity.linking.failed".into(),
+                            // Consolidation
+                            "nim.entity.consolidation.started".into(),
+                            "nim.entity.consolidation.completed".into(),
+                            "nim.entity.consolidation.failed".into(),
                         ],
                         ..Default::default()
                     },
                     nim::signals::StreamConfig {
                         name: "CHATS".into(),
                         max_messages: 10_000,
-                        subjects: vec!["nim.chat.create".into(), "nim.chat.update".into(), "nim.chat.delete".into()],
+                        subjects: vec![
+                            // Persistence
+                            "nim.chat.created".into(),
+                            "nim.chat.updated".into(),
+                            "nim.chat.deleted".into(),
+                            // Summarization
+                            "nim.chat.summarization.started".into(),
+                            "nim.chat.summarization.completed".into(),
+                            "nim.chat.summarization.failed".into(),
+                        ],
                         ..Default::default()
                     },
                     nim::signals::StreamConfig {
                         name: "MESSAGES".into(),
                         max_messages: 10_000,
                         subjects: vec![
-                            "nim.message.create".into(),
-                            "nim.message.update".into(),
-                            "nim.message.analyze".into(),
-                            "nim.message.response".into(),
-                            "nim.message.delete".into(),
+                            // Persistence
+                            "nim.message.created".into(),
+                            "nim.message.updated".into(),
+                            "nim.message.deleted".into(),
+                            // Interpretation
+                            "nim.message.interpretation.started".into(),
+                            "nim.message.interpretation.completed".into(),
+                            "nim.message.interpretation.failed".into(),
+                            // Evaluation
+                            "nim.message.evaluation.started".into(),
+                            "nim.message.evaluation.completed".into(),
+                            "nim.message.evaluation.failed".into(),
+                            // Response
+                            "nim.message.response.started".into(),
+                            "nim.message.response.delta".into(),
+                            "nim.message.response.completed".into(),
+                            "nim.message.response.failed".into(),
+                            "nim.message.response.cancelled".into(),
                         ],
                         ..Default::default()
                     },
@@ -116,6 +172,8 @@ impl Context {
             },
         )
         .await?;
+
+        update_message_consumers(&config.nats_url).await?;
 
         let signals = std::sync::Arc::new(signals);
         let runtime = std::sync::Arc::new(
@@ -141,4 +199,48 @@ impl std::ops::Deref for Context {
     fn deref(&self) -> &Self::Target {
         &self.config
     }
+}
+
+async fn update_message_consumers(nats_url: &str) -> nim::error::Result<()> {
+    let client = nim::signals::NatsConnectOptions::new().connect(nats_url).await?;
+
+    for (name, subject) in [("gateway", "nim.message.>"), ("exec", "nim.message.interpretation.completed")] {
+        let response = client
+            .request(format!("$JS.API.CONSUMER.INFO.MESSAGES.{name}"), Vec::new().into())
+            .await?;
+        let info: serde_json::Value = serde_json::from_slice(&response.payload)?;
+
+        if let Some(error) = info.get("error") {
+            if error.get("code").and_then(serde_json::Value::as_u64) == Some(404) {
+                continue;
+            }
+
+            return Err(nim::error::Diagnostic::message(error.to_string()));
+        }
+
+        let mut consumer = info
+            .get("config")
+            .cloned()
+            .ok_or_else(|| nim::error::Diagnostic::message("consumer config missing"))?;
+
+        if consumer.get("filter_subject").and_then(serde_json::Value::as_str) == Some(subject) {
+            continue;
+        }
+
+        consumer["filter_subject"] = subject.into();
+        let request = serde_json::json!({ "stream_name": "MESSAGES", "config": consumer, "action": "update" });
+        let response = client
+            .request(
+                format!("$JS.API.CONSUMER.CREATE.MESSAGES.{name}"),
+                serde_json::to_vec(&request)?.into(),
+            )
+            .await?;
+        let result: serde_json::Value = serde_json::from_slice(&response.payload)?;
+
+        if let Some(error) = result.get("error") {
+            return Err(nim::error::Diagnostic::message(error.to_string()));
+        }
+    }
+
+    Ok(())
 }

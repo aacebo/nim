@@ -5,12 +5,16 @@ all:
     cleanup() {
         status=$?
         trap - EXIT INT TERM
-        for pid in "${pids[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
+        running=()
+
+        while IFS= read -r pid; do running+=("$pid"); done < <(jobs -pr)
+
+        if ((${#running[@]} > 0)); then kill -TERM "${running[@]}" 2>/dev/null || true; fi
 
         for ((attempt = 0; attempt < 50; attempt++)); do
             running=()
 
-            while IFS= read -r pid; do running+=("$pid"); done < <(jobs -p)
+            while IFS= read -r pid; do running+=("$pid"); done < <(jobs -pr)
 
             if ((${#running[@]} == 0)); then break; fi
 
@@ -19,7 +23,7 @@ all:
 
         running=()
 
-        while IFS= read -r pid; do running+=("$pid"); done < <(jobs -p)
+        while IFS= read -r pid; do running+=("$pid"); done < <(jobs -pr)
 
         if ((${#running[@]} > 0)); then kill -KILL "${running[@]}" 2>/dev/null || true; fi
 
@@ -39,7 +43,10 @@ all:
         if ! kill -0 "$gateway" 2>/dev/null; then wait "$gateway"; exit $?; fi
         sleep 0.25
     done
-    target/release/nim-sleep
+    target/release/nim-sleep &
+    sleep_pid=$!
+    pids+=("$sleep_pid")
+    wait "$sleep_pid"
     for service in nim-encode nim-exec nim-text nim-audio nim-vision; do
         "target/release/$service" &
         pids+=("$!")

@@ -39,7 +39,7 @@ flowchart TD
 
 ## Responsibilities
 
-- Consumes `nim.audio.artifact.create`.
+- Consumes `nim.artifact.audio.created`.
 - Captions and classifies audio; embeds and categorizes annotations.
 - Creates or updates a linked working memory.
-- Emits `nim.artifact.create`, `nim.artifact.analyze`, and `nim.memory.{create|update}`.
+- Emits `nim.artifact.interpretation.{started|completed|failed}` and `nim.memory.{created|updated}`.

@@ -1,10 +1,28 @@
-use nim::{signals::Signal, state::Memory};
+use nim::{
+    signals::Signal,
+    state::{Artifact, Memory},
+};
 
 use crate::SignalContext;
 
 #[tracing::instrument(skip(ctx, signal))]
-pub async fn run(ctx: SignalContext, signal: Signal<Memory>) -> nim::error::Result<()> {
-    let artifacts = ctx.services().artifacts().find_by_memory_id(signal.content.id).await?;
+pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Result<()> {
+    let memories = ctx.services().memories().find_by_artifact_id(signal.content.id).await?;
+
+    for memory in memories {
+        ctx.signals().publish("nim.memory.evaluation.started", &memory).await?;
+
+        if let Err(error) = evaluate(&ctx, &memory).await {
+            ctx.signals().publish("nim.memory.evaluation.failed", &memory).await?;
+            return Err(error);
+        }
+    }
+
+    Ok(())
+}
+
+async fn evaluate(ctx: &SignalContext, memory: &Memory) -> nim::error::Result<()> {
+    let artifacts = ctx.services().artifacts().find_by_memory_id(memory.id).await?;
     let confidence = artifacts
         .iter()
         .map(|a| {
@@ -56,7 +74,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Memory>) -> nim::error::Resu
         .services()
         .memories()
         .update(
-            signal.content.id,
+            memory.id,
             nim::state::MemoryUpdate {
                 summary: summary.first().and_then(|v| v.value.as_str().map(ToString::to_string)),
                 embedding: summary.first().and_then(|v| v.vector.as_ref().map(|v| v.clone().into())),
@@ -68,6 +86,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Memory>) -> nim::error::Resu
         )
         .await?;
 
-    ctx.signals().publish("nim.memory.encode", memory).await?;
+    ctx.signals().publish("nim.memory.updated", memory.clone()).await?;
+    ctx.signals().publish("nim.memory.evaluation.completed", memory).await?;
     Ok(())
 }

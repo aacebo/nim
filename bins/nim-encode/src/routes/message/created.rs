@@ -28,7 +28,9 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         )
         .await?;
 
-    let Some(artifact) = artifacts.first() else { return Ok(()) };
+    let Some(artifact) = artifacts.first() else {
+        return Err(nim::error::Diagnostic::message("message interpretation returned no summary"));
+    };
     let message = ctx
         .services()
         .messages()
@@ -211,7 +213,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         }
     }
 
-    ctx.signals().publish("nim.message.update", message.clone()).await?;
-    ctx.signals().publish("nim.message.analyze", message).await?;
+    ctx.signals().publish("nim.message.updated", message.clone()).await?;
+    ctx.signals().publish("nim.message.interpretation.completed", message).await?;
     Ok(())
 }

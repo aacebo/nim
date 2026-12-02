@@ -41,7 +41,7 @@ flowchart TD
 
 - Serves `/health`, search, artifact, memory, chat, and web-view routes.
 - Routes text, audio, and visual artifacts to their modality worker.
-- Publishes `nim.chat.*`, `nim.message.*`, and `nim.memory.recall` signals.
+- Publishes `nim.chat.*`, `nim.message.*`, and `nim.memory.recall.completed` signals.
 
 ## Current limits
 

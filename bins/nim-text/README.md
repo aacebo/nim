@@ -39,7 +39,7 @@ flowchart TD
 
 ## Responsibilities
 
-- Consumes `nim.text.artifact.create`.
+- Consumes `nim.artifact.text.created`.
 - Summarizes and embeds text; extracts entities, keywords, and label annotations.
 - Creates or updates a linked working memory.
-- Emits `nim.artifact.create`, `nim.artifact.analyze`, and `nim.memory.{create|update}`.
+- Emits `nim.artifact.interpretation.{started|completed|failed}` and `nim.memory.{created|updated}`.

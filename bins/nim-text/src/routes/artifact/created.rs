@@ -5,13 +5,13 @@ use crate::SignalContext;
 
 #[tracing::instrument(skip(ctx, signal))]
 pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Result<()> {
-    let bytes = match &signal.content.content {
-        nim::state::ArtifactContent::Text { text } => text.as_bytes().to_vec(),
+    let text = match &signal.content.content {
+        nim::state::ArtifactContent::Text { text } => text.to_lowercase(),
         nim::state::ArtifactContent::File {
             path,
             size: _,
             media_type: _,
-        } => tokio::fs::read(path).await?.to_vec(),
+        } => tokio::fs::read_to_string(path).await?.to_lowercase(),
         nim::state::ArtifactContent::Resource { url, headers, .. } => {
             let mut request = reqwest::Client::new().get(url);
 
@@ -19,18 +19,18 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                 request = request.header(name, value);
             }
 
-            request.send().await?.error_for_status()?.bytes().await?.to_vec()
+            request.send().await?.error_for_status()?.text().await?.to_lowercase()
         }
     };
 
-    tracing::debug!("generating captions...");
-    let captions = ctx
+    tracing::debug!("summarizing...");
+    let artifacts = ctx
         .runtime()
         .pipelines()
-        .audio()
-        .captions(
-            &[bytes.as_slice()],
-            nim::runtime::AudioCaptionsOptions {
+        .text()
+        .summarize(
+            &[&text],
+            nim::runtime::TextSummarizeOptions {
                 embedding: nim::runtime::EmbeddingOptions {
                     model: nim::ai::id("unsloth/embeddinggemma-300m")?,
                     embedding: nim::ai::EmbedOptions {
@@ -39,15 +39,15 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
                         ..Default::default()
                     },
                 },
-                model: nim::ai::id("wsntxxn/cnn14rnn-tempgru-audiocaps-captioning")?,
+                model: nim::ai::id("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
                 ..Default::default()
             },
         )
         .await?;
 
-    let Some(caption) = captions.first() else {
+    let Some(summary) = artifacts.first() else {
         return Err(nim::error::Diagnostic::message(format!(
-            "no captions could be generated from artifact `{}`",
+            "summary could not be generated from artifact `{}`",
             signal.content.id
         )));
     };
@@ -59,14 +59,14 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
         .update(
             signal.content.id,
             nim::state::ArtifactUpdate {
-                summary: caption.value.as_str().map(String::from),
-                embedding: caption.vector.as_ref().map(|v| v.clone().into()),
+                summary: summary.value.as_str().map(String::from),
+                embedding: summary.vector.as_ref().map(|v| v.clone().into()),
                 ..Default::default()
             },
         )
         .await?;
 
-    let memory = if let Some(embedding) = caption.vector.as_deref() {
+    let memory = if let Some(embedding) = summary.vector.as_deref() {
         ctx.services()
             .search()
             .memories(
@@ -90,8 +90,8 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
         tracing::debug!("updating existing memory...");
         let mut sources = v.sources;
 
-        if !sources.contains(&nim::state::Source::Region(nim::state::Region::Audio)) {
-            sources.push(nim::state::Source::Region(nim::state::Region::Audio));
+        if !sources.contains(&nim::state::Source::Region(nim::state::Region::Text)) {
+            sources.push(nim::state::Source::Region(nim::state::Region::Text));
         }
 
         let memory = ctx
@@ -106,7 +106,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
             )
             .await?;
 
-        (memory, "update")
+        (memory, "updated")
     } else {
         tracing::debug!("creating new memory...");
         let memory = ctx
@@ -114,36 +114,63 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
             .memories()
             .create(nim::state::MemoryCreate {
                 ty: nim::state::MemoryType::Working,
-                sources: &[nim::state::Source::Region(nim::state::Region::Audio)],
+                sources: &[nim::state::Source::Region(nim::state::Region::Text)],
                 ..Default::default()
             })
             .await?;
 
-        (memory, "create")
+        (memory, "created")
     };
 
     ctx.ack_progress().await?;
     ctx.services().artifacts().link(memory.id, signal.content.id).await?;
-    tracing::debug!("classifying audio...");
+
+    // Named entities: people, organizations, locations
+
+    tracing::debug!("extracting entities...");
 
     let classifications = ctx
         .runtime()
         .pipelines()
-        .audio()
+        .text()
         .classify(
-            &[bytes.as_slice()],
-            nim::runtime::AudioClassifyOptions {
-                model: nim::ai::id("wsntxxn/cnn8rnn-audioset-sed")?,
+            &[&text],
+            nim::runtime::TextClassifyOptions {
+                model: nim::ai::id("dbmdz/bert-base-cased-finetuned-conll03-english")?,
+                mode: nim::ai::ClassifyMode::Regions,
                 min_score: 0.2,
-                limit: Some(5),
                 ..Default::default()
             },
         )
         .await?;
 
+    let mut classifications = classifications.iter().flatten().cloned().collect::<Vec<_>>();
+
+    ctx.ack_progress().await?;
+    tracing::debug!("extracting keywords...");
+
+    let keywords = ctx
+        .runtime()
+        .pipelines()
+        .text()
+        .classify(
+            &[&text],
+            nim::runtime::TextClassifyOptions {
+                model: nim::ai::id("sentence-transformers/all-MiniLM-L6-v2")?,
+                mode: nim::ai::ClassifyMode::Regions,
+                min_score: 0.2,
+                ..Default::default()
+            },
+        )
+        .await?;
+
+    if let Some(keywords) = keywords.first().cloned() {
+        classifications.extend(keywords);
+    }
+
     ctx.ack_progress().await?;
 
-    if let Some(classifications) = classifications.first() {
+    if !classifications.is_empty() {
         let labels = classifications.iter().map(|a| a.label.to_snake_case()).collect::<Vec<_>>();
         let labels = labels.iter().map(String::as_str).collect::<Vec<_>>();
 
@@ -166,8 +193,8 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
             .await?;
 
         ctx.ack_progress().await?;
-        tracing::debug!("generating label categories...");
 
+        tracing::debug!("generating label categories...");
         let label_classifications = ctx
             .runtime()
             .pipelines()
@@ -202,7 +229,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
         ctx.ack_progress().await?;
 
         for (i, classification) in classifications.iter().enumerate() {
-            let mut label_classifications = label_classifications.get(i).cloned().unwrap_or_default();
+            let mut label_classifications = label_classifications[i].clone();
             label_classifications.sort_by(|a, b| b.score.total_cmp(&a.score));
             let label = if let Some(first) = label_classifications.first() {
                 nim::state::Label::try_from_classify_label(&first.label).unwrap_or_default()
@@ -226,8 +253,8 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
             let spans = classification
                 .spans
                 .iter()
-                .filter_map(nim::ai::Span::as_time)
-                .map(|v| nim::state::Span::Audio {
+                .filter_map(nim::ai::Span::as_offset)
+                .map(|v| nim::state::Span::Text {
                     start: v.begin,
                     end: v.end,
                 })
@@ -267,6 +294,8 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
             ctx.ack_progress().await?;
         }
 
+        // Calculate Memory Confidence
+
         let annotations = ctx.services().artifacts().find_annotations(signal.content.id).await?;
         let confidence = annotations.iter().map(|a| a.confidence).max_by(f32::total_cmp);
 
@@ -283,8 +312,9 @@ pub async fn run(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Re
             .await?;
     }
 
-    ctx.signals().publish("nim.artifact.create", artifact.clone()).await?;
     ctx.signals().publish(format!("nim.memory.{subject}"), memory).await?;
-    ctx.signals().publish("nim.artifact.analyze", artifact).await?;
+    ctx.signals()
+        .publish("nim.artifact.interpretation.completed", artifact)
+        .await?;
     Ok(())
 }

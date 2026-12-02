@@ -39,10 +39,10 @@ flowchart TD
 
 ## Responsibilities
 
-- Consumes `nim.vision.artifact.create`.
+- Consumes `nim.artifact.image.created`.
 - Captions images, classifies image content and regions, and categorizes annotations.
 - Creates or updates a linked working memory.
-- Emits `nim.artifact.create`, `nim.artifact.analyze`, and `nim.memory.{create|update}`.
+- Emits `nim.artifact.interpretation.{started|completed|failed}` and `nim.memory.{created|updated}`.
 
 ## Current limits
 

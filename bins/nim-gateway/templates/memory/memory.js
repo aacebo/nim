@@ -1123,13 +1123,12 @@ customElements.define("nim-memory", class extends HTMLElement {
             let accepted = false;
 
             switch (signal.subject) {
-                case "nim.memory.create":
-                case "nim.memory.analyze":
-                case "nim.memory.update":
-                case "nim.memory.encode":
+                case "nim.memory.created":
+                case "nim.memory.updated":
+                case "nim.memory.encoding.completed":
                     accepted = mergeMemory(record);
                     break;
-                case "nim.memory.delete": {
+                case "nim.memory.deleted": {
                     const id = typeof record === "string" ? record : record?.id ?? record?.memory_id;
                     const memory = memoryByApiId.get(id);
 
@@ -1141,7 +1140,7 @@ customElements.define("nim-memory", class extends HTMLElement {
 
                     break;
                 }
-                case "nim.memory.recall":
+                case "nim.memory.recall.completed":
                     if (/^mem_[0-9a-f]{32}$/i.test(record?.memory_id) && !deletedMemories.has(record.memory_id)) {
                         refreshNeeded = true;
 

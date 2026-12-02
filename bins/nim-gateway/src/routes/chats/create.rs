@@ -32,7 +32,7 @@ pub async fn route(ctx: HttpContext, body: extract::Json<Body>) -> nim::error::R
         })
         .await?;
 
-    ctx.signals().publish("nim.chat.create", chat).await?;
-    ctx.signals().publish("nim.message.create", message.clone()).await?;
+    ctx.signals().publish("nim.chat.created", chat).await?;
+    ctx.signals().publish("nim.message.created", message.clone()).await?;
     Ok((axum::http::StatusCode::CREATED, axum::Json(message)).into_response())
 }

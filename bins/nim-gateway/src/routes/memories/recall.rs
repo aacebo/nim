@@ -63,8 +63,7 @@ pub async fn route(ctx: HttpContext, body: axum::extract::Json<Body>) -> nim::er
 
     for item in &results {
         let link = ctx.services().recalls().link(item.id, recall.id, item.score).await?;
-
-        ctx.signals().publish("nim.memory.recall", link).await?;
+        ctx.signals().publish("nim.memory.recall.completed", link).await?;
     }
 
     Ok((axum::http::StatusCode::CREATED, axum::Json(results)).into_response())

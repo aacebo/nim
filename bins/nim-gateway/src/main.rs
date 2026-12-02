@@ -54,9 +54,9 @@ async fn start(ctx: std::sync::Arc<Context>, mut shutdown: tokio::sync::watch::R
     tracing::info!("listening...");
 
     let events = async move {
-        let mut chats = ctx.signals().subscribe("nim.chat.*").await?;
-        let mut messages = ctx.signals().subscribe("nim.message.*").await?;
-        let mut memories = ctx.signals().subscribe("nim.memory.*").await?;
+        let mut chats = ctx.signals().subscribe("nim.chat.>").await?;
+        let mut messages = ctx.signals().subscribe("nim.message.>").await?;
+        let mut memories = ctx.signals().subscribe("nim.memory.>").await?;
 
         loop {
             tokio::select! {
@@ -64,12 +64,15 @@ async fn start(ctx: std::sync::Arc<Context>, mut shutdown: tokio::sync::watch::R
                 _ = shutdown.changed() => break,
                 Some(Ok((message, signal, _span))) = chats.next() => {
                     ctx.sockets().send(message.subject.to_string(), signal).await?;
+                    message.ack().await.map_err(nim::error::Diagnostic::message)?;
                 },
                 Some(Ok((message, signal, _span))) = messages.next() => {
                     ctx.sockets().send(message.subject.to_string(), signal).await?;
+                    message.ack().await.map_err(nim::error::Diagnostic::message)?;
                 },
                 Some(Ok((message, signal, _span))) = memories.next() => {
                     ctx.sockets().send(message.subject.to_string(), signal).await?;
+                    message.ack().await.map_err(nim::error::Diagnostic::message)?;
                 },
             }
         }

@@ -79,17 +79,19 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
         thinking,
         ..Default::default()
     };
+
     let instructions = vec![
         "You are a neural intelligence mesh named `nim`.".into(),
         format!("Today's current date/time is `{}`", chrono::Utc::now()),
     ];
+
     let mut parts = Vec::new();
+    let mut rounds = 0;
     let mut usage = nim::chat::Usage {
         input_tokens: 0,
         output_tokens: 0,
         total_tokens: 0,
     };
-    let mut rounds = 0;
 
     loop {
         let response = ctx
@@ -133,6 +135,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
             "completion".into(),
             serde_json::json!({"usage": response.usage, "stop_reason": response.stop_reason, "meta": response.meta}),
         );
+
         let step: nim::chat::ChatMessage = assistant.into();
         let saved = ctx
             .services()
@@ -159,6 +162,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
                 }
                 Err(error) => nim::chat::ChatMessageContent::String(format!("Tool failed: {error}")),
             };
+
             let step: nim::chat::ChatMessage = nim::chat::ChatToolMessage {
                 tool_call_id: call.id,
                 content: Some(result),
@@ -175,6 +179,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
                     artifacts: Default::default(),
                 })
                 .await?;
+
             ctx.signals().publish("nim.message.updated", saved).await?;
             chat.messages.push(step);
         }

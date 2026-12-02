@@ -324,7 +324,7 @@ nim-chat-transcript {
     height: auto;
 }
 
-.chat-tool-steps { display: grid; gap: 12px; margin: 4px 0 0 5px; padding: 8px 0 8px 14px; border-left: 1px solid #303030; }
+.chat-tool-steps { display: grid; gap: 12px; margin: 4px 0 0 7.5px; padding: 8px 0 8px 14px; border-left: 1px solid #303030; }
 .chat-activity-commentary { color: #ededed; font-size: 14px; line-height: 20px; }
 .chat-activity-commentary > :first-child { margin-top: 0; }
 .chat-activity-commentary > :last-child { margin-bottom: 0; }

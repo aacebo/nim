@@ -40,6 +40,7 @@ pub async fn load(id: &ModelId, data_source: &dyn nim_ai::DataSource) -> nim_err
         .config(meta)
         .tokenizer(crate::files::tokenizer(source).await?)
         .completer(capable.clone())
+        .stream_completer(capable.clone())
         .summarizer(capable)
         .build())
 }

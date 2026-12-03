@@ -1,16 +1,10 @@
 mod client;
-mod endpoint;
 mod headers;
-mod request;
-mod service;
 mod stream;
 pub mod trace;
 mod types;
 
 pub use client::*;
-pub use endpoint::*;
-pub use request::*;
-pub use service::*;
 pub use stream::*;
 pub use types::*;
 

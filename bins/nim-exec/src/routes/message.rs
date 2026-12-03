@@ -1,3 +1,4 @@
+use futures_util::StreamExt;
 use nim::{signals::Signal, state::Message};
 
 use crate::SignalContext;
@@ -105,6 +106,7 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
     let context = ctx.runtime().context().load(&model_id).await?.into_chat(response.id);
     let mut parts = Vec::new();
     let mut rounds = 0;
+    let mut sequence = 0;
     let mut generation_seconds = 0.0;
     let mut usage = nim::chat::Usage {
         input_tokens: 0,
@@ -114,17 +116,50 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
     };
 
     loop {
-        let response = ctx
+        let mut attempt = 0;
+        let mut stream = ctx
             .runtime()
             .pipelines()
             .text()
-            .complete(nim::runtime::TextCompleteOptions {
+            .stream_complete(nim::runtime::TextCompleteOptions {
                 model: model_id.clone(),
                 instructions: Some(instructions.clone()),
                 chat: chat.clone(),
             })
             .await?;
 
+        let mut completion = None;
+
+        while let Some(event) = stream.next().await {
+            let event = event?.content;
+
+            if let nim::chat::ChatMessageContentEvent::Complete { response } = event {
+                completion = Some(response);
+                break;
+            }
+
+            if matches!(event, nim::chat::ChatMessageContentEvent::Reset) {
+                attempt += 1;
+            }
+
+            sequence += 1;
+
+            let update = serde_json::json!({
+                "chat_id": message.chat_id,
+                "request_id": message.id,
+                "response_id": response.id,
+                "sequence": sequence,
+                "round": rounds,
+                "attempt": attempt,
+                "event": event,
+            });
+
+            if let Err(error) = ctx.signals().publish("nim.message.response.delta", update).await {
+                tracing::warn!(%error, "failed to publish response update");
+            }
+        }
+
+        let response = completion.ok_or_else(|| nim::error::Diagnostic::message("completion stream ended without a response"))?;
         let mut agent_message = response.body;
 
         if response.usage.tokens_per_second > 0.0 {

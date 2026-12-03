@@ -2794,6 +2794,7 @@ name = "nim-ai"
 version = "0.0.0"
 dependencies = [
  "candle-core",
+ "futures-util",
  "nim-chat",
  "nim-error",
  "serde",
@@ -2928,6 +2929,7 @@ dependencies = [
  "candle-core",
  "candle-nn",
  "candle-transformers",
+ "futures-util",
  "hound",
  "image",
  "llguidance",
@@ -2940,6 +2942,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokenizers",
+ "tokio",
  "tracing",
 ]
 

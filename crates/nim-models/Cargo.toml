@@ -28,6 +28,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 rand = { workspace = true }
+futures-util = { workspace = true }
+tokio = { workspace = true, features = ["rt", "sync"] }
 
 candle-core = { version = "0.11" }
 candle-nn = { version = "0.11" }

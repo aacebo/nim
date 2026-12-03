@@ -22,6 +22,27 @@ impl Default for TextCompleteOptions {
 
 impl TextPipelines {
     #[tracing::instrument(skip(self))]
+    pub async fn stream_complete(&self, options: TextCompleteOptions) -> nim_error::Result<nim_ai::CompletionStream> {
+        let mut chat = options.chat;
+
+        if let Some(instructions) = options.instructions {
+            chat.messages.insert(
+                0,
+                ChatSystemMessage {
+                    role: ChatMessageRole::System,
+                    name: None,
+                    content: ChatMessageContent::String(instructions.join("\n")),
+                    extra: Default::default(),
+                }
+                .into(),
+            );
+        }
+
+        let ctx = self.context.load(&options.model).await?;
+        nim_ai::tasks::stream_complete(ctx.model(), chat)
+    }
+
+    #[tracing::instrument(skip(self))]
     pub async fn complete(&self, options: TextCompleteOptions) -> nim_error::Result<Response<ChatAgentMessage>> {
         let mut options = options;
 

@@ -12,7 +12,13 @@ pub struct SocketSignal {
 
 #[derive(Clone, Default)]
 pub struct Sockets {
-    inner: Arc<RwLock<HashMap<uuid::Uuid, UnboundedSender<SocketSignal>>>>,
+    inner: Arc<RwLock<SocketState>>,
+}
+
+#[derive(Default)]
+struct SocketState {
+    active: HashMap<String, SocketSignal>,
+    subscriptions: HashMap<uuid::Uuid, UnboundedSender<SocketSignal>>,
 }
 
 impl Sockets {
@@ -20,13 +26,17 @@ impl Sockets {
         let id = uuid::Uuid::now_v7();
         let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
         let mut map = self.inner.write().await;
-        map.insert(id, sender);
+        for signal in map.active.values() {
+            let _ = sender.send(signal.clone());
+        }
+
+        map.subscriptions.insert(id, sender);
         Subscription { id, receiver }
     }
 
     pub async fn close(&self, subscription: Subscription) {
         let mut map = self.inner.write().await;
-        map.remove(&subscription.id);
+        map.subscriptions.remove(&subscription.id);
     }
 
     pub async fn send(&self, subject: String, signal: nim::signals::RawSignal) -> nim::error::Result<()> {
@@ -34,7 +44,28 @@ impl Sockets {
         let mut map = self.inner.write().await;
         let mut dead = Vec::new();
 
-        for (id, sender) in map.iter() {
+        if let Ok(content) = serde_json::from_str::<serde_json::Value>(signal.signal.content.get()) {
+            match signal.subject.as_str() {
+                "nim.message.response.started" => {
+                    if let Some(id) = content.get("reply_to_id").and_then(|value| value.as_str()) {
+                        map.active.insert(id.to_string(), signal.clone());
+                    }
+                }
+                "nim.message.response.completed" => {
+                    if let Some(id) = content.get("reply_to_id").and_then(|value| value.as_str()) {
+                        map.active.remove(id);
+                    }
+                }
+                "nim.message.response.failed" | "nim.message.response.cancelled" => {
+                    if let Some(id) = content.get("id").and_then(|value| value.as_str()) {
+                        map.active.remove(id);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        for (id, sender) in &map.subscriptions {
             if sender.is_closed() {
                 dead.push(*id);
                 continue;
@@ -44,7 +75,7 @@ impl Sockets {
         }
 
         for id in &dead {
-            map.remove(id);
+            map.subscriptions.remove(id);
         }
 
         Ok(())

@@ -119,6 +119,11 @@ pub async fn complete(model: &Model, chat: Chat) -> nim_error::Result<nim_chat::
     model.complete(model, chat).await
 }
 
+pub fn stream_complete(model: &Model, chat: Chat) -> nim_error::Result<crate::CompletionStream> {
+    chat.validate()?;
+    Ok(model.stream_completer()?.stream_complete(model.clone(), chat))
+}
+
 pub async fn summarize(model: &Model, input: &[&[u8]], options: SummarizeOptions) -> nim_error::Result<Vec<TextOutput>> {
     options.validate()?;
     let output = model.summarize(model, input, options).await?;

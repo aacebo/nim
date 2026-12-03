@@ -139,6 +139,10 @@ nim-chat-transcript {
 .chat-run-activity summary:focus-visible { border-radius: 3px; outline: 2px solid #aaa !important; outline-offset: 3px; }
 #chat-messages > .chat-message-agent .chat-message-bubble { background: rgb(37 42 51 / 96%); }
 #chat-messages > .chat-message-user .chat-message-bubble { background: #276ed5; }
+.chat-message-summary { align-self: stretch; margin-top: 10px; padding-top: 9px; border-top: 1px solid rgb(255 255 255 / 7%); color: #b7bec8; font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+.chat-message-summary[hidden] { display: none; }
+.chat-message-summary strong { color: #9da6b1; font-size: 10px; font-weight: 600; }
+.chat-message-summary p { margin: 4px 0 0; }
 .chat-message-statistics { align-self: stretch; min-width: 0; }
 .chat-message-statistics > summary { display: none; }
 .chat-message-statistics-panel { overflow: hidden; }

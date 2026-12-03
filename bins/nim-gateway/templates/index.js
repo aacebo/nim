@@ -7,6 +7,7 @@ class NimSocket extends EventTarget {
         this.binaryType = "arraybuffer";
         this.retryDelay = 1000;
         this.connected = false;
+        this.activeResponses = new Map();
         this.connect();
     }
 
@@ -19,6 +20,20 @@ class NimSocket extends EventTarget {
             this.dispatchEvent(new Event("open"));
         });
         connection.addEventListener("message", (event) => {
+            try {
+                const payload = typeof event.data === "string" ? event.data : new TextDecoder().decode(event.data);
+                const signal = JSON.parse(payload);
+                const content = signal.content;
+
+                if (signal.subject === "nim.message.response.started" && content?.reply_to_id) {
+                    this.activeResponses.set(content.reply_to_id, signal);
+                } else if (signal.subject === "nim.message.response.completed" && content?.reply_to_id) {
+                    this.activeResponses.delete(content.reply_to_id);
+                } else if (["nim.message.response.failed", "nim.message.response.cancelled"].includes(signal.subject) && content?.id) {
+                    this.activeResponses.delete(content.id);
+                }
+            } catch {}
+
             this.dispatchEvent(new MessageEvent("message", { data: event.data }));
         });
         connection.addEventListener("close", () => {

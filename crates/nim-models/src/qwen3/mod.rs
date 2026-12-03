@@ -48,7 +48,10 @@ pub async fn load(id: &ModelId, data_source: &dyn nim_ai::DataSource) -> nim_err
         };
 
         let capable = Arc::new(capable);
-        builder = builder.completer(capable.clone()).summarizer(capable);
+        builder = builder
+            .completer(capable.clone())
+            .stream_completer(capable.clone())
+            .summarizer(capable);
     } else if meta.architectures.iter().any(|a| matches!(a, Architecture::Qwen3Model)) && !quantized {
         builder = builder.embedder(Arc::new(Qwen3Embedder::new(repo, &device).await?));
     } else {

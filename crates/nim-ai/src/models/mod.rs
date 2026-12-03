@@ -15,7 +15,7 @@ pub use tokenizer::*;
 
 use candle_core::Device;
 
-use crate::{Caption, Classify, Complete, Embed, Split, Summarize};
+use crate::{Caption, Classify, Complete, Embed, Split, StreamComplete, Summarize};
 
 #[cfg(feature = "audio")]
 use crate::{Synthesize, Transcribe};
@@ -50,6 +50,7 @@ pub struct Model {
     captioner: Option<std::sync::Arc<dyn Caption>>,
     summarizer: Option<std::sync::Arc<dyn Summarize>>,
     completer: Option<std::sync::Arc<dyn Complete>>,
+    stream_completer: Option<std::sync::Arc<dyn StreamComplete>>,
     splitter: Option<std::sync::Arc<dyn Split>>,
 
     #[cfg(feature = "audio")]
@@ -122,6 +123,10 @@ impl Model {
         self.as_complete().ok_or_else(|| self.cannot("complete"))
     }
 
+    pub fn stream_completer(&self) -> nim_error::Result<std::sync::Arc<dyn StreamComplete>> {
+        self.stream_completer.clone().ok_or_else(|| self.cannot("stream completion"))
+    }
+
     pub fn as_split(&self) -> Option<&dyn Split> {
         self.splitter.as_deref()
     }
@@ -177,6 +182,7 @@ pub struct ModelBuilder {
     captioner: Option<std::sync::Arc<dyn Caption>>,
     summarizer: Option<std::sync::Arc<dyn Summarize>>,
     completer: Option<std::sync::Arc<dyn Complete>>,
+    stream_completer: Option<std::sync::Arc<dyn StreamComplete>>,
     splitter: Option<std::sync::Arc<dyn Split>>,
 
     #[cfg(feature = "audio")]
@@ -205,6 +211,7 @@ impl ModelBuilder {
             captioner: None,
             summarizer: None,
             completer: None,
+            stream_completer: None,
             splitter: None,
             #[cfg(feature = "audio")]
             transcriber: None,
@@ -253,6 +260,11 @@ impl ModelBuilder {
         self
     }
 
+    pub fn stream_completer(mut self, completer: std::sync::Arc<dyn StreamComplete>) -> Self {
+        self.stream_completer = Some(completer);
+        self
+    }
+
     pub fn splitter(mut self, splitter: std::sync::Arc<dyn Split>) -> Self {
         self.splitter = Some(splitter);
         self
@@ -281,6 +293,7 @@ impl ModelBuilder {
             captioner: self.captioner,
             summarizer: self.summarizer,
             completer: self.completer,
+            stream_completer: self.stream_completer,
             splitter: self.splitter,
             #[cfg(feature = "audio")]
             transcriber: self.transcriber,

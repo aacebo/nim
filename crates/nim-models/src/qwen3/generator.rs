@@ -76,7 +76,12 @@ impl Qwen3Generator {
         })
     }
 
-    async fn one(&self, model: &Model, mut chat: Chat) -> nim_error::Result<Response<ChatAgentMessage>> {
+    fn one(
+        &self,
+        model: &Model,
+        mut chat: Chat,
+        mut emit: Option<&mut dyn FnMut(nim_chat::ChatMessageContentEvent) -> nim_error::Result<()>>,
+    ) -> nim_error::Result<Response<ChatAgentMessage>> {
         let mut usage = Usage {
             input_tokens: 0,
             output_tokens: 0,
@@ -88,7 +93,7 @@ impl Qwen3Generator {
         let mut retried_tool = false;
 
         loop {
-            let (result, stop_reason, attempt_usage, invalid_tool) = self.generate(model, &chat).map_err(|error| {
+            let (result, stop_reason, attempt_usage, invalid_tool) = self.generate(model, &chat, &mut emit).map_err(|error| {
                 nim_error::Diagnostic::message(format!(
                     "Qwen3 generation failed before stopping (input tokens: {}, output tokens: {}): {error}",
                     usage.input_tokens, usage.output_tokens
@@ -125,9 +130,17 @@ impl Qwen3Generator {
                     });
                 }
                 Ok(None) if invalid_tool && !retried_tool => {
+                    if let Some(emit) = &mut emit {
+                        emit(nim_chat::ChatMessageContentEvent::Reset)?;
+                    }
+
                     retried_tool = true;
                 }
                 Ok(None) if !invalid_tool && chat.thinking && !retried_thinking => {
+                    if let Some(emit) = &mut emit {
+                        emit(nim_chat::ChatMessageContentEvent::Reset)?;
+                    }
+
                     chat.thinking = false;
                     retried_thinking = true;
                 }
@@ -157,6 +170,7 @@ impl Qwen3Generator {
         &self,
         model: &Model,
         chat: &Chat,
+        emit: &mut Option<&mut dyn FnMut(nim_chat::ChatMessageContentEvent) -> nim_error::Result<()>>,
     ) -> nim_error::Result<(nim_error::Result<Option<ChatAgentMessage>>, Option<StopReason>, Usage, bool)> {
         let tokenizer = model.tokenizer()?;
         let mut chat = chat.clone();
@@ -167,7 +181,6 @@ impl Qwen3Generator {
             .last()
             .is_none_or(|message| !matches!(message, ChatMessage::Agent(_)));
         let thinking = chat.thinking && respond;
-
         let last = chat.messages.len().saturating_sub(1);
 
         for (index, message) in chat.messages.iter_mut().enumerate() {
@@ -245,6 +258,7 @@ impl Qwen3Generator {
         } else {
             (0, false)
         };
+
         let stops = ["<|im_end|>", "<|endoftext|>"]
             .iter()
             .map(|token| {
@@ -253,11 +267,13 @@ impl Qwen3Generator {
                     .ok_or_else(|| nim_error::Diagnostic::message(format!("Qwen3 tokenizer is missing {token}")))
             })
             .collect::<Result<Vec<_>, _>>()?;
+
         let mut constraint = if chat.tools.is_empty() {
             None
         } else {
             Some(ToolConstraint::new(tokenizer, &stops)?)
         };
+
         let mut network = self
             .model
             .lock()
@@ -280,7 +296,6 @@ impl Qwen3Generator {
             let mut forced = VecDeque::new();
             let mut guided = false;
             let mut finished = false;
-
             let started_at = Instant::now();
             let generated: nim_error::Result<Option<()>> = (|| {
                 while consumed < max_tokens {
@@ -296,6 +311,7 @@ impl Qwen3Generator {
                             text.rfind("<tool_call>")
                                 .is_some_and(|start| text.rfind("</tool_call>").is_none_or(|end| start > end))
                         };
+
                         let logits = if history.is_empty() || in_tool {
                             logits
                         } else {
@@ -422,6 +438,11 @@ impl Qwen3Generator {
                         }
                     }
 
+                    if let Some(emit) = &mut *emit {
+                        let text = tokenizer.decode(&output, false).map_err(nim_error::Diagnostic::message)?;
+                        emit(crate::qwen::snapshot(&text))?;
+                    }
+
                     offset += input.dim(1)?;
                     input = Tensor::from_slice(&[token], (1, 1), model.device())?;
                 }
@@ -512,8 +533,57 @@ impl Complete for Qwen3Generator {
                 return Err(nim_error::Diagnostic::message("Qwen3 completion supports one beam"));
             }
 
-            self.one(model, chat).await
+            self.one(model, chat, None)
         })
+    }
+}
+
+impl nim_ai::StreamComplete for Qwen3Generator {
+    fn stream_complete(self: std::sync::Arc<Self>, model: Model, chat: Chat) -> nim_ai::CompletionStream {
+        let (sender, receiver) = tokio::sync::mpsc::channel(16);
+        tokio::task::spawn_blocking(move || {
+            let mut last = Instant::now() - std::time::Duration::from_millis(50);
+            let mut sequence = 0;
+            let mut emit = |event| {
+                if sender.is_closed() {
+                    return Err(nim_error::Diagnostic::message("completion stream closed"));
+                }
+
+                if matches!(event, nim_chat::ChatMessageContentEvent::Replace { .. })
+                    && last.elapsed() < std::time::Duration::from_millis(50)
+                {
+                    return Ok(());
+                }
+
+                last = Instant::now();
+                sequence += 1;
+                sender
+                    .blocking_send(Ok(nim_chat::ChatMessageEvent {
+                        sequence,
+                        content: event,
+                    }))
+                    .map_err(|_| nim_error::Diagnostic::message("completion stream closed"))
+            };
+
+            let result = chat.validate().and_then(|_| {
+                if chat.beams.is_some_and(|beams| beams != 1) {
+                    return Err(nim_error::Diagnostic::message("completion supports one beam"));
+                }
+
+                self.one(&model, chat, Some(&mut emit))
+            });
+
+            let event = result.map(|response| nim_chat::ChatMessageEvent {
+                sequence: sequence + 1,
+                content: nim_chat::ChatMessageContentEvent::Complete { response },
+            });
+
+            let _ = sender.blocking_send(event);
+        });
+
+        Box::pin(futures_util::stream::unfold(receiver, |mut receiver| async move {
+            receiver.recv().await.map(|event| (event, receiver))
+        }))
     }
 }
 
@@ -535,6 +605,7 @@ impl Summarize for Qwen3Generator {
                     "Summarize the text concisely and accurately, using only information present in the text. ",
                     "Return only the summary.",
                 );
+
                 let chat = Chat {
                     messages: vec![
                         ChatUserMessage {

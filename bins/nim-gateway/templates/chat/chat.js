@@ -66,6 +66,9 @@ customElements.define("nim-chat", class extends HTMLElement {
         let activity;
         let activityTimer;
         let pendingMessageEvents = [];
+        const streamingResponses = new Map();
+        const completedResponses = new Set();
+        let streamFrame;
         let orbCenterFrame;
         const drawerPreferenceKey = "nim.chat.drawer-open";
         const pushDrawer = matchMedia("(min-width: 701px) and (min-height: 421px)");
@@ -76,6 +79,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             clearInterval(activityTimer);
             clearTimeout(chatErrorTimer);
             cancelAnimationFrame(orbCenterFrame);
+            cancelAnimationFrame(streamFrame);
             orbResizeObserver.disconnect();
             for (const attachment of pendingAttachments) {
                 attachment.controller?.abort();
@@ -285,14 +289,6 @@ customElements.define("nim-chat", class extends HTMLElement {
             renderChatTranscript();
         }
 
-        function updateActivity(update) {
-            if (!awaitingResponse || !activity || typeof update?.text !== "string" || !update.text.trim()) return;
-            if (Number.isInteger(update.sequence) && activity.updates.at(-1)?.sequence >= update.sequence) return;
-            if (activity.updates.at(-1)?.text === update.text) return;
-            activity.updates.push({ text: update.text, sequence: update.sequence });
-            renderChatTranscript();
-        }
-
         function isChatOpen() {
             const state = Alpine.$data(orbScene);
             return state.hud === "panel" && state.showChatForm;
@@ -368,13 +364,30 @@ customElements.define("nim-chat", class extends HTMLElement {
 
         function renderChatTranscript() {
             const transcript = host.querySelector("nim-chat-transcript");
+            const messages = new Map(chatMessages);
+
+            for (const [id, stream] of streamingResponses) {
+                const message = messages.get(id);
+                if (!message || stream.invalid) continue;
+                const content = [];
+                let tool = null;
+
+                for (const round of stream.rounds.values()) {
+                    if (round.thinking) content.push({ type: "thinking", thinking: round.thinking });
+                    if (round.tool !== null && round.tool !== undefined) tool = round.tool;
+                    if (round.text) content.push({ type: "text", text: round.text });
+                }
+
+                if (content.length || tool !== null) messages.set(id, { ...message, stream_tool: tool, content: { ...message.content, content } });
+            }
+
             const hasArtifacts = [...chatMessages.values()]
                 .some((message) => transcript.messageArtifacts(message.artifacts).length);
             if (hasArtifacts && !window.nimArtifact) {
                 void loadArtifactView().then(renderChatTranscript).catch(() => {});
             }
             transcript.render({
-                open: isChatOpen(), chatMessages, messageTasks, historyLoading, historyError, activity, sendWidgetMessage,
+                open: isChatOpen(), chatMessages: messages, messageTasks, historyLoading, historyError, activity, sendWidgetMessage,
             });
         }
 
@@ -396,6 +409,12 @@ customElements.define("nim-chat", class extends HTMLElement {
                 for (const message of page.data) mergeChatMessage(message);
                 historyCursor = page.next;
                 historyLoaded = true;
+
+                if (awaitingResponse && activity?.messageId && [...chatMessages.values()].some((message) =>
+                    message.reply_to_id === activity.messageId && message.content?.role === "agent"
+                    && message.content?.content && !message.content?.tool_calls?.length)) {
+                    setAwaitingResponse(false);
+                }
             } catch {
                 historyError = true;
             } finally {
@@ -423,6 +442,8 @@ customElements.define("nim-chat", class extends HTMLElement {
         socket.binaryType = "arraybuffer";
         socket.addEventListener("open", () => { void loadChatHistory(); }, { signal });
         socket.addEventListener("close", () => {
+            streamingResponses.clear();
+            renderChatTranscript();
             pendingArtifactEvents.clear();
             for (const attachment of pendingAttachments) {
                 if (attachment.status === "uploading" || attachment.status === "evaluating") {
@@ -464,6 +485,8 @@ customElements.define("nim-chat", class extends HTMLElement {
             }
         }, { signal });
 
+        for (const event of socket.activeResponses.values()) handleMessageEvent(event);
+
         function handleMessageEvent(signal) {
             const subject = signal?.subject;
             const message = signal?.content;
@@ -473,16 +496,65 @@ customElements.define("nim-chat", class extends HTMLElement {
             if (started && message?.chat_id === chatId && message.reply_to_id && !awaitingResponse) {
                 setAwaitingResponse(true);
                 activity.messageId = message.reply_to_id;
+                renderChatTranscript();
             }
 
             if (["nim.message.interpretation.failed", "nim.message.response.failed"].includes(subject)
                 && message?.chat_id === chatId && activity?.messageId === message?.id) {
+                for (const [id, stream] of streamingResponses) {
+                    if (stream.requestId === message.id) streamingResponses.delete(id);
+                }
                 setAwaitingResponse(false, true);
                 setChatError("Unable to generate a response.");
             }
 
             if (subject === "nim.message.response.delta" && message?.chat_id === chatId) {
-                updateActivity(message);
+                if (completedResponses.has(message.response_id)) return;
+                const response = chatMessages.get(message.response_id);
+
+                if (!awaitingResponse && response?.content?.role === "agent" && !response.content.content) {
+                    setAwaitingResponse(true);
+                    activity.messageId = message.request_id;
+                }
+
+                let stream = streamingResponses.get(message.response_id);
+
+                if (!stream) {
+                    stream = { requestId: message.request_id, sequence: 0, rounds: new Map(), invalid: false };
+                    streamingResponses.set(message.response_id, stream);
+                }
+
+                if (Number.isInteger(message.sequence) && message.sequence <= stream.sequence) return;
+
+                if (!Number.isInteger(message.sequence) || message.sequence !== stream.sequence + 1) {
+                    stream.invalid = true;
+                    stream.rounds.clear();
+                } else if (!stream.invalid) {
+                    stream.sequence = message.sequence;
+                    if (message.event?.type === "reset") stream.rounds.delete(message.round);
+                    else if (message.event?.type === "replace") {
+                        for (const [round, value] of stream.rounds) {
+                            if (round < message.round) value.tool = null;
+                        }
+                        const parts = message.event.content || [];
+                        stream.rounds.set(message.round, {
+                            thinking: parts.find((part) => part.type === "thinking")?.thinking || "",
+                            text: parts.find((part) => part.type === "text")?.text || "",
+                            tool: parts.find((part) => part.type === "tool_call_delta")?.arguments ?? null,
+                        });
+                    }
+                }
+
+                if (!streamFrame) streamFrame = requestAnimationFrame(() => {
+                    streamFrame = 0;
+                    renderChatTranscript();
+                });
+                return;
+            }
+
+            if (completed && message?.id) {
+                streamingResponses.delete(message.id);
+                completedResponses.add(message.id);
             }
 
             const matchesActivity = completed && message?.chat_id === chatId
@@ -701,7 +773,6 @@ customElements.define("nim-chat", class extends HTMLElement {
             try {
                 const artifacts = widget ? [] : pendingAttachments.map(({ artifactId }) => artifactId);
                 const path = chatId ? `/chats/${encodeURIComponent(chatId)}/messages` : "/chats/messages";
-                host.querySelector("nim-chat-transcript").followLatest = true;
                 setAwaitingResponse(true);
                 const response = await fetch(path, {
                     method: "POST",
@@ -737,6 +808,7 @@ customElements.define("nim-chat", class extends HTMLElement {
                 pendingMessageEvents = [];
                 for (const event of pending) handleMessageEvent(event);
 
+                host.querySelector("nim-chat-transcript").scrollToBottom = true;
                 renderChatTranscript();
 
                 if (firstMessage) {

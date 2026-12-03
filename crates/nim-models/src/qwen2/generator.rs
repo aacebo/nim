@@ -68,7 +68,12 @@ impl Qwen2Generator {
         })
     }
 
-    async fn one(&self, model: &Model, mut chat: Chat) -> nim_error::Result<Response<ChatAgentMessage>> {
+    fn one(
+        &self,
+        model: &Model,
+        mut chat: Chat,
+        mut emit: Option<&mut dyn FnMut(nim_chat::ChatMessageContentEvent) -> nim_error::Result<()>>,
+    ) -> nim_error::Result<Response<ChatAgentMessage>> {
         let tokenizer = model.tokenizer()?;
         let max_tokens = chat.max_tokens;
         let temperature = chat.temperature.unwrap_or(0.7);
@@ -142,6 +147,12 @@ impl Qwen2Generator {
                     }
 
                     tokens.push(token);
+
+                    if let Some(emit) = &mut emit {
+                        let text = tokenizer.decode(&tokens, false).map_err(nim_error::Diagnostic::message)?;
+                        emit(crate::qwen::snapshot(&text))?;
+                    }
+
                     history.push(token);
                     offset += input.dim(1)?;
                     input = Tensor::from_slice(&[token], (1, 1), model.device())?;
@@ -177,12 +188,14 @@ impl Qwen2Generator {
             output_tokens = usage.output_tokens,
             "Qwen completion finished"
         );
+
         let text = result.map_err(|error| {
             nim_error::Diagnostic::message(format!(
                 "Qwen generation failed (stop reason: {stop_reason:?}, input tokens: {}, output tokens: {}): {error}",
                 usage.input_tokens, usage.output_tokens
             ))
         })?;
+
         let body = nim_chat::format::chatml::parse_agent_message(&mut Parser::from_src(&text)).map_err(|error| {
             nim_error::Diagnostic::message(format!(
                 "Qwen response parsing failed (stop reason: {stop_reason:?}, input tokens: {}, output tokens: {}): {error}",
@@ -212,8 +225,58 @@ impl Complete for Qwen2Generator {
                 return Err(nim_error::Diagnostic::message("Qwen completion supports one beam"));
             }
 
-            self.one(model, chat).await
+            self.one(model, chat, None)
         })
+    }
+}
+
+impl nim_ai::StreamComplete for Qwen2Generator {
+    fn stream_complete(self: std::sync::Arc<Self>, model: Model, chat: Chat) -> nim_ai::CompletionStream {
+        let (sender, receiver) = tokio::sync::mpsc::channel(16);
+
+        tokio::task::spawn_blocking(move || {
+            let mut last = Instant::now() - std::time::Duration::from_millis(50);
+            let mut sequence = 0;
+            let mut emit = |event| {
+                if sender.is_closed() {
+                    return Err(nim_error::Diagnostic::message("completion stream closed"));
+                }
+
+                if matches!(event, nim_chat::ChatMessageContentEvent::Replace { .. })
+                    && last.elapsed() < std::time::Duration::from_millis(50)
+                {
+                    return Ok(());
+                }
+
+                last = Instant::now();
+                sequence += 1;
+                sender
+                    .blocking_send(Ok(nim_chat::ChatMessageEvent {
+                        sequence,
+                        content: event,
+                    }))
+                    .map_err(|_| nim_error::Diagnostic::message("completion stream closed"))
+            };
+
+            let result = chat.validate().and_then(|_| {
+                if chat.beams.is_some_and(|beams| beams != 1) {
+                    return Err(nim_error::Diagnostic::message("completion supports one beam"));
+                }
+
+                self.one(&model, chat, Some(&mut emit))
+            });
+
+            let event = result.map(|response| nim_chat::ChatMessageEvent {
+                sequence: sequence + 1,
+                content: nim_chat::ChatMessageContentEvent::Complete { response },
+            });
+
+            let _ = sender.blocking_send(event);
+        });
+
+        Box::pin(futures_util::stream::unfold(receiver, |mut receiver| async move {
+            receiver.recv().await.map(|event| (event, receiver))
+        }))
     }
 }
 
@@ -235,6 +298,7 @@ impl Summarize for Qwen2Generator {
                     "Summarize the text concisely and accurately, using only information present in the text. ",
                     "Return only the summary.",
                 );
+
                 let chat = Chat {
                     messages: vec![
                         ChatUserMessage {

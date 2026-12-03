@@ -105,10 +105,12 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
     let context = ctx.runtime().context().load(&model_id).await?.into_chat(response.id);
     let mut parts = Vec::new();
     let mut rounds = 0;
+    let mut generation_seconds = 0.0;
     let mut usage = nim::chat::Usage {
         input_tokens: 0,
         output_tokens: 0,
         total_tokens: 0,
+        tokens_per_second: 0.0,
     };
 
     loop {
@@ -124,9 +126,20 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
             .await?;
 
         let mut agent_message = response.body;
+
+        if response.usage.tokens_per_second > 0.0 {
+            generation_seconds += response.usage.output_tokens as f64 / response.usage.tokens_per_second;
+        }
+
         usage.input_tokens += response.usage.input_tokens;
         usage.output_tokens += response.usage.output_tokens;
         usage.total_tokens = usage.input_tokens + usage.output_tokens;
+        usage.tokens_per_second = if generation_seconds > 0.0 {
+            usage.output_tokens as f64 / generation_seconds
+        } else {
+            0.0
+        };
+
         tracing::info!(stop_reason = ?response.stop_reason, input_tokens = usage.input_tokens, output_tokens = usage.output_tokens, "chat completion stopped");
 
         if let Some(content) = &agent_message.content {
@@ -215,7 +228,7 @@ pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Res
                         content: Some(nim::chat::ChatMessageContent::Parts(parts)),
                         annotations: Default::default(),
                         tool_calls: Default::default(),
-                        extra: Default::default(),
+                        extra: [("usage".into(), serde_json::to_value(&usage)?)].into(),
                     }
                     .into(),
                 ),

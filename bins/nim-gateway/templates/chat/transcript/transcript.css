@@ -72,6 +72,7 @@ nim-chat-transcript {
     height: 0;
     min-height: 0;
     overflow-y: auto;
+    overflow-anchor: none;
     overscroll-behavior: contain;
     scrollbar-color: var(--scrollbar-thumb) transparent;
 }
@@ -128,6 +129,8 @@ nim-chat-transcript {
 .chat-run-activity details > summary:hover { color: #ededed; }
 .chat-run-activity .chat-activity-label { display: flex; align-items: center; gap: 8px; min-height: 20px; color: #a3a3a3; }
 .chat-run-activity details > .chat-activity-label:hover { color: #ededed; }
+.chat-run-activity.is-active .chat-activity-label > span { background: linear-gradient(90deg, #a3a3a3 25%, #f2f2f2 50%, #a3a3a3 75%) 100% 0 / 200% 100%; background-clip: text; -webkit-background-clip: text; color: transparent; animation: chat-activity-shimmer 2.4s linear infinite; }
+@keyframes chat-activity-shimmer { to { background-position: -100% 0; } }
 .chat-activity-panel { overflow: hidden; }
 .chat-activity-chevron { display: block; width: 16px; height: 16px; flex: 0 0 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: transform 200ms cubic-bezier(0.32, 0.72, 0, 1); }
 .chat-run-activity details[open]:not(.is-collapsing) > summary > .chat-activity-chevron { transform: rotate(90deg); }
@@ -136,6 +139,19 @@ nim-chat-transcript {
 .chat-run-activity summary:focus-visible { border-radius: 3px; outline: 2px solid #aaa !important; outline-offset: 3px; }
 #chat-messages > .chat-message-agent .chat-message-bubble { background: rgb(37 42 51 / 96%); }
 #chat-messages > .chat-message-user .chat-message-bubble { background: #276ed5; }
+.chat-message-statistics { align-self: stretch; min-width: 0; }
+.chat-message-statistics > summary { display: none; }
+.chat-message-statistics-panel { overflow: hidden; }
+.chat-message-statistics-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 10px; padding: 10px 0 2px; border-top: 1px solid rgb(255 255 255 / 7%); }
+.chat-message-statistics-list { display: flex; flex-wrap: wrap; gap: 4px 7px; min-width: 0; margin: 0; color: #c4c8ce; font-size: 11px; }
+.chat-message-statistics-list > div { display: flex; align-items: center; gap: 4px; }
+.chat-message-statistics-list svg { width: 13px; height: 13px; flex: 0 0 13px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.chat-message-statistics-list dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.chat-message-statistics-list dd { margin: 0; }
+.chat-message-statistics-row > button { display: grid; width: 21px; height: 21px; flex: 0 0 21px; padding: 0; place-items: center; border: 0; border-radius: 4px; background: transparent; color: #9da3ad; cursor: pointer; }
+.chat-message-statistics-row > button:hover, .chat-message-statistics-row > button:focus-visible { background: rgb(255 255 255 / 10%); color: #fff; }
+.chat-message-statistics-row > button:focus-visible { outline: 2px solid #aaa; outline-offset: 2px; }
+.chat-message-statistics-row > button svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; }
 .chat-message-footer {
     display: flex;
     position: absolute;
@@ -338,4 +354,5 @@ nim-chat-transcript {
 .chat-tool-step-content pre { max-width: 100%; margin: 0; padding: 10px 12px; overflow: auto; border-radius: 8px; background: #1a1a1a; color: #dedede; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
     .chat-run-activity details > summary, .chat-activity-chevron { transition: none; }
+    .chat-run-activity.is-active .chat-activity-label > span { background: none; color: inherit; animation: none; }
 }

@@ -1,5 +1,6 @@
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::Instant;
 
 use candle_core::{DType, Device, Tensor, quantized::gguf_file};
 use candle_nn::VarBuilder;
@@ -110,6 +111,7 @@ impl Qwen2Generator {
             .collect::<Result<Vec<_>, _>>()?;
         let mut stop_reason = None;
         let mut output_tokens = 0;
+        let mut generation_seconds = 0.0;
         let result: nim_error::Result<String> = {
             let mut network = self
                 .model
@@ -124,6 +126,8 @@ impl Qwen2Generator {
                 let mut tokens = Vec::new();
                 let mut history = ids.to_vec();
                 let mut sampler = QwenSampler::new(temperature, top_p);
+
+                let started_at = Instant::now();
 
                 for _ in 0..max_tokens {
                     let logits = network.forward(&input, offset)?;
@@ -143,6 +147,8 @@ impl Qwen2Generator {
                     input = Tensor::from_slice(&[token], (1, 1), model.device())?;
                 }
 
+                generation_seconds = started_at.elapsed().as_secs_f64();
+
                 if stop_reason.is_none() {
                     stop_reason = Some(StopReason::TokenLimit);
                 }
@@ -158,6 +164,11 @@ impl Qwen2Generator {
             input_tokens: ids.len(),
             output_tokens,
             total_tokens: ids.len() + output_tokens,
+            tokens_per_second: if generation_seconds > 0.0 {
+                output_tokens as f64 / generation_seconds
+            } else {
+                0.0
+            },
         };
 
         tracing::info!(

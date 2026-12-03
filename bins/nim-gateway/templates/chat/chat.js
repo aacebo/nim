@@ -701,6 +701,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             try {
                 const artifacts = widget ? [] : pendingAttachments.map(({ artifactId }) => artifactId);
                 const path = chatId ? `/chats/${encodeURIComponent(chatId)}/messages` : "/chats/messages";
+                host.querySelector("nim-chat-transcript").followLatest = true;
                 setAwaitingResponse(true);
                 const response = await fetch(path, {
                     method: "POST",

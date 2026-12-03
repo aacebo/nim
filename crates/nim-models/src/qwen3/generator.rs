@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::Instant;
 
 use candle_core::{DType, Device, Tensor, quantized::gguf_file};
 use candle_nn::VarBuilder;
@@ -80,7 +81,9 @@ impl Qwen3Generator {
             input_tokens: 0,
             output_tokens: 0,
             total_tokens: 0,
+            tokens_per_second: 0.0,
         };
+        let mut generation_seconds = 0.0;
         let mut retried_thinking = false;
         let mut retried_tool = false;
 
@@ -92,9 +95,18 @@ impl Qwen3Generator {
                 ))
             })?;
 
+            if attempt_usage.tokens_per_second > 0.0 {
+                generation_seconds += attempt_usage.output_tokens as f64 / attempt_usage.tokens_per_second;
+            }
+
             usage.input_tokens += attempt_usage.input_tokens;
             usage.output_tokens += attempt_usage.output_tokens;
             usage.total_tokens = usage.input_tokens + usage.output_tokens;
+            usage.tokens_per_second = if generation_seconds > 0.0 {
+                usage.output_tokens as f64 / generation_seconds
+            } else {
+                0.0
+            };
 
             tracing::info!(
                 ?stop_reason,
@@ -255,6 +267,7 @@ impl Qwen3Generator {
 
         let mut stop_reason = None;
         let mut consumed = 0;
+        let mut generation_seconds = 0.0;
         let mut invalid_tool = false;
         let result = (|| {
             let mut input = Tensor::from_slice(ids, (1, ids.len()), model.device())?;
@@ -268,147 +281,158 @@ impl Qwen3Generator {
             let mut guided = false;
             let mut finished = false;
 
-            while consumed < max_tokens {
-                let logits = network.forward(&input, offset)?.to_device(&Device::Cpu)?;
-                let token = if let Some(token) = forced.pop_front() {
-                    token
-                } else {
-                    let history = &answer[answer.len().saturating_sub(64)..];
-                    let in_tool = if chat.tools.is_empty() || answer.is_empty() {
-                        false
+            let started_at = Instant::now();
+            let generated: nim_error::Result<Option<()>> = (|| {
+                while consumed < max_tokens {
+                    let logits = network.forward(&input, offset)?.to_device(&Device::Cpu)?;
+                    let token = if let Some(token) = forced.pop_front() {
+                        token
                     } else {
-                        let text = tokenizer.decode(&answer, false).map_err(nim_error::Diagnostic::message)?;
-                        text.rfind("<tool_call>")
-                            .is_some_and(|start| text.rfind("</tool_call>").is_none_or(|end| start > end))
+                        let history = &answer[answer.len().saturating_sub(64)..];
+                        let in_tool = if chat.tools.is_empty() || answer.is_empty() {
+                            false
+                        } else {
+                            let text = tokenizer.decode(&answer, false).map_err(nim_error::Diagnostic::message)?;
+                            text.rfind("<tool_call>")
+                                .is_some_and(|start| text.rfind("</tool_call>").is_none_or(|end| start > end))
+                        };
+                        let logits = if history.is_empty() || in_tool {
+                            logits
+                        } else {
+                            apply_repeat_penalty(&logits, 1.1, history)?
+                        };
+
+                        if !thinking_open && let Some(constraint) = &mut constraint {
+                            let mask = constraint.mask()?;
+                            let mut values = logits.to_vec1::<f32>()?;
+                            let mut allowed = false;
+
+                            for (index, value) in values.iter_mut().enumerate() {
+                                if index >= mask.len() || !mask.is_allowed(index as u32) {
+                                    *value = f32::NEG_INFINITY;
+                                } else if value.is_finite() {
+                                    allowed = true;
+                                }
+                            }
+
+                            if !allowed {
+                                return Err(nim_error::Diagnostic::message("tool constraints produced no usable logits"));
+                            }
+
+                            sampler.sample(&Tensor::from_vec(values, logits.dim(0)?, &Device::Cpu)?)?
+                        } else {
+                            sampler.sample(&logits)?
+                        }
                     };
-                    let logits = if history.is_empty() || in_tool {
-                        logits
-                    } else {
-                        apply_repeat_penalty(&logits, 1.1, history)?
-                    };
 
-                    if !thinking_open && let Some(constraint) = &mut constraint {
-                        let mask = constraint.mask()?;
-                        let mut values = logits.to_vec1::<f32>()?;
-                        let mut allowed = false;
+                    consumed += 1;
 
-                        for (index, value) in values.iter_mut().enumerate() {
-                            if index >= mask.len() || !mask.is_allowed(index as u32) {
-                                *value = f32::NEG_INFINITY;
-                            } else if value.is_finite() {
-                                allowed = true;
-                            }
+                    if guided {
+                        if token == closing {
+                            output.push(token);
                         }
 
-                        if !allowed {
-                            return Err(nim_error::Diagnostic::message("tool constraints produced no usable logits"));
+                        if forced.is_empty() {
+                            guided = false;
+                            thinking_open = false;
+                            stop_reason = None;
                         }
+                    } else if thinking_open {
+                        if token == closing {
+                            output.push(token);
+                            thinking_open = false;
+                            tracing::debug!(tokens = reasoning.len(), reason = "natural", "Qwen3 thinking finished");
+                        } else if stops.contains(&token) {
+                            stop_reason = Some(StopReason::EndToken);
+                            return Ok(None);
+                        } else if token == opening {
+                            tracing::debug!("Qwen3 generated a nested thinking tag");
+                        } else {
+                            reasoning.push(token);
+                            output.push(token);
 
-                        sampler.sample(&Tensor::from_vec(values, logits.dim(0)?, &Device::Cpu)?)?
-                    } else {
-                        sampler.sample(&logits)?
-                    }
-                };
+                            if let Some(repeated) = repetition::repeated(&reasoning) {
+                                stop_reason = Some(StopReason::Repetition);
+                                tracing::debug!(tokens = reasoning.len(), reason = "repetition", "Qwen3 thinking stopped");
+                                reasoning.truncate(reasoning.len() - repeated);
+                                output.truncate(output.len() - repeated);
 
-                consumed += 1;
+                                let text = tokenizer.decode(&reasoning, false).map_err(nim_error::Diagnostic::message)?;
 
-                if guided {
-                    if token == closing {
-                        output.push(token);
-                    }
+                                if reasoning.len() < MIN_THINKING_TOKENS || text.trim().is_empty() {
+                                    return Ok(None);
+                                }
 
-                    if forced.is_empty() {
-                        guided = false;
-                        thinking_open = false;
-                        stop_reason = None;
-                    }
-                } else if thinking_open {
-                    if token == closing {
-                        output.push(token);
-                        thinking_open = false;
-                        tracing::debug!(tokens = reasoning.len(), reason = "natural", "Qwen3 thinking finished");
-                    } else if stops.contains(&token) {
-                        stop_reason = Some(StopReason::EndToken);
-                        return Ok(None);
-                    } else if token == opening {
-                        tracing::debug!("Qwen3 generated a nested thinking tag");
-                    } else {
-                        reasoning.push(token);
-                        output.push(token);
+                                if !can_guide || consumed + guidance.len() + 2 > max_tokens {
+                                    return Ok(None);
+                                }
 
-                        if let Some(repeated) = repetition::repeated(&reasoning) {
-                            stop_reason = Some(StopReason::Repetition);
-                            tracing::debug!(tokens = reasoning.len(), reason = "repetition", "Qwen3 thinking stopped");
-                            reasoning.truncate(reasoning.len() - repeated);
-                            output.truncate(output.len() - repeated);
+                                let mut context = ids.to_vec();
 
-                            let text = tokenizer.decode(&reasoning, false).map_err(nim_error::Diagnostic::message)?;
-
-                            if reasoning.len() < MIN_THINKING_TOKENS || text.trim().is_empty() {
-                                return Ok(None);
-                            }
-
-                            if !can_guide || consumed + guidance.len() + 2 > max_tokens {
-                                return Ok(None);
-                            }
-
-                            let mut context = ids.to_vec();
-
-                            context.extend_from_slice(&output[1..]);
-                            input = Tensor::from_slice(&context, (1, context.len()), model.device())?;
-                            offset = 0;
-                            network.clear_kv_cache();
-                            forced.extend(guidance.iter().copied());
-                            guided = true;
-                            continue;
-                        }
-
-                        if reasoning.len() >= thinking_limit {
-                            if can_guide {
-                                tracing::debug!(tokens = reasoning.len(), reason = "budget", "Qwen3 thinking stopped");
+                                context.extend_from_slice(&output[1..]);
+                                input = Tensor::from_slice(&context, (1, context.len()), model.device())?;
+                                offset = 0;
+                                network.clear_kv_cache();
                                 forced.extend(guidance.iter().copied());
                                 guided = true;
-                            } else if reasoning.len() > thinking_limit {
-                                stop_reason = Some(StopReason::TokenLimit);
-                                return Ok(None);
+                                continue;
+                            }
+
+                            if reasoning.len() >= thinking_limit {
+                                if can_guide {
+                                    tracing::debug!(tokens = reasoning.len(), reason = "budget", "Qwen3 thinking stopped");
+                                    forced.extend(guidance.iter().copied());
+                                    guided = true;
+                                } else if reasoning.len() > thinking_limit {
+                                    stop_reason = Some(StopReason::TokenLimit);
+                                    return Ok(None);
+                                }
                             }
                         }
-                    }
-                } else if stops.contains(&token) {
-                    stop_reason = Some(StopReason::EndToken);
-                    tracing::debug!(tokens = answer.len(), reason = "natural", "Qwen3 answer finished");
-                    finished = true;
-                    break;
-                } else if token == closing
-                    && tokenizer
-                        .decode(&answer, false)
-                        .map_err(nim_error::Diagnostic::message)?
-                        .trim()
-                        .is_empty()
-                {
-                    offset += input.dim(1)?;
-                    input = Tensor::from_slice(&[token], (1, 1), model.device())?;
-                    continue;
-                } else {
-                    if let Some(constraint) = &mut constraint {
-                        constraint.consume(token)?;
-                    }
-
-                    answer.push(token);
-                    output.push(token);
-
-                    if let Some(repeated) = repetition::repeated(&answer) {
-                        stop_reason = Some(StopReason::Repetition);
-                        output.truncate(output.len() - repeated);
-                        answer.truncate(answer.len() - repeated);
-                        tracing::debug!(tokens = answer.len(), reason = "repetition", "Qwen3 answer stopped");
+                    } else if stops.contains(&token) {
+                        stop_reason = Some(StopReason::EndToken);
+                        tracing::debug!(tokens = answer.len(), reason = "natural", "Qwen3 answer finished");
                         finished = true;
                         break;
+                    } else if token == closing
+                        && tokenizer
+                            .decode(&answer, false)
+                            .map_err(nim_error::Diagnostic::message)?
+                            .trim()
+                            .is_empty()
+                    {
+                        offset += input.dim(1)?;
+                        input = Tensor::from_slice(&[token], (1, 1), model.device())?;
+                        continue;
+                    } else {
+                        if let Some(constraint) = &mut constraint {
+                            constraint.consume(token)?;
+                        }
+
+                        answer.push(token);
+                        output.push(token);
+
+                        if let Some(repeated) = repetition::repeated(&answer) {
+                            stop_reason = Some(StopReason::Repetition);
+                            output.truncate(output.len() - repeated);
+                            answer.truncate(answer.len() - repeated);
+                            tracing::debug!(tokens = answer.len(), reason = "repetition", "Qwen3 answer stopped");
+                            finished = true;
+                            break;
+                        }
                     }
+
+                    offset += input.dim(1)?;
+                    input = Tensor::from_slice(&[token], (1, 1), model.device())?;
                 }
 
-                offset += input.dim(1)?;
-                input = Tensor::from_slice(&[token], (1, 1), model.device())?;
+                Ok(Some(()))
+            })();
+
+            generation_seconds = started_at.elapsed().as_secs_f64();
+
+            if generated?.is_none() {
+                return Ok(None);
             }
 
             if stop_reason.is_none() {
@@ -417,6 +441,7 @@ impl Qwen3Generator {
 
             let text = tokenizer.decode(&output, false).map_err(nim_error::Diagnostic::message)?;
             let answer_text = tokenizer.decode(&answer, false).map_err(nim_error::Diagnostic::message)?;
+
             if has_tool_call(&answer_text) && !matches!(stop_reason, Some(StopReason::EndToken)) {
                 invalid_tool = true;
                 return Ok(None);
@@ -434,6 +459,7 @@ impl Qwen3Generator {
                 }
                 Err(error) => return Err(error),
             };
+
             if has_tool_call(&answer_text) && message.tool_calls.is_empty() {
                 invalid_tool = true;
                 return Ok(None);
@@ -457,10 +483,16 @@ impl Qwen3Generator {
         })();
 
         network.clear_kv_cache();
+
         let usage = Usage {
             input_tokens: ids.len(),
             output_tokens: consumed,
             total_tokens: ids.len() + consumed,
+            tokens_per_second: if generation_seconds > 0.0 {
+                consumed as f64 / generation_seconds
+            } else {
+                0.0
+            },
         };
 
         Ok((result, stop_reason, usage, invalid_tool))

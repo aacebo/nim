@@ -12,6 +12,7 @@ pub struct Usage {
     pub input_tokens: usize,
     pub output_tokens: usize,
     pub total_tokens: usize,
+    pub tokens_per_second: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, serde_valid::Validate, schemars::JsonSchema)]

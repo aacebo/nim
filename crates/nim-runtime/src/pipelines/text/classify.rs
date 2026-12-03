@@ -14,7 +14,7 @@ impl Default for TextClassifyOptions {
         Self {
             model: nim_ai::id("distilbert-base-uncased-finetuned-sst-2-english").expect("built-in model ids are valid"),
             mode: ClassifyMode::Whole,
-            groups: Default::default(),
+            groups: vec![LabelGroup::default()],
         }
     }
 }
@@ -48,7 +48,7 @@ impl TextPipelines {
     {
         let ctx = self.context.load(&options.model).await?;
         let input = input.iter().map(|v| v.as_ref().as_bytes()).collect::<Vec<_>>();
-        let mut out = Vec::new();
+        let mut out = vec![Vec::new(); input.len()];
 
         for group in &options.groups {
             let classify_options = nim_ai::ClassifyOptions {
@@ -84,7 +84,9 @@ impl TextPipelines {
                 }
             }
 
-            out.extend(classifications);
+            for (out, classifications) in out.iter_mut().zip(classifications) {
+                out.extend(classifications);
+            }
         }
 
         Ok(out)

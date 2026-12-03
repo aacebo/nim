@@ -168,9 +168,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
         )
         .await?;
 
-    if let Some(keywords) = keywords.first().cloned() {
-        classifications.extend(keywords);
-    }
+    classifications.extend(keywords.into_iter().flatten());
 
     ctx.ack_progress().await?;
 
@@ -212,11 +210,9 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
                         nim::runtime::LabelGroup {
                             labels: Some(vec![
                                 nim::state::ComplexityLabel::Low.as_classify_label().to_string(),
-                                nim::state::ComplexityLabel::Medium.as_classify_label().to_string(),
                                 nim::state::ComplexityLabel::High.as_classify_label().to_string(),
                             ]),
-                            multi_label: true,
-                            min_score: 0.2,
+                            min_score: 0.7,
                             hypothesis: Some(nim::state::ComplexityLabel::hypothesis().to_string()),
                             ..Default::default()
                         },
@@ -225,8 +221,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
                                 nim::state::DimensionLabel::Spatial.as_classify_label().to_string(),
                                 nim::state::DimensionLabel::Temporal.as_classify_label().to_string(),
                             ]),
-                            multi_label: true,
-                            min_score: 0.2,
+                            min_score: 0.7,
                             hypothesis: Some(nim::state::DimensionLabel::hypothesis().to_string()),
                             ..Default::default()
                         },
@@ -236,8 +231,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
                                 nim::state::EmotionLabel::Angry.as_classify_label().to_string(),
                                 nim::state::EmotionLabel::Happy.as_classify_label().to_string(),
                             ]),
-                            multi_label: true,
-                            min_score: 0.2,
+                            min_score: 0.7,
                             hypothesis: Some(nim::state::EmotionLabel::hypothesis().to_string()),
                             ..Default::default()
                         },
@@ -249,19 +243,16 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
                                 nim::state::EntityLabel::Place.as_classify_label().to_string(),
                                 nim::state::EntityLabel::Object.as_classify_label().to_string(),
                             ]),
-                            multi_label: true,
-                            min_score: 0.2,
+                            min_score: 0.7,
                             hypothesis: Some(nim::state::EntityLabel::hypothesis().to_string()),
                             ..Default::default()
                         },
                         nim::runtime::LabelGroup {
                             labels: Some(vec![
                                 nim::state::SentimentLabel::Negative.as_classify_label().to_string(),
-                                nim::state::SentimentLabel::Neutral.as_classify_label().to_string(),
                                 nim::state::SentimentLabel::Positive.as_classify_label().to_string(),
                             ]),
-                            multi_label: true,
-                            min_score: 0.2,
+                            min_score: 0.7,
                             hypothesis: Some(nim::state::SentimentLabel::hypothesis().to_string()),
                             ..Default::default()
                         },
@@ -272,69 +263,65 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
 
         ctx.ack_progress().await?;
 
-        for (i, classification) in classifications.iter().enumerate() {
-            let mut label_classifications = label_classifications[i].clone();
-            label_classifications.sort_by(|a, b| b.score.total_cmp(&a.score));
-            let Some(first) = label_classifications.first() else {
-                continue;
-            };
-
-            let label = nim::state::Label::try_from_classify_label(&first.label)?;
-            let existing = ctx
-                .services()
-                .artifacts()
-                .find_annotation_by_label(signal.content.id, label, labels[i])
-                .await?;
-
-            if let Some(existing) = &existing
-                && existing.confidence as f64 >= classification.score
-            {
-                continue;
-            }
-
-            tracing::debug!("creating annotation [{label}] -> {}", classification.score);
-            let spans = classification
-                .spans
-                .iter()
-                .filter_map(nim::ai::Span::as_offset)
-                .map(|v| nim::state::Span::Text {
-                    start: v.begin,
-                    end: v.end,
-                })
-                .collect::<Vec<_>>();
-
-            if let Some(existing) = &existing {
-                ctx.services()
+        for (i, (classification, categories)) in classifications.iter().zip(&label_classifications).enumerate() {
+            for category in categories {
+                let label = nim::state::Label::try_from_classify_label(&category.label)?;
+                let existing = ctx
+                    .services()
                     .artifacts()
-                    .update_annotation(
-                        signal.content.id,
-                        existing.id,
-                        nim::state::ArtifactAnnotationUpdate {
-                            label: Some(label),
-                            text: Some(labels[i].to_string()),
-                            spans: Some(spans.clone()),
-                            embedding: embeddings.get(i).and_then(|a| a.vector.clone()),
-                            confidence: Some(classification.score as f32),
-                        },
-                    )
+                    .find_annotation_by_label(signal.content.id, label, labels[i])
                     .await?;
-            } else {
-                ctx.services()
-                    .artifacts()
-                    .create_annotation(
-                        signal.content.id,
-                        nim::state::ArtifactAnnotationCreate {
-                            label,
-                            text: labels[i].to_string(),
-                            spans: &spans,
-                            embedding: embeddings.get(i).and_then(|a| a.vector.as_deref()),
-                            confidence: classification.score as f32,
-                        },
-                    )
-                    .await?;
-            }
 
-            ctx.ack_progress().await?;
+                if let Some(existing) = &existing
+                    && existing.confidence as f64 >= classification.score
+                {
+                    continue;
+                }
+
+                tracing::debug!("creating annotation [{label}] -> {}", classification.score);
+                let spans = classification
+                    .spans
+                    .iter()
+                    .filter_map(nim::ai::Span::as_offset)
+                    .map(|v| nim::state::Span::Text {
+                        start: v.begin,
+                        end: v.end,
+                    })
+                    .collect::<Vec<_>>();
+
+                if let Some(existing) = &existing {
+                    ctx.services()
+                        .artifacts()
+                        .update_annotation(
+                            signal.content.id,
+                            existing.id,
+                            nim::state::ArtifactAnnotationUpdate {
+                                label: Some(label),
+                                text: Some(labels[i].to_string()),
+                                spans: Some(spans.clone()),
+                                embedding: embeddings.get(i).and_then(|a| a.vector.clone()),
+                                confidence: Some(classification.score as f32),
+                            },
+                        )
+                        .await?;
+                } else {
+                    ctx.services()
+                        .artifacts()
+                        .create_annotation(
+                            signal.content.id,
+                            nim::state::ArtifactAnnotationCreate {
+                                label,
+                                text: labels[i].to_string(),
+                                spans: &spans,
+                                embedding: embeddings.get(i).and_then(|a| a.vector.as_deref()),
+                                confidence: classification.score as f32,
+                            },
+                        )
+                        .await?;
+                }
+
+                ctx.ack_progress().await?;
+            }
         }
 
         // Calculate Memory Confidence

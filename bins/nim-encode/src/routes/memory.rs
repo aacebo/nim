@@ -3,7 +3,7 @@ use nim::{signals::Signal, state::MemoryRecall};
 use crate::SignalContext;
 
 #[tracing::instrument(skip(ctx, signal))]
-pub async fn run(ctx: SignalContext, signal: Signal<MemoryRecall>) -> nim::error::Result<()> {
+pub async fn on_recall_completed(ctx: SignalContext, signal: Signal<MemoryRecall>) -> nim::error::Result<()> {
     let memory = ctx.services().memories().find_by_id(signal.content.memory_id).await?;
     let now = chrono::Utc::now();
     let last_recalled_at = memory.recalled_at.unwrap_or(memory.created_at);

@@ -74,7 +74,7 @@ async fn messages(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>
                 return Ok(());
             }
 
-            let res = routes::message::interpretation::completed::run(ctx.clone(), signal.clone())
+            let res = routes::message::on_interpretation_completed(ctx.clone(), signal.clone())
                 .in_current_span()
                 .await;
 

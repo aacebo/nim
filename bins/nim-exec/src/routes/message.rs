@@ -7,7 +7,7 @@ const MEDIUM_REQUEST: &str = "a moderately difficult task requiring some reasoni
 const COMPLEX_REQUEST: &str = "a highly complex task requiring extensive reasoning";
 
 #[tracing::instrument(skip(ctx, signal))]
-pub async fn run(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Result<()> {
+pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Result<()> {
     let message = ctx.services().messages().find_by_id(signal.content.id).await?;
     let mut messages = ctx
         .services()

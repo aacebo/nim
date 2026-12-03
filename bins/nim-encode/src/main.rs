@@ -125,8 +125,7 @@ async fn memories(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>
 
             let res = match subject.as_str() {
                 "nim.memory.recall.completed" => Some(
-                    tokio::spawn(routes::memory::recall::completed::run(ctx.clone(), signal.to_signal()?).in_current_span())
-                        .await?,
+                    tokio::spawn(routes::memory::on_recall_completed(ctx.clone(), signal.to_signal()?).in_current_span()).await?,
                 ),
                 _ => None,
             };
@@ -191,16 +190,14 @@ async fn artifacts(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool
                         .await?;
                     Some(
                         tokio::spawn(
-                            routes::artifact::interpretation::completed::run(ctx.clone(), signal.to_signal()?).in_current_span(),
+                            routes::artifact::on_interpretation_completed(ctx.clone(), signal.to_signal()?).in_current_span(),
                         )
                         .await?,
                     )
                 }
                 "nim.artifact.evaluation.completed" => Some(
-                    tokio::spawn(
-                        routes::artifact::evaluation::completed::run(ctx.clone(), signal.to_signal()?).in_current_span(),
-                    )
-                    .await?,
+                    tokio::spawn(routes::artifact::on_evaluation_completed(ctx.clone(), signal.to_signal()?).in_current_span())
+                        .await?,
                 ),
                 _ => None,
             };
@@ -273,7 +270,7 @@ async fn messages(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>
                         .await?;
                     Some(
                         tokio::spawn(
-                            routes::message::interpretation::completed::run(ctx.clone(), signal.to_signal()?).in_current_span(),
+                            routes::message::on_interpretation_completed(ctx.clone(), signal.to_signal()?).in_current_span(),
                         )
                         .await?,
                     )
@@ -282,7 +279,7 @@ async fn messages(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>
                     ctx.signals()
                         .publish("nim.message.interpretation.started", &signal.content)
                         .await?;
-                    Some(tokio::spawn(routes::message::created::run(ctx.clone(), signal.to_signal()?).in_current_span()).await?)
+                    Some(tokio::spawn(routes::message::on_created(ctx.clone(), signal.to_signal()?).in_current_span()).await?)
                 }
                 _ => None,
             };

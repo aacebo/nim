@@ -69,7 +69,7 @@ async fn artifacts(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool
                 .publish("nim.artifact.interpretation.started", &signal.content)
                 .await?;
 
-            let res = tokio::spawn(routes::artifact::created::run(ctx.clone(), signal.to_signal()?).in_current_span()).await?;
+            let res = tokio::spawn(routes::artifact::on_created(ctx.clone(), signal.to_signal()?).in_current_span()).await?;
 
             match res {
                 Ok(_) => {

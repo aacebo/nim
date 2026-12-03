@@ -208,29 +208,64 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
                 nim::runtime::TextClassifyOptions {
                     model: nim::ai::id("valhalla/distilbart-mnli-12-3")?,
                     mode: nim::ai::ClassifyMode::Whole,
-                    labels: Some(vec![
-                        nim::state::ComplexityLabel::Low.as_classify_label().to_string(),
-                        nim::state::ComplexityLabel::Medium.as_classify_label().to_string(),
-                        nim::state::ComplexityLabel::High.as_classify_label().to_string(),
-                        nim::state::DimensionLabel::Spatial.as_classify_label().to_string(),
-                        nim::state::DimensionLabel::Temporal.as_classify_label().to_string(),
-                        nim::state::EmotionLabel::Sad.as_classify_label().to_string(),
-                        nim::state::EmotionLabel::Angry.as_classify_label().to_string(),
-                        nim::state::EmotionLabel::Happy.as_classify_label().to_string(),
-                        nim::state::EntityLabel::Person.as_classify_label().to_string(),
-                        nim::state::EntityLabel::Organization.as_classify_label().to_string(),
-                        nim::state::EntityLabel::Animal.as_classify_label().to_string(),
-                        nim::state::EntityLabel::Place.as_classify_label().to_string(),
-                        nim::state::EntityLabel::Object.as_classify_label().to_string(),
-                        nim::state::FocusLabel::Internal.as_classify_label().to_string(),
-                        nim::state::FocusLabel::External.as_classify_label().to_string(),
-                        nim::state::SentimentLabel::Negative.as_classify_label().to_string(),
-                        nim::state::SentimentLabel::Neutral.as_classify_label().to_string(),
-                        nim::state::SentimentLabel::Positive.as_classify_label().to_string(),
-                    ]),
-                    multi_label: true,
-                    min_score: 0.2,
-                    ..Default::default()
+                    groups: vec![
+                        nim::runtime::LabelGroup {
+                            labels: Some(vec![
+                                nim::state::ComplexityLabel::Low.as_classify_label().to_string(),
+                                nim::state::ComplexityLabel::Medium.as_classify_label().to_string(),
+                                nim::state::ComplexityLabel::High.as_classify_label().to_string(),
+                            ]),
+                            multi_label: true,
+                            min_score: 0.2,
+                            hypothesis: Some(nim::state::ComplexityLabel::hypothesis().to_string()),
+                            ..Default::default()
+                        },
+                        nim::runtime::LabelGroup {
+                            labels: Some(vec![
+                                nim::state::DimensionLabel::Spatial.as_classify_label().to_string(),
+                                nim::state::DimensionLabel::Temporal.as_classify_label().to_string(),
+                            ]),
+                            multi_label: true,
+                            min_score: 0.2,
+                            hypothesis: Some(nim::state::DimensionLabel::hypothesis().to_string()),
+                            ..Default::default()
+                        },
+                        nim::runtime::LabelGroup {
+                            labels: Some(vec![
+                                nim::state::EmotionLabel::Sad.as_classify_label().to_string(),
+                                nim::state::EmotionLabel::Angry.as_classify_label().to_string(),
+                                nim::state::EmotionLabel::Happy.as_classify_label().to_string(),
+                            ]),
+                            multi_label: true,
+                            min_score: 0.2,
+                            hypothesis: Some(nim::state::EmotionLabel::hypothesis().to_string()),
+                            ..Default::default()
+                        },
+                        nim::runtime::LabelGroup {
+                            labels: Some(vec![
+                                nim::state::EntityLabel::Person.as_classify_label().to_string(),
+                                nim::state::EntityLabel::Organization.as_classify_label().to_string(),
+                                nim::state::EntityLabel::Animal.as_classify_label().to_string(),
+                                nim::state::EntityLabel::Place.as_classify_label().to_string(),
+                                nim::state::EntityLabel::Object.as_classify_label().to_string(),
+                            ]),
+                            multi_label: true,
+                            min_score: 0.2,
+                            hypothesis: Some(nim::state::EntityLabel::hypothesis().to_string()),
+                            ..Default::default()
+                        },
+                        nim::runtime::LabelGroup {
+                            labels: Some(vec![
+                                nim::state::SentimentLabel::Negative.as_classify_label().to_string(),
+                                nim::state::SentimentLabel::Neutral.as_classify_label().to_string(),
+                                nim::state::SentimentLabel::Positive.as_classify_label().to_string(),
+                            ]),
+                            multi_label: true,
+                            min_score: 0.2,
+                            hypothesis: Some(nim::state::SentimentLabel::hypothesis().to_string()),
+                            ..Default::default()
+                        },
+                    ],
                 },
             )
             .await?;

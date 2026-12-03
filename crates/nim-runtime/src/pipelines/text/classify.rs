@@ -6,11 +6,7 @@ use crate::pipelines::text::TextPipelines;
 pub struct TextClassifyOptions {
     pub model: ModelId,
     pub mode: ClassifyMode,
-    pub min_score: f64,
-    pub limit: Option<usize>,
-    pub labels: Option<Vec<String>>,
-    pub multi_label: bool,
-    pub hypothesis: Option<String>,
+    pub groups: Vec<LabelGroup>,
 }
 
 impl Default for TextClassifyOptions {
@@ -18,9 +14,26 @@ impl Default for TextClassifyOptions {
         Self {
             model: nim_ai::id("distilbert-base-uncased-finetuned-sst-2-english").expect("built-in model ids are valid"),
             mode: ClassifyMode::Whole,
-            min_score: 0.2,
+            groups: Default::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct LabelGroup {
+    pub limit: Option<usize>,
+    pub labels: Option<Vec<String>>,
+    pub min_score: f64,
+    pub multi_label: bool,
+    pub hypothesis: Option<String>,
+}
+
+impl Default for LabelGroup {
+    fn default() -> Self {
+        Self {
             limit: None,
             labels: None,
+            min_score: 0.2,
             multi_label: false,
             hypothesis: None,
         }
@@ -35,37 +48,43 @@ impl TextPipelines {
     {
         let ctx = self.context.load(&options.model).await?;
         let input = input.iter().map(|v| v.as_ref().as_bytes()).collect::<Vec<_>>();
-        let classify_options = nim_ai::ClassifyOptions {
-            media_type: nim_ai::MediaType::Text,
-            mode: options.mode,
-            min_score: options.min_score,
-            limit: options.limit,
-            labels: options.labels.as_deref(),
-            multi_label: options.multi_label,
-            hypothesis_template: options.hypothesis.as_deref().unwrap_or("This example is about {}."),
-        };
+        let mut out = Vec::new();
 
-        classify_options.validate()?;
+        for group in &options.groups {
+            let classify_options = nim_ai::ClassifyOptions {
+                media_type: nim_ai::MediaType::Text,
+                mode: options.mode,
+                min_score: group.min_score,
+                limit: group.limit,
+                labels: group.labels.as_deref(),
+                multi_label: group.multi_label,
+                hypothesis_template: group.hypothesis.as_deref().unwrap_or("This example is about {}."),
+            };
 
-        if input.is_empty() {
-            return Ok(Vec::new());
-        }
+            classify_options.validate()?;
 
-        let mut out = nim_ai::tasks::classify(ctx.model(), &input, classify_options).await?;
-
-        if options.labels.is_none() {
-            for classification in out
-                .iter_mut()
-                .flatten()
-                .filter(|classification| classification.name == "entity")
-            {
-                classification.label = match classification.label.as_str() {
-                    "ORG" => String::from("organization"),
-                    "PER" => String::from("person"),
-                    "LOC" => String::from("location"),
-                    other => other.to_lowercase(),
-                };
+            if input.is_empty() {
+                return Ok(Vec::new());
             }
+
+            let mut classifications = nim_ai::tasks::classify(ctx.model(), &input, classify_options).await?;
+
+            if group.labels.is_none() {
+                for classification in classifications
+                    .iter_mut()
+                    .flatten()
+                    .filter(|classification| classification.name == "entity")
+                {
+                    classification.label = match classification.label.as_str() {
+                        "ORG" => String::from("organization"),
+                        "PER" => String::from("person"),
+                        "LOC" => String::from("location"),
+                        other => other.to_lowercase(),
+                    };
+                }
+            }
+
+            out.extend(classifications);
         }
 
         Ok(out)

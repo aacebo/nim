@@ -6,7 +6,6 @@ pub enum Label {
     Dimension(DimensionLabel),
     Emotion(EmotionLabel),
     Entity(EntityLabel),
-    Focus(FocusLabel),
     Sentiment(SentimentLabel),
 }
 
@@ -17,7 +16,6 @@ impl Label {
             .or_else(|_| DimensionLabel::try_from_classify_label(label.as_ref()).map(Into::into))
             .or_else(|_| EmotionLabel::try_from_classify_label(label.as_ref()).map(Into::into))
             .or_else(|_| EntityLabel::try_from_classify_label(label.as_ref()).map(Into::into))
-            .or_else(|_| FocusLabel::try_from_classify_label(label.as_ref()).map(Into::into))
             .or_else(|_| SentimentLabel::try_from_classify_label(label.as_ref()).map(Into::into))
     }
 
@@ -27,7 +25,6 @@ impl Label {
             Self::Dimension(v) => v.as_classify_label(),
             Self::Emotion(v) => v.as_classify_label(),
             Self::Entity(v) => v.as_classify_label(),
-            Self::Focus(v) => v.as_classify_label(),
             Self::Sentiment(v) => v.as_classify_label(),
         }
     }
@@ -38,7 +35,6 @@ impl Label {
             Self::Dimension(label) => label.intensity(),
             Self::Emotion(label) => label.intensity(),
             Self::Entity(label) => label.intensity(),
-            Self::Focus(label) => label.intensity(),
             Self::Sentiment(label) => label.intensity(),
         }
     }
@@ -49,7 +45,6 @@ impl Label {
             Self::Dimension(label) => 0.2 * label.label_multiplier(),
             Self::Emotion(label) => 0.8 * label.label_multiplier(),
             Self::Entity(label) => 0.3 * label.label_multiplier(),
-            Self::Focus(label) => 0.6 * label.label_multiplier(),
             Self::Sentiment(label) => 0.5 * label.label_multiplier(),
         }
     }
@@ -79,12 +74,6 @@ impl From<EntityLabel> for Label {
     }
 }
 
-impl From<FocusLabel> for Label {
-    fn from(value: FocusLabel) -> Self {
-        Self::Focus(value)
-    }
-}
-
 impl From<SentimentLabel> for Label {
     fn from(value: SentimentLabel) -> Self {
         Self::Sentiment(value)
@@ -102,7 +91,6 @@ impl std::str::FromStr for Label {
             .or_else(|_| serde_json::from_value::<DimensionLabel>(label.clone()).map(Into::into))
             .or_else(|_| serde_json::from_value::<EmotionLabel>(label.clone()).map(Into::into))
             .or_else(|_| serde_json::from_value::<EntityLabel>(label.clone()).map(Into::into))
-            .or_else(|_| serde_json::from_value::<FocusLabel>(label.clone()).map(Into::into))
             .or_else(|_| serde_json::from_value::<SentimentLabel>(label).map(Into::into))
             .map_err(|_| nim_error::Diagnostic::message(format!("provided label `{value}` is invalid")))
     }
@@ -115,7 +103,6 @@ impl std::fmt::Display for Label {
             Self::Dimension(v) => write!(f, "{v}"),
             Self::Emotion(v) => write!(f, "{v}"),
             Self::Entity(v) => write!(f, "{v}"),
-            Self::Focus(v) => write!(f, "{v}"),
             Self::Sentiment(v) => write!(f, "{v}"),
         }
     }
@@ -131,6 +118,10 @@ pub enum EmotionLabel {
 }
 
 impl EmotionLabel {
+    pub fn hypothesis() -> &'static str {
+        "The emotion expressed in this text is {}."
+    }
+
     pub fn try_from_classify_label(label: impl AsRef<str>) -> nim_error::Result<Self> {
         match label.as_ref() {
             "sad" => Ok(Self::Sad),
@@ -189,20 +180,24 @@ pub enum ComplexityLabel {
 }
 
 impl ComplexityLabel {
+    pub fn hypothesis() -> &'static str {
+        "The complexity of this text is {}."
+    }
+
     pub fn try_from_classify_label(label: impl AsRef<str>) -> nim_error::Result<Self> {
         match label.as_ref() {
-            "simple" => Ok(Self::Low),
-            "non-trivial" => Ok(Self::Medium),
-            "complex" => Ok(Self::High),
+            "simple and easy to understand" => Ok(Self::Low),
+            "moderately complex" => Ok(Self::Medium),
+            "highly complex and difficult to understand" => Ok(Self::High),
             v => Err(nim_error::Diagnostic::message(format!("provided label `{v}` is invalid"))),
         }
     }
 
     pub fn as_classify_label(&self) -> &'static str {
         match self {
-            Self::Low => "simple",
-            Self::Medium => "non-trivial",
-            Self::High => "complex",
+            Self::Low => "simple and easy to understand",
+            Self::Medium => "moderately complex",
+            Self::High => "highly complex and difficult to understand",
         }
     }
 
@@ -243,20 +238,24 @@ pub enum SentimentLabel {
 }
 
 impl SentimentLabel {
+    pub fn hypothesis() -> &'static str {
+        "The sentiment expressed in this text is {}."
+    }
+
     pub fn try_from_classify_label(label: impl AsRef<str>) -> nim_error::Result<Self> {
         match label.as_ref() {
-            "negative" => Ok(Self::Negative),
-            "neutral" => Ok(Self::Neutral),
-            "positive" => Ok(Self::Positive),
+            "negative or unfavorable" => Ok(Self::Negative),
+            "neutral, neither positive nor negative" => Ok(Self::Neutral),
+            "positive or favorable" => Ok(Self::Positive),
             v => Err(nim_error::Diagnostic::message(format!("provided label `{v}` is invalid"))),
         }
     }
 
     pub fn as_classify_label(&self) -> &'static str {
         match self {
-            Self::Negative => "negative",
-            Self::Neutral => "neutral",
-            Self::Positive => "positive",
+            Self::Negative => "negative or unfavorable",
+            Self::Neutral => "neutral, neither positive nor negative",
+            Self::Positive => "positive or favorable",
         }
     }
 
@@ -290,72 +289,28 @@ impl std::fmt::Display for SentimentLabel {
 #[non_exhaustive]
 #[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum FocusLabel {
-    Internal,
-    External,
-}
-
-impl FocusLabel {
-    pub fn try_from_classify_label(label: impl AsRef<str>) -> nim_error::Result<Self> {
-        match label.as_ref() {
-            "internal" => Ok(Self::Internal),
-            "external" => Ok(Self::External),
-            v => Err(nim_error::Diagnostic::message(format!("provided label `{v}` is invalid"))),
-        }
-    }
-
-    pub fn as_classify_label(&self) -> &'static str {
-        match self {
-            Self::Internal => "internal",
-            Self::External => "external",
-        }
-    }
-
-    pub fn intensity(&self) -> f32 {
-        match self {
-            Self::Internal => 1.0,
-            Self::External => 0.8,
-        }
-    }
-
-    pub fn label_multiplier(&self) -> f32 {
-        match self {
-            Self::Internal => 1.0,
-            Self::External => 0.8,
-        }
-    }
-}
-
-impl std::fmt::Display for FocusLabel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Internal => write!(f, "internal"),
-            Self::External => write!(f, "external"),
-        }
-    }
-}
-
-#[non_exhaustive]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum DimensionLabel {
     Spatial,
     Temporal,
 }
 
 impl DimensionLabel {
+    pub fn hypothesis() -> &'static str {
+        "This text refers to {}."
+    }
+
     pub fn try_from_classify_label(label: impl AsRef<str>) -> nim_error::Result<Self> {
         match label.as_ref() {
-            "spatial" => Ok(Self::Spatial),
-            "temporal" => Ok(Self::Temporal),
+            "a location or spatial relationship" => Ok(Self::Spatial),
+            "a time or temporal relationship" => Ok(Self::Temporal),
             v => Err(nim_error::Diagnostic::message(format!("provided label `{v}` is invalid"))),
         }
     }
 
     pub fn as_classify_label(&self) -> &'static str {
         match self {
-            Self::Spatial => "spatial",
-            Self::Temporal => "temporal",
+            Self::Spatial => "a location or spatial relationship",
+            Self::Temporal => "a time or temporal relationship",
         }
     }
 
@@ -395,24 +350,28 @@ pub enum EntityLabel {
 }
 
 impl EntityLabel {
+    pub fn hypothesis() -> &'static str {
+        "This term refers to {}."
+    }
+
     pub fn try_from_classify_label(label: impl AsRef<str>) -> nim_error::Result<Self> {
         match label.as_ref() {
-            "person" => Ok(Self::Person),
-            "organization" => Ok(Self::Organization),
-            "animal" => Ok(Self::Animal),
-            "place" => Ok(Self::Place),
-            "object" => Ok(Self::Object),
+            "a person" => Ok(Self::Person),
+            "an organization" => Ok(Self::Organization),
+            "an animal" => Ok(Self::Animal),
+            "a place" => Ok(Self::Place),
+            "a physical object" => Ok(Self::Object),
             v => Err(nim_error::Diagnostic::message(format!("provided label `{v}` is invalid"))),
         }
     }
 
     pub fn as_classify_label(&self) -> &'static str {
         match self {
-            Self::Person => "person",
-            Self::Organization => "organization",
-            Self::Animal => "animal",
-            Self::Place => "place",
-            Self::Object => "object",
+            Self::Person => "a person",
+            Self::Organization => "an organization",
+            Self::Animal => "an animal",
+            Self::Place => "a place",
+            Self::Object => "a physical object",
         }
     }
 

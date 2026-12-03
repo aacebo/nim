@@ -52,14 +52,17 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
             &[request],
             nim::runtime::TextClassifyOptions {
                 model: "valhalla/distilbart-mnli-12-3".parse()?,
-                labels: Some(vec![
-                    nim::state::ComplexityLabel::Low.as_classify_label().into(),
-                    nim::state::ComplexityLabel::Medium.as_classify_label().into(),
-                    nim::state::ComplexityLabel::High.as_classify_label().into(),
-                ]),
-                hypothesis: Some("This is {}.".into()),
-                min_score: 0.0,
-                limit: Some(1),
+                groups: vec![nim::runtime::LabelGroup {
+                    labels: Some(vec![
+                        nim::state::ComplexityLabel::Low.as_classify_label().into(),
+                        nim::state::ComplexityLabel::Medium.as_classify_label().into(),
+                        nim::state::ComplexityLabel::High.as_classify_label().into(),
+                    ]),
+                    hypothesis: Some("This is {}.".into()),
+                    min_score: 0.0,
+                    limit: Some(1),
+                    ..Default::default()
+                }],
                 ..Default::default()
             },
         )

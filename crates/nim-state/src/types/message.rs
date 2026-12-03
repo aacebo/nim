@@ -1,4 +1,4 @@
-use crate::{AnnotationId, ArtifactPartial, ChatId, Embedding, Label, Span, TaskPartial, Version};
+use crate::{AnnotationId, AnnotationPartial, ArtifactPartial, ChatId, Embedding, Label, Span, TaskPartial, Version};
 use nim_chat::ChatMessage;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -12,6 +12,7 @@ pub struct Message {
     #[serde(skip)]
     pub embedding: Option<Embedding>,
     pub confidence: f32,
+    pub annotations: Vec<AnnotationPartial>,
     pub artifacts: Vec<ArtifactPartial>,
     pub tasks: Vec<TaskPartial>,
     pub created_at: chrono::DateTime<chrono::Utc>,
@@ -98,6 +99,11 @@ impl TryFrom<nim_store::MessageRow> for Message {
             summary: value.summary,
             embedding: value.embedding.map(Into::into),
             confidence: value.confidence,
+            annotations: value
+                .annotations
+                .into_iter()
+                .map(TryInto::try_into)
+                .collect::<nim_error::Result<_>>()?,
             artifacts: serde_json::from_value(value.artifacts)?,
             tasks: value
                 .tasks

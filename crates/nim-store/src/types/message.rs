@@ -5,6 +5,7 @@ pub struct MessageRow {
     pub reply_to_id: Option<uuid::Uuid>,
     pub version: i32,
     pub content: sqlx::types::JsonValue,
+    pub annotations: Vec<sqlx::types::JsonValue>,
     pub artifacts: sqlx::types::JsonValue,
     pub tasks: Vec<sqlx::types::JsonValue>,
     pub summary: Option<String>,

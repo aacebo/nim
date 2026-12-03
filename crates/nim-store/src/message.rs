@@ -20,6 +20,7 @@ impl<'a> MessageStorage<'a> {
                 reply_to_id,
                 version,
                 content,
+                COALESCE(message_annotation_partials.annotations, ARRAY[]::jsonb[]) AS annotations,
                 COALESCE((
                     SELECT jsonb_agg(
                         jsonb_build_object(
@@ -59,6 +60,19 @@ impl<'a> MessageStorage<'a> {
                 created_at,
                 updated_at
             FROM messages
+            LEFT JOIN LATERAL (
+                SELECT array_agg(
+                    jsonb_build_object(
+                        'id', message_annotations.id,
+                        'label', message_annotations.label,
+                        'text', message_annotations.text,
+                        'spans', message_annotations.spans,
+                        'confidence', message_annotations.confidence
+                    ) ORDER BY message_annotations.created_at, message_annotations.id
+                ) AS annotations
+                FROM message_annotations
+                WHERE message_annotations.message_id = messages.id
+            ) AS message_annotation_partials ON TRUE
             WHERE id = $1
             "#,
         )
@@ -78,6 +92,7 @@ impl<'a> MessageStorage<'a> {
                 reply_to_id,
                 version,
                 content,
+                COALESCE(message_annotation_partials.annotations, ARRAY[]::jsonb[]) AS annotations,
                 COALESCE((
                     SELECT jsonb_agg(
                         jsonb_build_object(
@@ -117,6 +132,19 @@ impl<'a> MessageStorage<'a> {
                 created_at,
                 updated_at
             FROM messages
+            LEFT JOIN LATERAL (
+                SELECT array_agg(
+                    jsonb_build_object(
+                        'id', message_annotations.id,
+                        'label', message_annotations.label,
+                        'text', message_annotations.text,
+                        'spans', message_annotations.spans,
+                        'confidence', message_annotations.confidence
+                    ) ORDER BY message_annotations.created_at, message_annotations.id
+                ) AS annotations
+                FROM message_annotations
+                WHERE message_annotations.message_id = messages.id
+            ) AS message_annotation_partials ON TRUE
             WHERE chat_id = $1
             AND ($2::timestamptz IS NULL OR (created_at, id) < ($2, $3::uuid))
             ORDER BY created_at DESC, id DESC
@@ -150,6 +178,7 @@ impl<'a> MessageStorage<'a> {
                 reply_to_id,
                 version,
                 content,
+                COALESCE(message_annotation_partials.annotations, ARRAY[]::jsonb[]) AS annotations,
                 COALESCE((
                     SELECT jsonb_agg(
                         jsonb_build_object(
@@ -189,6 +218,19 @@ impl<'a> MessageStorage<'a> {
                 created_at,
                 updated_at
             FROM messages
+            LEFT JOIN LATERAL (
+                SELECT array_agg(
+                    jsonb_build_object(
+                        'id', message_annotations.id,
+                        'label', message_annotations.label,
+                        'text', message_annotations.text,
+                        'spans', message_annotations.spans,
+                        'confidence', message_annotations.confidence
+                    ) ORDER BY message_annotations.created_at, message_annotations.id
+                ) AS annotations
+                FROM message_annotations
+                WHERE message_annotations.message_id = messages.id
+            ) AS message_annotation_partials ON TRUE
             WHERE chat_id = $1
                 AND content->>'role' <> 'tool'
                 AND NOT (content->>'role' = 'agent' AND COALESCE(jsonb_array_length(content->'tool_calls'), 0) > 0)
@@ -216,6 +258,7 @@ impl<'a> MessageStorage<'a> {
                 reply_to_id,
                 version,
                 content,
+                COALESCE(message_annotation_partials.annotations, ARRAY[]::jsonb[]) AS annotations,
                 COALESCE((
                     SELECT jsonb_agg(
                         jsonb_build_object(
@@ -255,6 +298,19 @@ impl<'a> MessageStorage<'a> {
                 created_at,
                 updated_at
             FROM messages
+            LEFT JOIN LATERAL (
+                SELECT array_agg(
+                    jsonb_build_object(
+                        'id', message_annotations.id,
+                        'label', message_annotations.label,
+                        'text', message_annotations.text,
+                        'spans', message_annotations.spans,
+                        'confidence', message_annotations.confidence
+                    ) ORDER BY message_annotations.created_at, message_annotations.id
+                ) AS annotations
+                FROM message_annotations
+                WHERE message_annotations.message_id = messages.id
+            ) AS message_annotation_partials ON TRUE
             WHERE reply_to_id = $1
             AND ($2::timestamptz IS NULL OR (created_at, id) < ($2, $3::uuid))
             ORDER BY created_at DESC, id DESC
@@ -294,6 +350,7 @@ impl<'a> MessageStorage<'a> {
                 reply_to_id,
                 version,
                 content,
+                COALESCE(message_annotation_partials.annotations, ARRAY[]::jsonb[]) AS annotations,
                 COALESCE((
                     SELECT jsonb_agg(
                         jsonb_build_object(
@@ -333,6 +390,19 @@ impl<'a> MessageStorage<'a> {
                 created_at,
                 updated_at
             FROM messages
+            LEFT JOIN LATERAL (
+                SELECT array_agg(
+                    jsonb_build_object(
+                        'id', message_annotations.id,
+                        'label', message_annotations.label,
+                        'text', message_annotations.text,
+                        'spans', message_annotations.spans,
+                        'confidence', message_annotations.confidence
+                    ) ORDER BY message_annotations.created_at, message_annotations.id
+                ) AS annotations
+                FROM message_annotations
+                WHERE message_annotations.message_id = messages.id
+            ) AS message_annotation_partials ON TRUE
             WHERE chat_id = $1
                 AND (created_at, id) < ($3, $2::uuid)
             ORDER BY created_at DESC, id DESC
@@ -390,6 +460,7 @@ impl<'a> MessageStorage<'a> {
                 reply_to_id,
                 version,
                 content,
+                ARRAY[]::jsonb[] AS annotations,
                 '[]'::jsonb AS artifacts,
                 ARRAY[]::jsonb[] AS tasks,
                 summary,
@@ -432,6 +503,7 @@ impl<'a> MessageStorage<'a> {
                 reply_to_id,
                 version,
                 content,
+                ARRAY[]::jsonb[] AS annotations,
                 '[]'::jsonb AS artifacts,
                 ARRAY[]::jsonb[] AS tasks,
                 summary,

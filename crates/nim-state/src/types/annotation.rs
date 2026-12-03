@@ -17,6 +17,31 @@ pub struct AnnotationPartial {
     pub confidence: f32,
 }
 
+impl TryFrom<serde_json::Value> for AnnotationPartial {
+    type Error = nim_error::Diagnostic;
+
+    fn try_from(value: serde_json::Value) -> Result<Self, Self::Error> {
+        #[derive(serde::Deserialize)]
+        struct Data {
+            id: uuid::Uuid,
+            label: String,
+            text: String,
+            spans: Vec<Span>,
+            confidence: f32,
+        }
+
+        let value: Data = serde_json::from_value(value)?;
+
+        Ok(Self {
+            id: value.id.into(),
+            label: value.label.parse()?,
+            text: value.text,
+            spans: value.spans,
+            confidence: value.confidence,
+        })
+    }
+}
+
 impl TryFrom<nim_store::ArtifactAnnotationRow> for AnnotationPartial {
     type Error = nim_error::Diagnostic;
 

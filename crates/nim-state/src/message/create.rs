@@ -24,6 +24,7 @@ impl<'a> MessageService<'a> {
                 reply_to_id: value.reply_to_id.map(Into::into),
                 version: 0,
                 content: serde_json::to_value(&value.content)?,
+                annotations: Default::default(),
                 artifacts: Default::default(),
                 tasks: Default::default(),
                 summary: None,

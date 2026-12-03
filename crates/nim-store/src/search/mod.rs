@@ -110,6 +110,7 @@ impl<'a> SearchStorage<'a> {
                 (1 - (embedding <=> $1::vector))::real AS similarity,
                 (to_jsonb(messages) || jsonb_build_object(
                     'embedding', messages.embedding::text::jsonb,
+                    'annotations', COALESCE(to_jsonb(message_annotation_partials.annotations), '[]'::jsonb),
                     'artifacts', COALESCE((
                         SELECT jsonb_agg(
                             jsonb_build_object(
@@ -145,6 +146,19 @@ impl<'a> SearchStorage<'a> {
                     ), '[]'::jsonb)
                 )) AS "inner"
             FROM messages
+            LEFT JOIN LATERAL (
+                SELECT array_agg(
+                    jsonb_build_object(
+                        'id', message_annotations.id,
+                        'label', message_annotations.label,
+                        'text', message_annotations.text,
+                        'spans', message_annotations.spans,
+                        'confidence', message_annotations.confidence
+                    ) ORDER BY message_annotations.created_at, message_annotations.id
+                ) AS annotations
+                FROM message_annotations
+                WHERE message_annotations.message_id = messages.id
+            ) AS message_annotation_partials ON TRUE
             WHERE embedding IS NOT NULL
             AND (1 - (embedding <=> $1::vector))::real >= $2
             AND ($4::uuid IS NULL OR chat_id = $4)
@@ -218,6 +232,7 @@ impl<'a> SearchStorage<'a> {
                     (1 - (messages.embedding <=> $1::vector))::real AS similarity,
                     (to_jsonb(messages) || jsonb_build_object(
                         'embedding', messages.embedding::text::jsonb,
+                        'annotations', COALESCE(to_jsonb(message_annotation_partials.annotations), '[]'::jsonb),
                         'artifacts', COALESCE((
                             SELECT jsonb_agg(
                                 jsonb_build_object(
@@ -253,6 +268,19 @@ impl<'a> SearchStorage<'a> {
                         ), '[]'::jsonb)
                     )) AS "inner"
                 FROM messages
+                LEFT JOIN LATERAL (
+                    SELECT array_agg(
+                        jsonb_build_object(
+                            'id', message_annotations.id,
+                            'label', message_annotations.label,
+                            'text', message_annotations.text,
+                            'spans', message_annotations.spans,
+                            'confidence', message_annotations.confidence
+                        ) ORDER BY message_annotations.created_at, message_annotations.id
+                    ) AS annotations
+                    FROM message_annotations
+                    WHERE message_annotations.message_id = messages.id
+                ) AS message_annotation_partials ON TRUE
                 WHERE messages.embedding IS NOT NULL
                 UNION ALL
                 SELECT 'memory'::text AS record_type, memories.id, memories.created_at,

@@ -1,6 +1,6 @@
 #[non_exhaustive]
 #[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(untagged)]
 pub enum Label {
     Complexity(ComplexityLabel),
     Dimension(DimensionLabel),
@@ -177,10 +177,14 @@ impl std::fmt::Display for EmotionLabel {
 
 #[non_exhaustive]
 #[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum ComplexityLabel {
+    #[serde(rename = "simple")]
     Low,
+
+    #[serde(rename = "non-trivial")]
     Medium,
+
+    #[serde(rename = "complex")]
     High,
 }
 
@@ -222,9 +226,9 @@ impl ComplexityLabel {
 impl std::fmt::Display for ComplexityLabel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Low => write!(f, "low"),
-            Self::Medium => write!(f, "medium"),
-            Self::High => write!(f, "high"),
+            Self::Low => write!(f, "simple"),
+            Self::Medium => write!(f, "non-trivial"),
+            Self::High => write!(f, "complex"),
         }
     }
 }

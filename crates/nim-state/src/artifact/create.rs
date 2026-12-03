@@ -30,6 +30,7 @@ impl<'a> ArtifactService<'a> {
                 confidence: value.confidence.unwrap_or_default(),
                 salience: value.salience.unwrap_or_default(),
                 strength: value.strength.unwrap_or_default(),
+                annotations: Default::default(),
                 created_at: now,
                 updated_at: now,
             })

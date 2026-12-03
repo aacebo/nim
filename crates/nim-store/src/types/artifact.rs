@@ -10,6 +10,7 @@ pub struct ArtifactRow {
     pub salience: f32,
     pub strength: f32,
     pub content: sqlx::types::JsonValue,
+    pub annotations: Vec<sqlx::types::JsonValue>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }

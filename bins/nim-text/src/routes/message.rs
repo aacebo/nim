@@ -59,7 +59,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Message>) -> nim::err
                 nim::runtime::TextClassifyOptions {
                     model: nim::ai::id("dbmdz/bert-base-cased-finetuned-conll03-english")?,
                     mode: nim::ai::ClassifyMode::Regions,
-                    min_score: 0.7,
+                    min_score: 0.4,
                     ..Default::default()
                 },
             )
@@ -79,7 +79,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Message>) -> nim::err
                 nim::runtime::TextClassifyOptions {
                     model: nim::ai::id("sentence-transformers/all-MiniLM-L6-v2")?,
                     mode: nim::ai::ClassifyMode::Regions,
-                    min_score: 0.7,
+                    min_score: 0.4,
                     ..Default::default()
                 },
             )
@@ -122,7 +122,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Message>) -> nim::err
                     &labels,
                     nim::runtime::TextClassifyOptions {
                         model: nim::ai::id("valhalla/distilbart-mnli-12-3")?,
-                        mode: nim::ai::ClassifyMode::Regions,
+                        mode: nim::ai::ClassifyMode::Whole,
                         labels: Some(vec![
                             nim::state::ComplexityLabel::Low.as_classify_label().to_string(),
                             nim::state::ComplexityLabel::Medium.as_classify_label().to_string(),
@@ -219,6 +219,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Message>) -> nim::err
         }
     }
 
+    let message = ctx.services().messages().find_by_id(message.id).await?;
     ctx.signals().publish("nim.message.updated", message.clone()).await?;
     ctx.signals().publish("nim.message.interpretation.completed", message).await?;
     Ok(())

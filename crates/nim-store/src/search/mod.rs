@@ -182,8 +182,24 @@ impl<'a> SearchStorage<'a> {
             r#"
             SELECT
                 (1 - LEAST(artifacts.embedding <=> $1::vector, annotations.distance))::real AS similarity,
-                (to_jsonb(artifacts) || jsonb_build_object('embedding', artifacts.embedding::text::jsonb)) AS "inner"
+                (to_jsonb(artifacts) || jsonb_build_object(
+                    'embedding', artifacts.embedding::text::jsonb,
+                    'annotations', COALESCE(to_jsonb(artifact_annotation_partials.annotations), '[]'::jsonb)
+                )) AS "inner"
             FROM artifacts
+            LEFT JOIN LATERAL (
+                SELECT array_agg(
+                    jsonb_build_object(
+                        'id', artifact_annotations.id,
+                        'label', artifact_annotations.label,
+                        'text', artifact_annotations.text,
+                        'spans', artifact_annotations.spans,
+                        'confidence', artifact_annotations.confidence
+                    ) ORDER BY artifact_annotations.created_at, artifact_annotations.id
+                ) AS annotations
+                FROM artifact_annotations
+                WHERE artifact_annotations.artifact_id = artifacts.id
+            ) AS artifact_annotation_partials ON TRUE
             LEFT JOIN (
                 SELECT artifact_id, MIN(embedding <=> $1::vector) AS distance
                 FROM artifact_annotations
@@ -219,8 +235,24 @@ impl<'a> SearchStorage<'a> {
             ), records AS (
                 SELECT 'artifact'::text AS record_type, artifacts.id, artifacts.created_at,
                     (1 - artifacts.distance)::real AS similarity,
-                    (to_jsonb(artifacts) || jsonb_build_object('embedding', artifacts.embedding::text::jsonb)) - 'distance' AS "inner"
+                    (to_jsonb(artifacts) || jsonb_build_object(
+                        'embedding', artifacts.embedding::text::jsonb,
+                        'annotations', COALESCE(to_jsonb(artifact_annotation_partials.annotations), '[]'::jsonb)
+                    )) - 'distance' AS "inner"
                 FROM artifact_distances AS artifacts
+                LEFT JOIN LATERAL (
+                    SELECT array_agg(
+                        jsonb_build_object(
+                            'id', artifact_annotations.id,
+                            'label', artifact_annotations.label,
+                            'text', artifact_annotations.text,
+                            'spans', artifact_annotations.spans,
+                            'confidence', artifact_annotations.confidence
+                        ) ORDER BY artifact_annotations.created_at, artifact_annotations.id
+                    ) AS annotations
+                    FROM artifact_annotations
+                    WHERE artifact_annotations.artifact_id = artifacts.id
+                ) AS artifact_annotation_partials ON TRUE
                 UNION ALL
                 SELECT 'chat'::text AS record_type, chats.id, chats.created_at,
                     (1 - (chats.embedding <=> $1::vector))::real AS similarity,

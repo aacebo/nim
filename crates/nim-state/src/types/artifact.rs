@@ -32,7 +32,11 @@ impl TryFrom<nim_store::ArtifactRow> for Artifact {
             confidence: value.confidence,
             salience: value.salience,
             strength: value.strength,
-            annotations: Default::default(),
+            annotations: value
+                .annotations
+                .into_iter()
+                .map(TryInto::try_into)
+                .collect::<nim_error::Result<_>>()?,
             created_at: value.created_at,
             updated_at: value.updated_at,
         })

@@ -24,9 +24,23 @@ impl<'a> ArtifactStorage<'a> {
                 confidence,
                 salience,
                 strength,
+                COALESCE(artifact_annotation_partials.annotations, ARRAY[]::jsonb[]) AS annotations,
                 created_at,
                 updated_at
             FROM artifacts
+            LEFT JOIN LATERAL (
+                SELECT array_agg(
+                    jsonb_build_object(
+                        'id', artifact_annotations.id,
+                        'label', artifact_annotations.label,
+                        'text', artifact_annotations.text,
+                        'spans', artifact_annotations.spans,
+                        'confidence', artifact_annotations.confidence
+                    ) ORDER BY artifact_annotations.created_at, artifact_annotations.id
+                ) AS annotations
+                FROM artifact_annotations
+                WHERE artifact_annotations.artifact_id = artifacts.id
+            ) AS artifact_annotation_partials ON TRUE
             WHERE id = $1
             "#,
         )
@@ -54,9 +68,23 @@ impl<'a> ArtifactStorage<'a> {
                 artifacts.confidence,
                 artifacts.salience,
                 artifacts.strength,
+                COALESCE(artifact_annotation_partials.annotations, ARRAY[]::jsonb[]) AS annotations,
                 artifacts.created_at,
                 artifacts.updated_at
             FROM artifacts
+            LEFT JOIN LATERAL (
+                SELECT array_agg(
+                    jsonb_build_object(
+                        'id', artifact_annotations.id,
+                        'label', artifact_annotations.label,
+                        'text', artifact_annotations.text,
+                        'spans', artifact_annotations.spans,
+                        'confidence', artifact_annotations.confidence
+                    ) ORDER BY artifact_annotations.created_at, artifact_annotations.id
+                ) AS annotations
+                FROM artifact_annotations
+                WHERE artifact_annotations.artifact_id = artifacts.id
+            ) AS artifact_annotation_partials ON TRUE
             JOIN chats_artifacts ON chats_artifacts.artifact_id = artifacts.id
             WHERE chats_artifacts.chat_id = $1
             AND ($2::timestamptz IS NULL OR (artifacts.created_at, artifacts.id) > ($2, $3::uuid))
@@ -95,9 +123,23 @@ impl<'a> ArtifactStorage<'a> {
                 artifacts.confidence,
                 artifacts.salience,
                 artifacts.strength,
+                COALESCE(artifact_annotation_partials.annotations, ARRAY[]::jsonb[]) AS annotations,
                 artifacts.created_at,
                 artifacts.updated_at
             FROM artifacts
+            LEFT JOIN LATERAL (
+                SELECT array_agg(
+                    jsonb_build_object(
+                        'id', artifact_annotations.id,
+                        'label', artifact_annotations.label,
+                        'text', artifact_annotations.text,
+                        'spans', artifact_annotations.spans,
+                        'confidence', artifact_annotations.confidence
+                    ) ORDER BY artifact_annotations.created_at, artifact_annotations.id
+                ) AS annotations
+                FROM artifact_annotations
+                WHERE artifact_annotations.artifact_id = artifacts.id
+            ) AS artifact_annotation_partials ON TRUE
             JOIN memories_artifacts ON memories_artifacts.artifact_id = artifacts.id
             WHERE memories_artifacts.memory_id = $1
             ORDER BY artifacts.created_at, artifacts.id
@@ -122,9 +164,23 @@ impl<'a> ArtifactStorage<'a> {
                 artifacts.confidence,
                 artifacts.salience,
                 artifacts.strength,
+                COALESCE(artifact_annotation_partials.annotations, ARRAY[]::jsonb[]) AS annotations,
                 artifacts.created_at,
                 artifacts.updated_at
             FROM artifacts
+            LEFT JOIN LATERAL (
+                SELECT array_agg(
+                    jsonb_build_object(
+                        'id', artifact_annotations.id,
+                        'label', artifact_annotations.label,
+                        'text', artifact_annotations.text,
+                        'spans', artifact_annotations.spans,
+                        'confidence', artifact_annotations.confidence
+                    ) ORDER BY artifact_annotations.created_at, artifact_annotations.id
+                ) AS annotations
+                FROM artifact_annotations
+                WHERE artifact_annotations.artifact_id = artifacts.id
+            ) AS artifact_annotation_partials ON TRUE
             JOIN messages_artifacts ON messages_artifacts.artifact_id = artifacts.id
             WHERE messages_artifacts.message_id = $1
             ORDER BY artifacts.created_at, artifacts.id
@@ -168,6 +224,7 @@ impl<'a> ArtifactStorage<'a> {
                 $11
             )
             RETURNING
+                ARRAY[]::jsonb[] AS annotations,
                 id,
                 version,
                 name,
@@ -198,7 +255,7 @@ impl<'a> ArtifactStorage<'a> {
 
     #[tracing::instrument(skip(self, value))]
     pub async fn update(&self, value: types::ArtifactRow) -> Result<types::ArtifactRow, sqlx::Error> {
-        let row = sqlx::query_as(
+        let row: Option<types::ArtifactRow> = sqlx::query_as(
             r#"
             UPDATE artifacts
             SET
@@ -214,6 +271,7 @@ impl<'a> ArtifactStorage<'a> {
                 updated_at = $9
             WHERE id = $1 AND version = $10
             RETURNING
+                ARRAY[]::jsonb[] AS annotations,
                 id,
                 version,
                 name,
@@ -241,7 +299,7 @@ impl<'a> ArtifactStorage<'a> {
         .await?;
 
         match row {
-            Some(row) => Ok(row),
+            Some(row) => self.find_by_id(row.id).await,
             None => self.find_by_id(value.id).await,
         }
     }

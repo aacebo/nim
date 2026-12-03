@@ -176,7 +176,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
                 &labels,
                 nim::runtime::TextClassifyOptions {
                     model: nim::ai::id("valhalla/distilbart-mnli-12-3")?,
-                    mode: nim::ai::ClassifyMode::Regions,
+                    mode: nim::ai::ClassifyMode::Whole,
                     labels: Some(vec![
                         nim::state::ComplexityLabel::Low.as_classify_label().to_string(),
                         nim::state::ComplexityLabel::Medium.as_classify_label().to_string(),
@@ -287,6 +287,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
             .await?;
     }
 
+    let artifact = ctx.services().artifacts().find_by_id(artifact.id).await?;
     ctx.signals().publish(format!("nim.memory.{subject}"), memory).await?;
     ctx.signals()
         .publish("nim.artifact.interpretation.completed", artifact)

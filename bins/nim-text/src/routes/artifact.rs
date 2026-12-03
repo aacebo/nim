@@ -205,19 +205,24 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
                     model: nim::ai::id("valhalla/distilbart-mnli-12-3")?,
                     mode: nim::ai::ClassifyMode::Regions,
                     labels: Some(vec![
-                        nim::state::Label::Entity.as_classify_label().to_string(),
-                        nim::state::Label::Valence.as_classify_label().to_string(),
-                        nim::state::Label::Emotion.as_classify_label().to_string(),
-                        nim::state::Label::Salience.as_classify_label().to_string(),
-                        nim::state::Label::Threat.as_classify_label().to_string(),
-                        nim::state::Label::Reward.as_classify_label().to_string(),
-                        nim::state::Label::Novelty.as_classify_label().to_string(),
-                        nim::state::Label::Familiarity.as_classify_label().to_string(),
-                        nim::state::Label::Confidence.as_classify_label().to_string(),
-                        nim::state::Label::SelfRelevance.as_classify_label().to_string(),
-                        nim::state::Label::SocialRelevance.as_classify_label().to_string(),
-                        nim::state::Label::Temporal.as_classify_label().to_string(),
-                        nim::state::Label::Spatial.as_classify_label().to_string(),
+                        nim::state::ComplexityLabel::Low.as_classify_label().to_string(),
+                        nim::state::ComplexityLabel::Medium.as_classify_label().to_string(),
+                        nim::state::ComplexityLabel::High.as_classify_label().to_string(),
+                        nim::state::DimensionLabel::Spatial.as_classify_label().to_string(),
+                        nim::state::DimensionLabel::Temporal.as_classify_label().to_string(),
+                        nim::state::EmotionLabel::Sad.as_classify_label().to_string(),
+                        nim::state::EmotionLabel::Angry.as_classify_label().to_string(),
+                        nim::state::EmotionLabel::Happy.as_classify_label().to_string(),
+                        nim::state::EntityLabel::Person.as_classify_label().to_string(),
+                        nim::state::EntityLabel::Organization.as_classify_label().to_string(),
+                        nim::state::EntityLabel::Animal.as_classify_label().to_string(),
+                        nim::state::EntityLabel::Place.as_classify_label().to_string(),
+                        nim::state::EntityLabel::Object.as_classify_label().to_string(),
+                        nim::state::FocusLabel::Internal.as_classify_label().to_string(),
+                        nim::state::FocusLabel::External.as_classify_label().to_string(),
+                        nim::state::SentimentLabel::Negative.as_classify_label().to_string(),
+                        nim::state::SentimentLabel::Neutral.as_classify_label().to_string(),
+                        nim::state::SentimentLabel::Positive.as_classify_label().to_string(),
                     ]),
                     multi_label: true,
                     min_score: 0.2,
@@ -231,12 +236,11 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
         for (i, classification) in classifications.iter().enumerate() {
             let mut label_classifications = label_classifications[i].clone();
             label_classifications.sort_by(|a, b| b.score.total_cmp(&a.score));
-            let label = if let Some(first) = label_classifications.first() {
-                nim::state::Label::try_from_classify_label(&first.label).unwrap_or_default()
-            } else {
-                nim::state::Label::Unknown
+            let Some(first) = label_classifications.first() else {
+                continue;
             };
 
+            let label = nim::state::Label::try_from_classify_label(&first.label)?;
             let existing = ctx
                 .services()
                 .artifacts()

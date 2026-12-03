@@ -3,10 +3,6 @@ use nim::{signals::Signal, state::Message};
 
 use crate::SignalContext;
 
-const SIMPLE_REQUEST: &str = "a simple greeting or request that needs no reasoning";
-const MEDIUM_REQUEST: &str = "a moderately difficult task requiring some reasoning";
-const COMPLEX_REQUEST: &str = "a highly complex task requiring extensive reasoning";
-
 #[tracing::instrument(skip(ctx, signal))]
 pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Result<()> {
     let message = ctx.services().messages().find_by_id(signal.content.id).await?;
@@ -56,7 +52,11 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
             &[request],
             nim::runtime::TextClassifyOptions {
                 model: "valhalla/distilbart-mnli-12-3".parse()?,
-                labels: Some(vec![SIMPLE_REQUEST.into(), MEDIUM_REQUEST.into(), COMPLEX_REQUEST.into()]),
+                labels: Some(vec![
+                    nim::state::ComplexityLabel::Low.as_classify_label().into(),
+                    nim::state::ComplexityLabel::Medium.as_classify_label().into(),
+                    nim::state::ComplexityLabel::High.as_classify_label().into(),
+                ]),
                 hypothesis: Some("This is {}.".into()),
                 min_score: 0.0,
                 limit: Some(1),
@@ -68,7 +68,7 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
         .first()
         .and_then(|values| values.iter().max_by(|a, b| a.score.total_cmp(&b.score)))
         .ok_or_else(|| nim::error::Diagnostic::message("request complexity classification returned no result"))?;
-    let thinking = complexity.label != SIMPLE_REQUEST;
+    let thinking = nim::state::ComplexityLabel::try_from_classify_label(&complexity.label)? != nim::state::ComplexityLabel::Low;
     let mut chat = nim::chat::Chat {
         messages: history,
         documents,

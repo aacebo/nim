@@ -243,7 +243,7 @@ async fn artifacts(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool
 
 #[tracing::instrument(skip(ctx, shutdown))]
 async fn messages(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>) -> nim::error::Result<()> {
-    let mut messages = ctx.signals().subscribe("nim.message.>").await?;
+    let mut messages = ctx.signals().subscribe("nim.message.interpretation.completed").await?;
 
     loop {
         let req = tokio::select! {
@@ -275,12 +275,6 @@ async fn messages(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>
                         .await?,
                     )
                 }
-                "nim.message.created" => {
-                    ctx.signals()
-                        .publish("nim.message.interpretation.started", &signal.content)
-                        .await?;
-                    Some(tokio::spawn(routes::message::on_created(ctx.clone(), signal.to_signal()?).in_current_span()).await?)
-                }
                 _ => None,
             };
 
@@ -288,14 +282,6 @@ async fn messages(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>
                 (_, Some(Ok(_))) => {
                     tracing::info!("[{subject}.success] -> complete");
                     ctx.ack().await?
-                }
-                ("nim.message.created", Some(Err(err))) => {
-                    ctx.signals()
-                        .publish("nim.message.interpretation.failed", &signal.content)
-                        .await?;
-                    tracing::Span::current().record("otel.status_code", "ERROR");
-                    tracing::error!("[{subject}.error] -> {err}");
-                    ctx.nack().await?
                 }
                 ("nim.message.interpretation.completed", Some(Err(err))) => {
                     ctx.signals()

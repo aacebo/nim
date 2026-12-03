@@ -31,16 +31,70 @@ async fn main() -> nim::error::Result<()> {
     start().await?;
 
     let (shutdown, receiver) = tokio::sync::watch::channel(false);
-    let mut worker = tokio::spawn(artifacts(ctx, receiver));
+    let mut artifacts = tokio::spawn(artifacts(ctx.clone(), receiver.clone()));
+    let mut messages = tokio::spawn(messages(ctx, receiver));
 
     tokio::select! {
-        result = &mut worker => result?,
+        result = &mut artifacts => {
+            messages.abort();
+            let _ = tokio::join!(messages);
+            result?
+        }
+        result = &mut messages => {
+            artifacts.abort();
+            let _ = tokio::join!(artifacts);
+            result?
+        }
         result = stop() => {
             let _ = shutdown.send(true);
-            worker.await??;
+            let (artifacts, messages) = tokio::join!(artifacts, messages);
+            artifacts??;
+            messages??;
+            result
+        }
+        result = stop() => {
+            let _ = shutdown.send(true);
+            artifacts.await??;
+            messages.await??;
             result
         }
     }
+}
+
+#[tracing::instrument]
+async fn start() -> nim::error::Result<()> {
+    tracing::info!("listening...");
+    Ok(())
+}
+
+#[tracing::instrument]
+async fn stop() -> nim::error::Result<()> {
+    let ctrl_c = async {
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            tracing::error!(%error, "failed to listen for Ctrl-C");
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(error) => tracing::error!(%error, "failed to listen for SIGTERM"),
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = terminate => {}
+    }
+
+    tracing::info!("shutdown signal received");
+    Ok(())
 }
 
 #[tracing::instrument(skip(ctx, shutdown))]
@@ -101,38 +155,60 @@ async fn artifacts(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool
     Ok(())
 }
 
-#[tracing::instrument]
-async fn start() -> nim::error::Result<()> {
-    tracing::info!("listening...");
-    Ok(())
-}
+#[tracing::instrument(skip(ctx, shutdown))]
+async fn messages(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>) -> nim::error::Result<()> {
+    let mut messages = ctx.signals().subscribe("nim.message.created").await?;
 
-#[tracing::instrument]
-async fn stop() -> nim::error::Result<()> {
-    let ctrl_c = async {
-        if let Err(error) = tokio::signal::ctrl_c().await {
-            tracing::error!(%error, "failed to listen for Ctrl-C");
+    loop {
+        let req = tokio::select! {
+            biased;
+            _ = shutdown.changed() => break,
+            req = messages.next() => req,
+        };
+
+        let Some(req) = req else {
+            break;
+        };
+
+        let (message, signal, span) = req?;
+        let res: nim::error::Result<()> = async {
+            let subject = message.subject.to_string();
+            let ctx = ctx.clone().into_signal(signal.id, message);
+
+            tracing::info!("[{subject}] -> processing...");
+
+            ctx.signals()
+                .publish("nim.message.interpretation.started", &signal.content)
+                .await?;
+
+            let res = tokio::spawn(routes::message::on_created(ctx.clone(), signal.to_signal()?).in_current_span()).await?;
+
+            match res {
+                Ok(_) => {
+                    tracing::info!("[{subject}.success] -> complete");
+                    ctx.ack().await?
+                }
+                Err(err) => {
+                    ctx.signals()
+                        .publish("nim.message.interpretation.failed", &signal.content)
+                        .await?;
+                    tracing::Span::current().record("otel.status_code", "ERROR");
+                    tracing::error!("[{subject}.error] -> {err}");
+                    ctx.nack().await?
+                }
+            };
+
+            Ok(())
         }
-    };
+        .instrument(span.clone())
+        .await;
 
-    #[cfg(unix)]
-    let terminate = async {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut signal) => {
-                signal.recv().await;
-            }
-            Err(error) => tracing::error!(%error, "failed to listen for SIGTERM"),
+        if res.is_err() {
+            span.record("otel.status_code", "ERROR");
         }
-    };
 
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-
-    tokio::select! {
-        _ = ctrl_c => {}
-        _ = terminate => {}
+        res?;
     }
 
-    tracing::info!("shutdown signal received");
     Ok(())
 }

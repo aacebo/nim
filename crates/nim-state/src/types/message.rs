@@ -133,7 +133,7 @@ impl TryFrom<nim_store::MessageAnnotationRow> for MessageAnnotation {
             id: value.id.into(),
             version: value.version.into(),
             message_id: value.message_id.into(),
-            label: serde_json::from_value(serde_json::Value::String(value.label))?,
+            label: value.label.parse()?,
             text: value.text,
             spans: serde_json::from_value(value.spans)?,
             confidence: value.confidence,

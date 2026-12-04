@@ -1,4 +1,4 @@
-use crate::{AnnotationId, AnnotationPartial, Embedding, Label, MemoryId, Span, Version};
+use crate::{AnnotationContent, AnnotationId, AnnotationPartial, Embedding, MemoryId, Span, Version};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Artifact {
@@ -206,8 +206,8 @@ pub struct ArtifactAnnotation {
     pub id: AnnotationId,
     pub version: Version,
     pub artifact_id: ArtifactId,
-    pub label: Label,
-    pub text: String,
+    #[serde(flatten)]
+    pub content: AnnotationContent,
     pub spans: Vec<Span>,
     pub confidence: f32,
     #[serde(skip)]
@@ -224,8 +224,7 @@ impl TryFrom<nim_store::ArtifactAnnotationRow> for ArtifactAnnotation {
             id: value.id.into(),
             version: value.version.into(),
             artifact_id: value.artifact_id.into(),
-            label: value.label.parse()?,
-            text: value.text,
+            content: serde_json::from_value(value.content)?,
             spans: serde_json::from_value(value.spans)?,
             confidence: value.confidence,
             embedding: value.embedding.map(Into::into),

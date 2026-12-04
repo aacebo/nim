@@ -245,8 +245,10 @@ customElements.define("nim-artifact", class extends HTMLElement {
             const text = document.createElement("span");
             const value = document.createElement("span");
             row.className = "message-annotation-row";
-            label.textContent = this.label(annotation.label);
-            text.textContent = annotation.text;
+            label.className = "message-annotation-label";
+            text.className = "message-annotation-text";
+            label.textContent = this.label(annotation.type);
+            text.textContent = annotation.label ?? annotation.name ?? annotation.keyword;
             value.textContent = this.percent(annotation.confidence);
             line.append(label, text, value);
             const progress = document.createElement("div");

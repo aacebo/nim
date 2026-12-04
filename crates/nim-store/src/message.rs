@@ -64,8 +64,7 @@ impl<'a> MessageStorage<'a> {
                 SELECT array_agg(
                     jsonb_build_object(
                         'id', message_annotations.id,
-                        'label', message_annotations.label,
-                        'text', message_annotations.text,
+                        'content', message_annotations.content,
                         'spans', message_annotations.spans,
                         'confidence', message_annotations.confidence
                     ) ORDER BY message_annotations.created_at, message_annotations.id
@@ -136,8 +135,7 @@ impl<'a> MessageStorage<'a> {
                 SELECT array_agg(
                     jsonb_build_object(
                         'id', message_annotations.id,
-                        'label', message_annotations.label,
-                        'text', message_annotations.text,
+                        'content', message_annotations.content,
                         'spans', message_annotations.spans,
                         'confidence', message_annotations.confidence
                     ) ORDER BY message_annotations.created_at, message_annotations.id
@@ -222,8 +220,7 @@ impl<'a> MessageStorage<'a> {
                 SELECT array_agg(
                     jsonb_build_object(
                         'id', message_annotations.id,
-                        'label', message_annotations.label,
-                        'text', message_annotations.text,
+                        'content', message_annotations.content,
                         'spans', message_annotations.spans,
                         'confidence', message_annotations.confidence
                     ) ORDER BY message_annotations.created_at, message_annotations.id
@@ -302,8 +299,7 @@ impl<'a> MessageStorage<'a> {
                 SELECT array_agg(
                     jsonb_build_object(
                         'id', message_annotations.id,
-                        'label', message_annotations.label,
-                        'text', message_annotations.text,
+                        'content', message_annotations.content,
                         'spans', message_annotations.spans,
                         'confidence', message_annotations.confidence
                     ) ORDER BY message_annotations.created_at, message_annotations.id
@@ -394,8 +390,7 @@ impl<'a> MessageStorage<'a> {
                 SELECT array_agg(
                     jsonb_build_object(
                         'id', message_annotations.id,
-                        'label', message_annotations.label,
-                        'text', message_annotations.text,
+                        'content', message_annotations.content,
                         'spans', message_annotations.spans,
                         'confidence', message_annotations.confidence
                     ) ORDER BY message_annotations.created_at, message_annotations.id
@@ -562,8 +557,7 @@ impl<'a> MessageAnnotationStorage<'a> {
                 id,
                 version,
                 message_id,
-                label,
-                text,
+                content,
                 spans,
                 confidence,
                 embedding,
@@ -587,8 +581,7 @@ impl<'a> MessageAnnotationStorage<'a> {
                 id,
                 version,
                 message_id,
-                label,
-                text,
+                content,
                 spans,
                 confidence,
                 embedding,
@@ -604,34 +597,22 @@ impl<'a> MessageAnnotationStorage<'a> {
     }
 
     #[tracing::instrument(skip(self))]
-    pub async fn find_by_message_label(
+    pub async fn find_by_message_content(
         &self,
         message_id: uuid::Uuid,
-        label: String,
-        text: &str,
+        content: sqlx::types::JsonValue,
     ) -> Result<Option<types::MessageAnnotationRow>, sqlx::Error> {
         sqlx::query_as(
             r#"
-            SELECT
-                id,
-                version,
-                message_id,
-                label,
-                text,
-                spans,
-                confidence,
-                embedding,
-                created_at,
-                updated_at
+            SELECT id, version, message_id, content, spans, confidence, embedding, created_at, updated_at
             FROM message_annotations
-            WHERE message_id = $1
-            AND label = $2
-            AND text = $3
+            WHERE message_id = $1 AND content = $2
+            ORDER BY created_at, id
+            LIMIT 1
             "#,
         )
         .bind(message_id)
-        .bind(label)
-        .bind(text)
+        .bind(content)
         .fetch_optional(self.pool)
         .await
     }
@@ -639,48 +620,11 @@ impl<'a> MessageAnnotationStorage<'a> {
     #[tracing::instrument(skip(self))]
     pub async fn create(&self, value: types::MessageAnnotationRow) -> Result<types::MessageAnnotationRow, sqlx::Error> {
         sqlx::query_as(
-            r#"
-            INSERT INTO message_annotations (
-                id,
-                message_id,
-                label,
-                text,
-                spans,
-                confidence,
-                embedding,
-                created_at,
-                updated_at,
-                version
-            )
-            VALUES (
-                $1,
-                $2,
-                $3,
-                $4,
-                $5,
-                $6,
-                $7,
-                $8,
-                $9,
-                $10
-            )
-            RETURNING
-                id,
-                version,
-                message_id,
-                label,
-                text,
-                spans,
-                confidence,
-                embedding,
-                created_at,
-                updated_at
-            "#,
+            "INSERT INTO message_annotations (id, message_id, content, spans, confidence, embedding, created_at, updated_at, version) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, version, message_id, content, spans, confidence, embedding, created_at, updated_at",
         )
         .bind(value.id)
         .bind(value.message_id)
-        .bind(value.label)
-        .bind(value.text)
+        .bind(value.content)
         .bind(value.spans)
         .bind(value.confidence)
         .bind(value.embedding)
@@ -698,19 +642,17 @@ impl<'a> MessageAnnotationStorage<'a> {
             UPDATE message_annotations
             SET
                 version = version + 1,
-                label = $2,
-                text = $3,
-                spans = $4,
-                confidence = $5,
-                embedding = $6,
-                updated_at = $7
-            WHERE id = $1 AND version = $8 AND message_id = $9
+                content = $2,
+                spans = $3,
+                confidence = $4,
+                embedding = $5,
+                updated_at = $6
+            WHERE id = $1 AND version = $7 AND message_id = $8
             RETURNING
                 id,
                 version,
                 message_id,
-                label,
-                text,
+                content,
                 spans,
                 confidence,
                 embedding,
@@ -719,8 +661,7 @@ impl<'a> MessageAnnotationStorage<'a> {
             "#,
         )
         .bind(value.id)
-        .bind(value.label)
-        .bind(value.text)
+        .bind(value.content)
         .bind(value.spans)
         .bind(value.confidence)
         .bind(value.embedding)

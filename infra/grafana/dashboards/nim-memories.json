@@ -317,7 +317,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "SELECT\n    an.id::text AS annotation_id,\n    a.id::text AS artifact_id,\n    a.name AS artifact_name,\n    an.label,\n    an.text,\n    an.confidence,\n    an.spans::text AS spans,\n    an.created_at,\n    an.updated_at\nFROM memories_artifacts ma\nJOIN artifacts a ON a.id = ma.artifact_id\nJOIN artifact_annotations an ON an.artifact_id = a.id\nWHERE ma.memory_id::text = ${memory:sqlstring}\n  AND (${artifact:sqlstring} = 'all' OR a.id::text = ${artifact:sqlstring})\nORDER BY an.created_at DESC\nLIMIT 1000"
+          "rawSql": "SELECT\n    an.id::text AS annotation_id,\n    a.id::text AS artifact_id,\n    a.name AS artifact_name,\n    an.content::text AS content,\n    an.confidence,\n    an.spans::text AS spans,\n    an.created_at,\n    an.updated_at\nFROM memories_artifacts ma\nJOIN artifacts a ON a.id = ma.artifact_id\nJOIN artifact_annotations an ON an.artifact_id = a.id\nWHERE ma.memory_id::text = ${memory:sqlstring}\n  AND (${artifact:sqlstring} = 'all' OR a.id::text = ${artifact:sqlstring})\nORDER BY an.created_at DESC\nLIMIT 1000"
         }
       ],
       "fieldConfig": {

@@ -265,70 +265,123 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
 
         ctx.ack_progress().await?;
 
+        let mut annotations = Vec::new();
+
         for (i, (classification, categories)) in classifications.iter().zip(&label_classifications).enumerate() {
+            let spans = classification
+                .spans
+                .iter()
+                .filter_map(nim::ai::Span::as_space)
+                .map(|v| nim::state::Span::Image {
+                    xmin: v.xmin,
+                    ymin: v.ymin,
+                    xmax: v.xmax,
+                    ymax: v.ymax,
+                })
+                .collect::<Vec<_>>();
+
+            let mut contents = vec![nim::state::AnnotationContent::Entity {
+                name: labels[i].to_string(),
+            }];
+
             for category in categories {
                 let label = nim::state::Label::try_from_classify_label(&category.label)?;
-                let existing = ctx
-                    .services()
-                    .artifacts()
-                    .find_annotation_by_label(signal.content.id, label, labels[i])
-                    .await?;
+                contents.push(nim::state::AnnotationContent::Label { label });
+            }
 
-                if let Some(existing) = &existing
-                    && existing.confidence as f64 >= classification.score
-                {
-                    continue;
-                }
-
-                tracing::debug!("creating annotation [{label}] -> {}", classification.score);
-                let spans = classification
-                    .spans
-                    .iter()
-                    .filter_map(nim::ai::Span::as_space)
-                    .map(|v| nim::state::Span::Image {
-                        xmin: v.xmin,
-                        ymin: v.ymin,
-                        xmax: v.xmax,
-                        ymax: v.ymax,
-                    })
-                    .collect::<Vec<_>>();
-
-                if let Some(existing) = &existing {
-                    ctx.services()
-                        .artifacts()
-                        .update_annotation(
-                            signal.content.id,
-                            existing.id,
-                            nim::state::ArtifactAnnotationUpdate {
-                                label: Some(label),
-                                text: Some(labels[i].to_string()),
-                                spans: Some(spans.clone()),
-                                embedding: embeddings.get(i).and_then(|a| a.vector.clone()),
-                                confidence: Some(classification.score as f32),
-                            },
-                        )
-                        .await?;
-                } else {
-                    ctx.services()
-                        .artifacts()
-                        .create_annotation(
-                            signal.content.id,
-                            nim::state::ArtifactAnnotationCreate {
-                                label,
-                                text: labels[i].to_string(),
-                                spans: &spans,
-                                embedding: embeddings.get(i).and_then(|a| a.vector.as_deref()),
-                                confidence: classification.score as f32,
-                            },
-                        )
-                        .await?;
-                }
+            for content in contents {
+                annotations.push((
+                    content,
+                    spans.clone(),
+                    classification.score as f32,
+                    embeddings.get(i).and_then(|a| a.vector.clone()),
+                ));
 
                 ctx.ack_progress().await?;
             }
         }
 
         // Calculate Memory Confidence
+
+        let mut merged: Vec<(nim::state::AnnotationContent, Vec<nim::state::Span>, f32, Option<Vec<f32>>)> = Vec::new();
+
+        for (content, spans, confidence, embedding) in annotations {
+            if let Some((_, existing_spans, existing_confidence, existing_embedding)) =
+                merged.iter_mut().find(|(existing, _, _, _)| *existing == content)
+            {
+                for span in spans {
+                    if !existing_spans.contains(&span) {
+                        existing_spans.push(span);
+                    }
+                }
+
+                if confidence > *existing_confidence {
+                    *existing_confidence = confidence;
+                    *existing_embedding = embedding;
+                }
+            } else {
+                let mut unique_spans = Vec::new();
+
+                for span in spans {
+                    if !unique_spans.contains(&span) {
+                        unique_spans.push(span);
+                    }
+                }
+
+                merged.push((content, unique_spans, confidence, embedding));
+            }
+        }
+
+        for (content, spans, confidence, embedding) in merged {
+            let existing = ctx
+                .services()
+                .artifacts()
+                .find_annotation_by_content(signal.content.id, &content)
+                .await?;
+
+            if let Some(existing) = existing {
+                let mut merged_spans = existing.spans.clone();
+
+                for span in spans {
+                    if !merged_spans.contains(&span) {
+                        merged_spans.push(span);
+                    }
+                }
+
+                let higher_confidence = confidence > existing.confidence;
+
+                if merged_spans != existing.spans || higher_confidence {
+                    ctx.services()
+                        .artifacts()
+                        .update_annotation(
+                            signal.content.id,
+                            existing.id,
+                            nim::state::ArtifactAnnotationUpdate {
+                                spans: Some(merged_spans),
+                                confidence: higher_confidence.then_some(confidence),
+                                embedding: if higher_confidence { embedding } else { None },
+                                ..Default::default()
+                            },
+                        )
+                        .await?;
+                }
+            } else {
+                ctx.services()
+                    .artifacts()
+                    .create_annotation(
+                        signal.content.id,
+                        nim::state::ArtifactAnnotationCreate {
+                            content,
+                            spans: &spans,
+                            confidence,
+                            embedding: embedding.as_deref(),
+                        },
+                    )
+                    .await?;
+            }
+
+            ctx.ack_progress().await?;
+        }
 
         let annotations = ctx.services().artifacts().find_annotations(signal.content.id).await?;
         let confidence = annotations.iter().map(|a| a.confidence).max_by(f32::total_cmp);

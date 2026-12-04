@@ -1,9 +1,8 @@
-use crate::{AnnotationId, ArtifactAnnotation, ArtifactId, ArtifactService, Label, Span};
+use crate::{AnnotationContent, AnnotationId, ArtifactAnnotation, ArtifactId, ArtifactService, Span};
 
 #[derive(Debug, Default)]
 pub struct ArtifactAnnotationUpdate {
-    pub label: Option<Label>,
-    pub text: Option<String>,
+    pub content: Option<AnnotationContent>,
     pub spans: Option<Vec<Span>>,
     pub confidence: Option<f32>,
     pub embedding: Option<Vec<f32>>,
@@ -23,12 +22,8 @@ impl<'a> ArtifactService<'a> {
             .find_by_id(artifact_id.into(), id.into())
             .await?;
 
-        if let Some(value) = value.label {
-            row.label = value.to_string();
-        }
-
-        if let Some(value) = value.text {
-            row.text = value;
+        if let Some(value) = value.content {
+            row.content = serde_json::to_value(value)?;
         }
 
         if let Some(value) = value.spans {

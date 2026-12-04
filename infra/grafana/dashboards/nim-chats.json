@@ -354,7 +354,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "SELECT\n    an.id::text AS annotation_id,\n    m.id::text AS message_id,\n    m.role,\n    an.label,\n    an.text,\n    an.confidence,\n    an.spans::text AS spans,\n    an.created_at,\n    an.updated_at\nFROM messages m\nJOIN message_annotations an ON an.message_id = m.id\nWHERE m.chat_id::text = ${chat:sqlstring}\n  AND (${message:sqlstring} = 'all' OR m.id::text = ${message:sqlstring})\nORDER BY an.created_at DESC, an.id DESC\nLIMIT 1000"
+          "rawSql": "SELECT\n    an.id::text AS annotation_id,\n    m.id::text AS message_id,\n    m.role,\n    an.content::text AS content,\n    an.confidence,\n    an.spans::text AS spans,\n    an.created_at,\n    an.updated_at\nFROM messages m\nJOIN message_annotations an ON an.message_id = m.id\nWHERE m.chat_id::text = ${chat:sqlstring}\n  AND (${message:sqlstring} = 'all' OR m.id::text = ${message:sqlstring})\nORDER BY an.created_at DESC, an.id DESC\nLIMIT 1000"
         }
       ],
       "fieldConfig": {

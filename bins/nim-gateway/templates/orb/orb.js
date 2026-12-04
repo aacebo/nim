@@ -26,6 +26,8 @@ customElements.define("nim-orb", class extends HTMLElement {
         const rollCos = Math.cos(roll);
         const rollSin = Math.sin(roll);
         const gradientStops = [0, 0.34, 0.62, 0.86, 1];
+        const colorStops = [0, 0.34, 0.5, 0.62, 0.86, 1];
+        const emotionTransitionDuration = 1200;
         const palettes = [
             [[0, 231, 255], [70, 114, 255], [156, 87, 255], [240, 46, 255], [255, 88, 200]],
             [[103, 107, 255], [129, 121, 255], [189, 143, 255], [247, 105, 203], [255, 118, 155]],
@@ -33,6 +35,11 @@ customElements.define("nim-orb", class extends HTMLElement {
         ];
         const chatPalette = [[14, 49, 108], [14, 49, 108], [14, 49, 108], [14, 49, 108], [14, 49, 108]];
         const chatActivePalette = [[20, 81, 180], [20, 81, 180], [20, 81, 180], [20, 81, 180], [20, 81, 180]];
+        const emotionPalettes = {
+            angry: { base: [175, 35, 48], active: [245, 65, 75], sparkle: [255, 145, 135] },
+            sad: { base: [90, 40, 140], active: [145, 75, 205], sparkle: [200, 155, 245] },
+            happy: { base: [190, 100, 15], active: [255, 165, 30], sparkle: [255, 205, 125] },
+        };
         const transitionDuration = 18;
         const rippleDuration = 1.5;
         const idleMotionRate = 3;
@@ -68,6 +75,12 @@ customElements.define("nim-orb", class extends HTMLElement {
         let rippleGlow;
         let reasoning = false;
         let activity = 0;
+        let displayedColors;
+        let displayedSparkles;
+        let emotionFrom;
+        let sparkleFrom;
+        let emotionStarted;
+        let lastEmotion = scene?.dataset.orbEmotion || "";
 
         function isReasoning() {
             return scene?.dataset.reasoning === "true";
@@ -142,6 +155,7 @@ customElements.define("nim-orb", class extends HTMLElement {
                 return context.createLinearGradient(0, 0, 1, 1);
             }
 
+            const emotions = (scene?.dataset.orbEmotion || "").split(",").map((name) => emotionPalettes[name]).filter(Boolean);
             const paletteSet = isChat() ? [chatPalette] : palettes;
             const position = time / transitionDuration;
             const index = Math.floor(position);
@@ -149,15 +163,68 @@ customElements.define("nim-orb", class extends HTMLElement {
             const blend = progress * progress * (3 - 2 * progress);
             const from = paletteSet[index % paletteSet.length];
             const to = paletteSet[(index + 1) % paletteSet.length];
+            const transition = emotionFrom && !reducedMotion.matches ? Math.min(1, (performance.now() - emotionStarted) / emotionTransitionDuration) : 1;
+            const eased = transition * transition * (3 - 2 * transition);
             const result = context.createLinearGradient(-radius * 0.83, -radius, radius * 0.65, radius);
+            const sparkle = context.createLinearGradient(-radius * 0.83, -radius, radius * 0.65, radius);
 
-            for (let stop = 0; stop < gradientStops.length; stop++) {
-                const channels = from[stop].map((channel, i) => {
-                    const value = channel + (to[stop][i] - channel) * blend;
-                    return isChat() ? value + (chatActivePalette[stop][i] - value) * activity : value;
-                });
-                result.addColorStop(gradientStops[stop], `rgb(${channels.join(", ")})`);
+            displayedColors = [];
+            displayedSparkles = [];
+
+            for (const [stopIndex, stop] of colorStops.entries()) {
+                let channels;
+                let highlights;
+
+                if (emotions.length) {
+                    const value = stop * (emotions.length - 1);
+                    const left = Math.floor(value);
+                    const right = Math.min(left + 1, emotions.length - 1);
+                    const fraction = value - left;
+                    const colors = emotions.map((emotion) => emotion.base.map((channel, i) => channel + (emotion.active[i] - channel) * activity));
+
+                    channels = colors[left].map((channel, i) => channel + (colors[right][i] - channel) * fraction);
+                    highlights = emotions.length === 1 ? emotions[0].sparkle : channels;
+                } else {
+                    const right = Math.max(1, gradientStops.findIndex((value) => value >= stop));
+                    const left = right - 1;
+                    const fraction = (stop - gradientStops[left]) / (gradientStops[right] - gradientStops[left]);
+
+                    channels = from[left].map((channel, i) => {
+                        const first = channel + (to[left][i] - channel) * blend;
+                        const second = from[right][i] + (to[right][i] - from[right][i]) * blend;
+                        const value = first + (second - first) * fraction;
+                        return isChat() ? value + (chatActivePalette[left][i] - value) * activity : value;
+                    });
+                    highlights = isChat() ? [80 + 40 * activity, 140 + 60 * activity, 205 + 50 * activity] : channels;
+                }
+
+                if (transition < 1) {
+                    channels = channels.map((channel, i) => emotionFrom[stopIndex][i] + (channel - emotionFrom[stopIndex][i]) * eased);
+                    highlights = highlights.map((channel, i) => sparkleFrom[stopIndex][i] + (channel - sparkleFrom[stopIndex][i]) * eased);
+                }
+
+                displayedColors.push(channels);
+                displayedSparkles.push(highlights);
+                result.addColorStop(stop, `rgb(${channels.join(", ")})`);
+                sparkle.addColorStop(stop, `rgb(${highlights.join(", ")})`);
             }
+
+            if (transition >= 1) {
+                emotionFrom = undefined;
+                sparkleFrom = undefined;
+            }
+
+            if (emotions.length && scene) {
+                const inner = displayedColors[0].map((channel) => Math.round(channel * 0.5));
+                const outer = displayedColors[displayedColors.length - 1].map((channel) => Math.round(channel * 0.18));
+                const reasoning = displayedColors[Math.floor(displayedColors.length / 2)].map((channel) => Math.round(channel * 0.9));
+
+                scene.style.setProperty("--orb-background-inner", `rgb(${inner.join(" ")})`);
+                scene.style.setProperty("--orb-background-outer", `rgb(${outer.join(" ")})`);
+                scene.style.setProperty("--orb-reasoning-color", `rgb(${reasoning.join(" ")} / 42%)`);
+            }
+
+            sparkleColor = sparkle;
 
             return result;
         }
@@ -281,9 +348,6 @@ customElements.define("nim-orb", class extends HTMLElement {
             }
 
             color = gradient();
-            sparkleColor = isChat()
-                ? `rgb(${80 + 40 * activity}, ${140 + 60 * activity}, ${205 + 50 * activity})`
-                : color;
             context.clearRect(-size / 2, -size / 2, size, size);
             drawMesh();
             drawBeads();
@@ -347,8 +411,21 @@ customElements.define("nim-orb", class extends HTMLElement {
         // Layout changes can resize the canvas without a window resize event.
         const resizeObserver = new ResizeObserver(resize);
         resizeObserver.observe(canvas);
-        const reasoningObserver = new MutationObserver(syncMotion);
-        if (scene) reasoningObserver.observe(scene, { attributes: true, attributeFilter: ["data-reasoning"] });
+        const reasoningObserver = new MutationObserver(() => {
+            const emotion = scene?.dataset.orbEmotion || "";
+
+            if (emotion !== lastEmotion) {
+                emotionFrom = displayedColors?.map((channels) => [...channels]);
+                sparkleFrom = displayedSparkles?.map((channels) => [...channels]);
+                emotionStarted = performance.now();
+                lastEmotion = emotion;
+            }
+
+            syncMotion();
+        });
+
+        if (scene) reasoningObserver.observe(scene, { attributes: true, attributeFilter: ["data-reasoning", "data-orb-emotion"] });
+
         window.addEventListener("resize", resize, { signal: listeners.signal });
 
         // Re-arm when zoom or moving between displays changes pixel density.

@@ -16,11 +16,11 @@ pub struct Task {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct TaskPartial {
     pub id: TaskId,
+    pub external_id: Option<String>,
     pub name: String,
     pub source: Source,
     #[serde(flatten)]
     pub status: TaskStatus,
-    pub external_id: Option<String>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }

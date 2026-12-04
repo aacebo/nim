@@ -3,7 +3,7 @@ mod create_annotation;
 mod delete;
 mod delete_annotation;
 mod find_annotation;
-mod find_annotation_by_label;
+mod find_annotation_by_content;
 mod find_annotations;
 mod find_by_chat_id;
 mod find_by_id;

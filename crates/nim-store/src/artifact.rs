@@ -32,8 +32,7 @@ impl<'a> ArtifactStorage<'a> {
                 SELECT array_agg(
                     jsonb_build_object(
                         'id', artifact_annotations.id,
-                        'label', artifact_annotations.label,
-                        'text', artifact_annotations.text,
+                        'content', artifact_annotations.content,
                         'spans', artifact_annotations.spans,
                         'confidence', artifact_annotations.confidence
                     ) ORDER BY artifact_annotations.created_at, artifact_annotations.id
@@ -76,8 +75,7 @@ impl<'a> ArtifactStorage<'a> {
                 SELECT array_agg(
                     jsonb_build_object(
                         'id', artifact_annotations.id,
-                        'label', artifact_annotations.label,
-                        'text', artifact_annotations.text,
+                        'content', artifact_annotations.content,
                         'spans', artifact_annotations.spans,
                         'confidence', artifact_annotations.confidence
                     ) ORDER BY artifact_annotations.created_at, artifact_annotations.id
@@ -131,8 +129,7 @@ impl<'a> ArtifactStorage<'a> {
                 SELECT array_agg(
                     jsonb_build_object(
                         'id', artifact_annotations.id,
-                        'label', artifact_annotations.label,
-                        'text', artifact_annotations.text,
+                        'content', artifact_annotations.content,
                         'spans', artifact_annotations.spans,
                         'confidence', artifact_annotations.confidence
                     ) ORDER BY artifact_annotations.created_at, artifact_annotations.id
@@ -172,8 +169,7 @@ impl<'a> ArtifactStorage<'a> {
                 SELECT array_agg(
                     jsonb_build_object(
                         'id', artifact_annotations.id,
-                        'label', artifact_annotations.label,
-                        'text', artifact_annotations.text,
+                        'content', artifact_annotations.content,
                         'spans', artifact_annotations.spans,
                         'confidence', artifact_annotations.confidence
                     ) ORDER BY artifact_annotations.created_at, artifact_annotations.id
@@ -418,8 +414,7 @@ impl<'a> ArtifactAnnotationStorage<'a> {
                 id,
                 version,
                 artifact_id,
-                label,
-                text,
+                content,
                 spans,
                 confidence,
                 embedding,
@@ -443,8 +438,7 @@ impl<'a> ArtifactAnnotationStorage<'a> {
                 id,
                 version,
                 artifact_id,
-                label,
-                text,
+                content,
                 spans,
                 confidence,
                 embedding,
@@ -460,34 +454,22 @@ impl<'a> ArtifactAnnotationStorage<'a> {
     }
 
     #[tracing::instrument(skip(self))]
-    pub async fn find_by_artifact_label(
+    pub async fn find_by_artifact_content(
         &self,
         artifact_id: uuid::Uuid,
-        label: String,
-        text: &str,
+        content: sqlx::types::JsonValue,
     ) -> Result<Option<types::ArtifactAnnotationRow>, sqlx::Error> {
         sqlx::query_as(
             r#"
-            SELECT
-                id,
-                version,
-                artifact_id,
-                label,
-                text,
-                spans,
-                confidence,
-                embedding,
-                created_at,
-                updated_at
+            SELECT id, version, artifact_id, content, spans, confidence, embedding, created_at, updated_at
             FROM artifact_annotations
-            WHERE artifact_id = $1
-            AND label = $2
-            AND text = $3
+            WHERE artifact_id = $1 AND content = $2
+            ORDER BY created_at, id
+            LIMIT 1
             "#,
         )
         .bind(artifact_id)
-        .bind(label)
-        .bind(text)
+        .bind(content)
         .fetch_optional(self.pool)
         .await
     }
@@ -499,8 +481,7 @@ impl<'a> ArtifactAnnotationStorage<'a> {
             INSERT INTO artifact_annotations (
                 id,
                 artifact_id,
-                label,
-                text,
+                content,
                 spans,
                 confidence,
                 embedding,
@@ -517,15 +498,13 @@ impl<'a> ArtifactAnnotationStorage<'a> {
                 $6,
                 $7,
                 $8,
-                $9,
-                $10
+                $9
             )
             RETURNING
                 id,
                 version,
                 artifact_id,
-                label,
-                text,
+                content,
                 spans,
                 confidence,
                 embedding,
@@ -535,8 +514,7 @@ impl<'a> ArtifactAnnotationStorage<'a> {
         )
         .bind(value.id)
         .bind(value.artifact_id)
-        .bind(value.label)
-        .bind(value.text)
+        .bind(value.content)
         .bind(value.spans)
         .bind(value.confidence)
         .bind(value.embedding)
@@ -554,19 +532,17 @@ impl<'a> ArtifactAnnotationStorage<'a> {
             UPDATE artifact_annotations
             SET
                 version = version + 1,
-                label = $2,
-                text = $3,
-                spans = $4,
-                confidence = $5,
-                embedding = $6,
-                updated_at = $7
-            WHERE id = $1 AND version = $8 AND artifact_id = $9
+                content = $2,
+                spans = $3,
+                confidence = $4,
+                embedding = $5,
+                updated_at = $6
+            WHERE id = $1 AND version = $7 AND artifact_id = $8
             RETURNING
                 id,
                 version,
                 artifact_id,
-                label,
-                text,
+                content,
                 spans,
                 confidence,
                 embedding,
@@ -575,8 +551,7 @@ impl<'a> ArtifactAnnotationStorage<'a> {
             "#,
         )
         .bind(value.id)
-        .bind(value.label)
-        .bind(value.text)
+        .bind(value.content)
         .bind(value.spans)
         .bind(value.confidence)
         .bind(value.embedding)

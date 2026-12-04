@@ -125,8 +125,123 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
     ctx.ack_progress().await?;
     ctx.services().artifacts().link(memory.id, signal.content.id).await?;
 
-    // Named entities: people, organizations, locations
+    let mut pending_annotations = Vec::new();
 
+    tracing::debug!("generating label categories...");
+
+    let categories = ctx
+        .runtime()
+        .pipelines()
+        .text()
+        .classify(
+            &[text.as_str()],
+            nim::runtime::TextClassifyOptions {
+                model: nim::ai::id("valhalla/distilbart-mnli-12-3")?,
+                mode: nim::ai::ClassifyMode::Whole,
+                groups: vec![
+                    nim::runtime::LabelGroup {
+                        labels: Some(vec![
+                            nim::state::ComplexityLabel::Low.as_classify_label().to_string(),
+                            nim::state::ComplexityLabel::High.as_classify_label().to_string(),
+                        ]),
+                        min_score: 0.7,
+                        hypothesis: Some(nim::state::ComplexityLabel::hypothesis().to_string()),
+                        ..Default::default()
+                    },
+                    nim::runtime::LabelGroup {
+                        labels: Some(vec![
+                            nim::state::DimensionLabel::Spatial.as_classify_label().to_string(),
+                            nim::state::DimensionLabel::Temporal.as_classify_label().to_string(),
+                        ]),
+                        min_score: 0.7,
+                        hypothesis: Some(nim::state::DimensionLabel::hypothesis().to_string()),
+                        ..Default::default()
+                    },
+                    nim::runtime::LabelGroup {
+                        labels: Some(vec![
+                            nim::state::EmotionLabel::Sad.as_classify_label().to_string(),
+                            nim::state::EmotionLabel::Angry.as_classify_label().to_string(),
+                            nim::state::EmotionLabel::Happy.as_classify_label().to_string(),
+                        ]),
+                        min_score: 0.7,
+                        hypothesis: Some(nim::state::EmotionLabel::hypothesis().to_string()),
+                        ..Default::default()
+                    },
+                    nim::runtime::LabelGroup {
+                        labels: Some(vec![
+                            nim::state::EntityLabel::Person.as_classify_label().to_string(),
+                            nim::state::EntityLabel::Organization.as_classify_label().to_string(),
+                            nim::state::EntityLabel::Animal.as_classify_label().to_string(),
+                            nim::state::EntityLabel::Place.as_classify_label().to_string(),
+                            nim::state::EntityLabel::Object.as_classify_label().to_string(),
+                        ]),
+                        min_score: 0.7,
+                        hypothesis: Some(nim::state::EntityLabel::hypothesis().to_string()),
+                        ..Default::default()
+                    },
+                    nim::runtime::LabelGroup {
+                        labels: Some(vec![
+                            nim::state::SentimentLabel::Negative.as_classify_label().to_string(),
+                            nim::state::SentimentLabel::Positive.as_classify_label().to_string(),
+                        ]),
+                        min_score: 0.7,
+                        hypothesis: Some(nim::state::SentimentLabel::hypothesis().to_string()),
+                        ..Default::default()
+                    },
+                ],
+            },
+        )
+        .await?;
+
+    ctx.ack_progress().await?;
+
+    let categories = categories.into_iter().flatten().collect::<Vec<_>>();
+
+    if !categories.is_empty() {
+        let embeddings = ctx
+            .runtime()
+            .pipelines()
+            .text()
+            .embed(
+                &[text.as_str()],
+                nim::runtime::TextEmbedOptions {
+                    embedding: nim::ai::EmbedOptions {
+                        mode: nim::ai::EmbedMode::Document,
+                        dimensions: Some(768),
+                        ..Default::default()
+                    },
+                    model: nim::ai::id("unsloth/embeddinggemma-300m")?,
+                },
+            )
+            .await?;
+
+        ctx.ack_progress().await?;
+
+        for category in categories {
+            let label = nim::state::Label::try_from_classify_label(&category.label)?;
+            let annotation_content = nim::state::AnnotationContent::Label { label };
+            let spans = category
+                .spans
+                .iter()
+                .filter_map(nim::ai::Span::as_offset)
+                .map(|v| nim::state::Span::Text {
+                    start: v.begin,
+                    end: v.end,
+                })
+                .collect::<Vec<_>>();
+
+            pending_annotations.push((
+                annotation_content,
+                spans,
+                category.score as f32,
+                embeddings.first().and_then(|a| a.vector.clone()),
+            ));
+
+            ctx.ack_progress().await?;
+        }
+    }
+
+    // Named entities: people, organizations, locations
     tracing::debug!("extracting entities...");
 
     let classifications = ctx
@@ -172,17 +287,64 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
 
     ctx.ack_progress().await?;
 
-    if !classifications.is_empty() {
-        let labels = classifications.iter().map(|a| a.label.to_snake_case()).collect::<Vec<_>>();
-        let labels = labels.iter().map(String::as_str).collect::<Vec<_>>();
+    let mut annotations: Vec<(nim::state::AnnotationContent, String, Vec<nim::state::Span>, f64)> = Vec::new();
 
-        tracing::debug!("generating label embeddings...");
+    for classification in classifications {
+        for span in &classification.spans {
+            let nim::ai::Span::Offset(offset) = span else {
+                continue;
+            };
+
+            let annotation_content = if classification.name == "entity" {
+                nim::state::AnnotationContent::Entity {
+                    name: span.text(text.as_bytes())?.to_string(),
+                }
+            } else {
+                nim::state::AnnotationContent::Keyword {
+                    keyword: classification.label.to_snake_case(),
+                }
+            };
+
+            let value = match &annotation_content {
+                nim::state::AnnotationContent::Entity { name } => name.as_str(),
+                nim::state::AnnotationContent::Keyword { keyword } => keyword.as_str(),
+                _ => unreachable!(),
+            };
+
+            let span = nim::state::Span::Text {
+                start: offset.begin,
+                end: offset.end,
+            };
+
+            if let Some((_, _, spans, score)) = annotations
+                .iter_mut()
+                .find(|(content, _, _, _)| *content == annotation_content)
+            {
+                if !spans.contains(&span) {
+                    spans.push(span);
+                }
+
+                *score = f64::max(*score, classification.score);
+            } else {
+                annotations.push((
+                    annotation_content.clone(),
+                    value.to_string(),
+                    vec![span],
+                    classification.score,
+                ));
+            }
+        }
+    }
+
+    if !annotations.is_empty() {
+        let values = annotations.iter().map(|(_, value, _, _)| value.as_str()).collect::<Vec<_>>();
+        tracing::debug!("generating annotation embeddings...");
         let embeddings = ctx
             .runtime()
             .pipelines()
             .text()
             .embed(
-                &labels,
+                &values,
                 nim::runtime::TextEmbedOptions {
                     embedding: nim::ai::EmbedOptions {
                         mode: nim::ai::EmbedMode::Document,
@@ -196,151 +358,112 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
 
         ctx.ack_progress().await?;
 
-        tracing::debug!("generating label categories...");
-        let label_classifications = ctx
-            .runtime()
-            .pipelines()
-            .text()
-            .classify(
-                &labels,
-                nim::runtime::TextClassifyOptions {
-                    model: nim::ai::id("valhalla/distilbart-mnli-12-3")?,
-                    mode: nim::ai::ClassifyMode::Whole,
-                    groups: vec![
-                        nim::runtime::LabelGroup {
-                            labels: Some(vec![
-                                nim::state::ComplexityLabel::Low.as_classify_label().to_string(),
-                                nim::state::ComplexityLabel::High.as_classify_label().to_string(),
-                            ]),
-                            min_score: 0.7,
-                            hypothesis: Some(nim::state::ComplexityLabel::hypothesis().to_string()),
-                            ..Default::default()
-                        },
-                        nim::runtime::LabelGroup {
-                            labels: Some(vec![
-                                nim::state::DimensionLabel::Spatial.as_classify_label().to_string(),
-                                nim::state::DimensionLabel::Temporal.as_classify_label().to_string(),
-                            ]),
-                            min_score: 0.7,
-                            hypothesis: Some(nim::state::DimensionLabel::hypothesis().to_string()),
-                            ..Default::default()
-                        },
-                        nim::runtime::LabelGroup {
-                            labels: Some(vec![
-                                nim::state::EmotionLabel::Sad.as_classify_label().to_string(),
-                                nim::state::EmotionLabel::Angry.as_classify_label().to_string(),
-                                nim::state::EmotionLabel::Happy.as_classify_label().to_string(),
-                            ]),
-                            min_score: 0.7,
-                            hypothesis: Some(nim::state::EmotionLabel::hypothesis().to_string()),
-                            ..Default::default()
-                        },
-                        nim::runtime::LabelGroup {
-                            labels: Some(vec![
-                                nim::state::EntityLabel::Person.as_classify_label().to_string(),
-                                nim::state::EntityLabel::Organization.as_classify_label().to_string(),
-                                nim::state::EntityLabel::Animal.as_classify_label().to_string(),
-                                nim::state::EntityLabel::Place.as_classify_label().to_string(),
-                                nim::state::EntityLabel::Object.as_classify_label().to_string(),
-                            ]),
-                            min_score: 0.7,
-                            hypothesis: Some(nim::state::EntityLabel::hypothesis().to_string()),
-                            ..Default::default()
-                        },
-                        nim::runtime::LabelGroup {
-                            labels: Some(vec![
-                                nim::state::SentimentLabel::Negative.as_classify_label().to_string(),
-                                nim::state::SentimentLabel::Positive.as_classify_label().to_string(),
-                            ]),
-                            min_score: 0.7,
-                            hypothesis: Some(nim::state::SentimentLabel::hypothesis().to_string()),
-                            ..Default::default()
-                        },
-                    ],
-                },
-            )
+        for (i, (annotation_content, _, spans, score)) in annotations.into_iter().enumerate() {
+            pending_annotations.push((
+                annotation_content,
+                spans,
+                score as f32,
+                embeddings.get(i).and_then(|a| a.vector.clone()),
+            ));
+
+            ctx.ack_progress().await?;
+        }
+    }
+
+    let mut merged: Vec<(nim::state::AnnotationContent, Vec<nim::state::Span>, f32, Option<Vec<f32>>)> = Vec::new();
+
+    for (content, spans, confidence, embedding) in pending_annotations {
+        if let Some((_, existing_spans, existing_confidence, existing_embedding)) =
+            merged.iter_mut().find(|(existing, _, _, _)| *existing == content)
+        {
+            for span in spans {
+                if !existing_spans.contains(&span) {
+                    existing_spans.push(span);
+                }
+            }
+
+            if confidence > *existing_confidence {
+                *existing_confidence = confidence;
+                *existing_embedding = embedding;
+            }
+        } else {
+            let mut unique_spans = Vec::new();
+
+            for span in spans {
+                if !unique_spans.contains(&span) {
+                    unique_spans.push(span);
+                }
+            }
+
+            merged.push((content, unique_spans, confidence, embedding));
+        }
+    }
+
+    for (content, spans, confidence, embedding) in merged {
+        let existing = ctx
+            .services()
+            .artifacts()
+            .find_annotation_by_content(signal.content.id, &content)
             .await?;
 
-        ctx.ack_progress().await?;
+        if let Some(existing) = existing {
+            let mut merged_spans = existing.spans.clone();
 
-        for (i, (classification, categories)) in classifications.iter().zip(&label_classifications).enumerate() {
-            for category in categories {
-                let label = nim::state::Label::try_from_classify_label(&category.label)?;
-                let existing = ctx
-                    .services()
-                    .artifacts()
-                    .find_annotation_by_label(signal.content.id, label, labels[i])
-                    .await?;
-
-                if let Some(existing) = &existing
-                    && existing.confidence as f64 >= classification.score
-                {
-                    continue;
+            for span in spans {
+                if !merged_spans.contains(&span) {
+                    merged_spans.push(span);
                 }
-
-                tracing::debug!("creating annotation [{label}] -> {}", classification.score);
-                let spans = classification
-                    .spans
-                    .iter()
-                    .filter_map(nim::ai::Span::as_offset)
-                    .map(|v| nim::state::Span::Text {
-                        start: v.begin,
-                        end: v.end,
-                    })
-                    .collect::<Vec<_>>();
-
-                if let Some(existing) = &existing {
-                    ctx.services()
-                        .artifacts()
-                        .update_annotation(
-                            signal.content.id,
-                            existing.id,
-                            nim::state::ArtifactAnnotationUpdate {
-                                label: Some(label),
-                                text: Some(labels[i].to_string()),
-                                spans: Some(spans.clone()),
-                                embedding: embeddings.get(i).and_then(|a| a.vector.clone()),
-                                confidence: Some(classification.score as f32),
-                            },
-                        )
-                        .await?;
-                } else {
-                    ctx.services()
-                        .artifacts()
-                        .create_annotation(
-                            signal.content.id,
-                            nim::state::ArtifactAnnotationCreate {
-                                label,
-                                text: labels[i].to_string(),
-                                spans: &spans,
-                                embedding: embeddings.get(i).and_then(|a| a.vector.as_deref()),
-                                confidence: classification.score as f32,
-                            },
-                        )
-                        .await?;
-                }
-
-                ctx.ack_progress().await?;
             }
+
+            let higher_confidence = confidence > existing.confidence;
+
+            if merged_spans != existing.spans || higher_confidence {
+                ctx.services()
+                    .artifacts()
+                    .update_annotation(
+                        signal.content.id,
+                        existing.id,
+                        nim::state::ArtifactAnnotationUpdate {
+                            spans: Some(merged_spans),
+                            confidence: higher_confidence.then_some(confidence),
+                            embedding: if higher_confidence { embedding } else { None },
+                            ..Default::default()
+                        },
+                    )
+                    .await?;
+            }
+        } else {
+            ctx.services()
+                .artifacts()
+                .create_annotation(
+                    signal.content.id,
+                    nim::state::ArtifactAnnotationCreate {
+                        content,
+                        spans: &spans,
+                        confidence,
+                        embedding: embedding.as_deref(),
+                    },
+                )
+                .await?;
         }
 
-        // Calculate Memory Confidence
-
-        let annotations = ctx.services().artifacts().find_annotations(signal.content.id).await?;
-        let confidence = annotations.iter().map(|a| a.confidence).max_by(f32::total_cmp);
-
-        memory = ctx
-            .services()
-            .memories()
-            .update(
-                memory.id,
-                nim::state::MemoryUpdate {
-                    confidence,
-                    ..Default::default()
-                },
-            )
-            .await?;
+        ctx.ack_progress().await?;
     }
+
+    let annotations = ctx.services().artifacts().find_annotations(signal.content.id).await?;
+    let confidence = annotations.iter().map(|a| a.confidence).max_by(f32::total_cmp);
+
+    memory = ctx
+        .services()
+        .memories()
+        .update(
+            memory.id,
+            nim::state::MemoryUpdate {
+                confidence,
+                ..Default::default()
+            },
+        )
+        .await?;
 
     let artifact = ctx.services().artifacts().find_by_id(artifact.id).await?;
     ctx.signals().publish(format!("nim.memory.{subject}"), memory).await?;

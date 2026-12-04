@@ -25,13 +25,14 @@ CREATE TABLE IF NOT EXISTS artifact_annotations (
     id              UUID            PRIMARY KEY,
     version         INT             NOT NULL DEFAULT 0,
     artifact_id     UUID            NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
-    label           TEXT            NOT NULL,
-    text            TEXT            NOT NULL,
+    content         JSONB           NOT NULL,
     spans           JSONB           NOT NULL,
     confidence      REAL            NOT NULL,
     embedding       VECTOR(768),
     created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+    updated_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+
+    UNIQUE (artifact_id, content)
 );
 
 CREATE INDEX IF NOT EXISTS artifact_annotations_embedding_idx

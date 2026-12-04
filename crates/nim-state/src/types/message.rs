@@ -1,4 +1,4 @@
-use crate::{AnnotationId, AnnotationPartial, ArtifactPartial, ChatId, Embedding, Label, Span, TaskPartial, Version};
+use crate::{AnnotationContent, AnnotationId, AnnotationPartial, ArtifactPartial, ChatId, Embedding, Span, TaskPartial, Version};
 use nim_chat::ChatMessage;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -121,8 +121,8 @@ pub struct MessageAnnotation {
     pub id: AnnotationId,
     pub version: Version,
     pub message_id: MessageId,
-    pub label: Label,
-    pub text: String,
+    #[serde(flatten)]
+    pub content: AnnotationContent,
     pub spans: Vec<Span>,
     pub confidence: f32,
     #[serde(skip)]
@@ -139,8 +139,7 @@ impl TryFrom<nim_store::MessageAnnotationRow> for MessageAnnotation {
             id: value.id.into(),
             version: value.version.into(),
             message_id: value.message_id.into(),
-            label: value.label.parse()?,
-            text: value.text,
+            content: serde_json::from_value(value.content)?,
             spans: serde_json::from_value(value.spans)?,
             confidence: value.confidence,
             embedding: value.embedding.map(Into::into),

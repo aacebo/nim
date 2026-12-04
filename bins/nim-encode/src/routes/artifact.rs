@@ -43,12 +43,15 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Arti
                 0.0
             };
 
-            confidence * a.label.label_multiplier()
+            confidence
+                * match &a.content {
+                    nim::state::AnnotationContent::Label { label } => label.label_multiplier(),
+                    _ => 0.0,
+                }
         })
         .fold(0.0_f32, f32::max);
 
     let initial_strength = 1.0 + 6.0 * salience.clamp(0.0, 1.0);
-
     let artifact = ctx
         .services()
         .artifacts()

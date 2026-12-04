@@ -150,8 +150,7 @@ impl<'a> SearchStorage<'a> {
                 SELECT array_agg(
                     jsonb_build_object(
                         'id', message_annotations.id,
-                        'label', message_annotations.label,
-                        'text', message_annotations.text,
+                        'content', message_annotations.content,
                         'spans', message_annotations.spans,
                         'confidence', message_annotations.confidence
                     ) ORDER BY message_annotations.created_at, message_annotations.id
@@ -191,8 +190,7 @@ impl<'a> SearchStorage<'a> {
                 SELECT array_agg(
                     jsonb_build_object(
                         'id', artifact_annotations.id,
-                        'label', artifact_annotations.label,
-                        'text', artifact_annotations.text,
+                        'content', artifact_annotations.content,
                         'spans', artifact_annotations.spans,
                         'confidence', artifact_annotations.confidence
                     ) ORDER BY artifact_annotations.created_at, artifact_annotations.id
@@ -244,8 +242,7 @@ impl<'a> SearchStorage<'a> {
                     SELECT array_agg(
                         jsonb_build_object(
                             'id', artifact_annotations.id,
-                            'label', artifact_annotations.label,
-                            'text', artifact_annotations.text,
+                            'content', artifact_annotations.content,
                             'spans', artifact_annotations.spans,
                             'confidence', artifact_annotations.confidence
                         ) ORDER BY artifact_annotations.created_at, artifact_annotations.id
@@ -304,8 +301,7 @@ impl<'a> SearchStorage<'a> {
                     SELECT array_agg(
                         jsonb_build_object(
                             'id', message_annotations.id,
-                            'label', message_annotations.label,
-                            'text', message_annotations.text,
+                            'content', message_annotations.content,
                             'spans', message_annotations.spans,
                             'confidence', message_annotations.confidence
                         ) ORDER BY message_annotations.created_at, message_annotations.id

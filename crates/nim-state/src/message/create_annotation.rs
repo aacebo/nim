@@ -1,11 +1,10 @@
 use nim_store::MessageAnnotationRow;
 
-use crate::{Label, MessageAnnotation, MessageId, MessageService, Span};
+use crate::{AnnotationContent, MessageAnnotation, MessageId, MessageService, Span};
 
 #[derive(Debug)]
 pub struct MessageAnnotationCreate<'a> {
-    pub label: Label,
-    pub text: String,
+    pub content: AnnotationContent,
     pub spans: &'a [Span],
     pub confidence: f32,
     pub embedding: Option<&'a [f32]>,
@@ -26,8 +25,7 @@ impl<'a> MessageService<'a> {
                 id: uuid::Uuid::now_v7(),
                 version: 0,
                 message_id: message_id.into(),
-                label: value.label.to_string(),
-                text: value.text,
+                content: serde_json::to_value(value.content)?,
                 spans: serde_json::to_value(value.spans)?,
                 confidence: value.confidence,
                 embedding: value.embedding.map(|v| v.to_vec().into()),

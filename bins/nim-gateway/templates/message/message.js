@@ -8,6 +8,45 @@ customElements.define("nim-message", class extends HTMLElement {
         this.tasks = this.message.tasks || [];
         this.append(template.content.cloneNode(true));
         this.dialog = this.querySelector("dialog");
+        const usage = this.message.content?.usage;
+        const count = (value) => Number.isSafeInteger(value) && value >= 0;
+        const rate = Number.isFinite(usage?.tokens_per_second) && usage.tokens_per_second >= 0;
+        const statistics = [];
+
+        if (count(usage?.input_tokens)) statistics.push(["Input", `${usage.input_tokens.toLocaleString()} in`, '<path d="M12 3v12m-4-4 4 4 4-4M5 17v3h14v-3"></path>']);
+        if (count(usage?.output_tokens)) statistics.push(["Output", `${usage.output_tokens.toLocaleString()} out`, '<path d="M12 16V4m-4 4 4-4 4 4M5 17v3h14v-3"></path>']);
+        if (count(usage?.total_tokens)) statistics.push(["Total tokens", `${usage.total_tokens.toLocaleString()} tokens`, '<path d="M4 7h16M4 12h16M4 17h16"></path>']);
+        if (rate) statistics.push(["Speed", `${usage.tokens_per_second.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} tok/s`, '<path d="m13 2-9 12h7l-1 8 10-12h-7z"></path>']);
+        if (count(usage?.output_tokens) && rate && usage.tokens_per_second > 0) {
+            const seconds = usage.output_tokens / usage.tokens_per_second;
+
+            if (Number.isFinite(seconds)) statistics.push(["Estimated generation time", `~${seconds.toLocaleString(undefined, { maximumFractionDigits: 2 })}s`, '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path>']);
+        }
+
+        if (statistics.length) {
+            const list = document.createElement("dl");
+            list.className = "message-view-usage";
+
+            for (const [label, value, icon] of statistics) {
+                const item = document.createElement("div");
+                const key = document.createElement("dt");
+                const detail = document.createElement("dd");
+                const symbol = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+                symbol.setAttribute("viewBox", "0 0 24 24");
+                symbol.setAttribute("aria-hidden", "true");
+                symbol.innerHTML = icon;
+                key.textContent = label;
+                detail.textContent = value;
+                item.title = label;
+                if (label === "Speed") item.className = "message-view-usage-speed";
+                item.append(symbol, key, detail);
+                list.append(item);
+            }
+
+            this.querySelector(".message-view-header").append(list);
+            this.dialog.classList.add("has-usage");
+        }
+
         this.querySelector("[data-close]")?.addEventListener("click", () => this.dialog.close());
         const tabs = [...this.querySelectorAll("[data-tab]")];
         tabs.forEach((button) => {
@@ -204,8 +243,10 @@ customElements.define("nim-message", class extends HTMLElement {
             const label = document.createElement("span");
             const text = document.createElement("span");
             const value = document.createElement("span");
-            label.textContent = this.label(annotation.label);
-            text.textContent = annotation.text;
+            label.className = "message-annotation-label";
+            text.className = "message-annotation-text";
+            label.textContent = this.label(annotation.type);
+            text.textContent = annotation.label ?? annotation.name ?? annotation.keyword;
             value.textContent = this.percent(annotation.confidence);
             line.append(label, text, value);
             const progress = document.createElement("div");

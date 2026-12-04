@@ -40,7 +40,7 @@ customElements.define("nim-chat", class extends HTMLElement {
 
         const signalDecoder = new TextDecoder();
         const historyLimit = 100;
-        const reasoningBackground = "radial-gradient(ellipse var(--orb-hue-inner-x, 50vmax) var(--orb-hue-inner-y, 50vmax) at var(--orb-center-x, 50%) var(--orb-center-y, 50%), rgb(15 58 126 / 42%), transparent), #02070f";
+        const reasoningBackground = "radial-gradient(ellipse var(--orb-hue-inner-x, 50vmax) var(--orb-hue-inner-y, 50vmax) at var(--orb-center-x, 50%) var(--orb-center-y, 50%), var(--orb-reasoning-color, rgb(15 58 126 / 42%)), transparent), #02070f";
         let reasoningOverlay = orbScene.querySelector("#reasoning-background");
 
         if (!reasoningOverlay) {
@@ -68,6 +68,7 @@ customElements.define("nim-chat", class extends HTMLElement {
         let pendingMessageEvents = [];
         const streamingResponses = new Map();
         const completedResponses = new Set();
+        const incomingResponses = new Set();
         let streamFrame;
         let orbCenterFrame;
         const drawerPreferenceKey = "nim.chat.drawer-open";
@@ -206,7 +207,12 @@ customElements.define("nim-chat", class extends HTMLElement {
         void loadChatList();
 
         function updateTranscriptInset() {
+            const scroll = host.querySelector(".chat-scroll");
+            const atBottom = scroll && scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 2;
+
             actionView?.style.setProperty("--chat-composer-height", `${Math.ceil(actionPanel.getBoundingClientRect().height)}px`);
+
+            if (atBottom) scroll.scrollTop = scroll.scrollHeight - scroll.clientHeight;
         }
 
         const composerObserver = new ResizeObserver(updateTranscriptInset);
@@ -236,7 +242,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             document.getElementById("message-template")?.remove();
             document.querySelector("nim-message")?.remove();
             document.body.append(template);
-            await Promise.all([loadAsset("message/message.css?v=47", "css"), loadAsset("message/message.js?v=32", "js")]);
+            await Promise.all([loadAsset("message/message.css?v=49", "css"), loadAsset("message/message.js?v=35", "js")]);
             const view = document.createElement("nim-message");
             document.body.append(view);
             view.open(trigger);
@@ -343,7 +349,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             return true;
         }
 
-        function mergeChatMessage(message) {
+        function mergeChatMessage(message, annotationsComplete = false) {
             if (!chatId || message?.chat_id !== chatId || typeof message.id !== "string"
                 || typeof message.created_at !== "string" || !Number.isInteger(message.version)) {
                 return false;
@@ -355,6 +361,12 @@ customElements.define("nim-chat", class extends HTMLElement {
             for (const task of message.tasks || []) tasksChanged = mergeMessageTask(message.id, task) || tasksChanged;
 
             if (previous && previous.version >= message.version) {
+                if (annotationsComplete && previous.version === message.version && message.content?.role === "agent"
+                    && Array.isArray(message.annotations) && JSON.stringify(previous.annotations) !== JSON.stringify(message.annotations)) {
+                    chatMessages.set(message.id, { ...previous, annotations: message.annotations });
+                    return true;
+                }
+
                 return tasksChanged;
             }
 
@@ -474,12 +486,13 @@ customElements.define("nim-chat", class extends HTMLElement {
 
                 if (awaitingResponse && !activity?.messageId
                     && (signal?.subject?.startsWith("nim.message.response.")
-                        || signal?.subject === "nim.message.created" && signal.content?.content?.role === "agent")) {
+                        || ["nim.message.created", "nim.message.interpretation.completed"].includes(signal?.subject)
+                            && signal.content?.content?.role === "agent")) {
                     pendingMessageEvents.push(signal);
                     return;
                 }
 
-                handleMessageEvent(signal);
+                handleMessageEvent(signal, true);
             } catch {
                 return;
             }
@@ -487,11 +500,23 @@ customElements.define("nim-chat", class extends HTMLElement {
 
         for (const event of socket.activeResponses.values()) handleMessageEvent(event);
 
-        function handleMessageEvent(signal) {
+        function handleMessageEvent(signal, live = false) {
             const subject = signal?.subject;
             const message = signal?.content;
             const started = subject === "nim.message.response.started";
             const completed = subject === "nim.message.response.completed";
+
+            if (live && message?.chat_id === chatId && message?.content?.role === "agent" && message.id) {
+                if (subject === "nim.message.created" || completed) incomingResponses.add(message.id);
+
+                if (incomingResponses.has(message.id) && ["nim.message.created", "nim.message.updated", "nim.message.interpretation.completed", "nim.message.response.completed"].includes(subject)) {
+                    const emotions = [...new Set((message.annotations || [])
+                        .filter((annotation) => annotation.type === "label" && ["angry", "sad", "happy"].includes(annotation.label))
+                        .map((annotation) => annotation.label))];
+
+                    if (emotions.length) orbScene.dataset.orbEmotion = emotions.join(",");
+                }
+            }
 
             if (started && message?.chat_id === chatId && message.reply_to_id && !awaitingResponse) {
                 setAwaitingResponse(true);
@@ -561,7 +586,7 @@ customElements.define("nim-chat", class extends HTMLElement {
                 && activity?.messageId && message?.reply_to_id === activity.messageId;
             const messageEvent = ["nim.message.created", "nim.message.updated", "nim.message.interpretation.completed",
                 "nim.message.response.started", "nim.message.response.completed"].includes(subject);
-            const changed = messageEvent && mergeChatMessage(message);
+            const changed = messageEvent && mergeChatMessage(message, subject === "nim.message.interpretation.completed");
 
             if (matchesActivity) {
                 if (awaitingResponse) setAwaitingResponse(false);
@@ -806,7 +831,8 @@ customElements.define("nim-chat", class extends HTMLElement {
 
                 const pending = pendingMessageEvents;
                 pendingMessageEvents = [];
-                for (const event of pending) handleMessageEvent(event);
+
+                for (const event of pending) handleMessageEvent(event, true);
 
                 host.querySelector("nim-chat-transcript").scrollToBottom = true;
                 renderChatTranscript();

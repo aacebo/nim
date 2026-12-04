@@ -3,6 +3,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         super();
         this.scrollPosition = 0;
         this.scrollToBottom = false;
+        this.pinnedToBottom = true;
         this.scrollFrame = 0;
         this.programmaticScroll = null;
         this.restoringScroll = false;
@@ -15,6 +16,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         this.expandedSummaries = new Set();
         this.renderedMessages = new WeakMap();
         this.widgets = new Map();
+        this.emotionPopover = null;
 
         this.addEventListener("scroll", (event) => {
             const scroll = event.target;
@@ -23,20 +25,47 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             this.scrollPosition = scroll.scrollTop;
             const programmatic = this.programmaticScroll !== null && Math.abs(scroll.scrollTop - this.programmaticScroll) < 1;
             this.programmaticScroll = null;
+
+            if (!programmatic && !this.restoringScroll) {
+                this.pinnedToBottom = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 32;
+            }
+
             if (!programmatic && !this.restoringScroll && !this.disclosures.size) {
                 cancelAnimationFrame(this.scrollFrame);
             }
-            scroll.classList.toggle("has-earlier-messages", scroll.scrollTop > 0);
+            this.syncScrollFades(scroll);
             if (scroll.scrollTop < 16) this.dispatchEvent(new CustomEvent("nim-chat-history", { bubbles: true }));
         }, true);
         this.resizeObserver = new ResizeObserver(() => {
             this.fitScrollViewport();
+
+            if (this.pinnedToBottom) this.scheduleScroll();
         });
     }
 
     connectedCallback() {
         const chatTranscript = this.querySelector("#chat-transcript");
         const chatMessageList = this.querySelector("#chat-messages");
+        let scrollAnchor = this.querySelector("#chat-scroll-anchor");
+
+        if (chatTranscript && !scrollAnchor) {
+            scrollAnchor = document.createElement("button");
+            scrollAnchor.id = "chat-scroll-anchor";
+            scrollAnchor.type = "button";
+            scrollAnchor.hidden = true;
+            scrollAnchor.setAttribute("aria-label", "Jump to latest message");
+            scrollAnchor.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v14m-6-6 6 6 6-6"></path></svg><span>Jump to latest</span>';
+            chatTranscript.append(scrollAnchor);
+        }
+
+        if (scrollAnchor) {
+            scrollAnchor.onclick = () => {
+                this.pinnedToBottom = true;
+                this.scrollToBottom = true;
+                this.scheduleScroll();
+            };
+        }
+
         if (chatTranscript) this.resizeObserver.observe(chatTranscript);
         if (chatMessageList) this.resizeObserver.observe(chatMessageList);
     }
@@ -44,6 +73,88 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
     disconnectedCallback() {
         this.resizeObserver.disconnect();
         cancelAnimationFrame(this.scrollFrame);
+        this.closeEmotionPopover();
+    }
+
+    closeEmotionPopover() {
+        const popover = this.emotionPopover;
+        if (!popover) return;
+
+        popover.listeners.abort();
+        popover.panel.remove();
+        clearTimeout(popover.hideTimer);
+        popover.trigger.removeAttribute("aria-describedby");
+        this.emotionPopover = null;
+    }
+
+    openEmotionPopover(trigger, emotions) {
+        if (this.emotionPopover?.trigger === trigger) return;
+
+        this.closeEmotionPopover();
+        const panel = document.createElement("div");
+        const list = document.createElement("dl");
+        const listeners = new AbortController();
+
+        panel.className = "chat-emotion-popover";
+        panel.id = `chat-emotion-${trigger.dataset.emotionId}`;
+        panel.setAttribute("role", "tooltip");
+
+        for (const emotion of emotions) {
+            const item = document.createElement("div");
+            const name = document.createElement("dt");
+            const confidence = document.createElement("dd");
+
+            name.textContent = emotion.label.charAt(0).toUpperCase() + emotion.label.slice(1);
+            confidence.textContent = Number.isFinite(emotion.confidence) ? `${Math.round(emotion.confidence * 100)}%` : "—";
+            item.append(name, confidence);
+            list.append(item);
+        }
+
+        panel.append(list);
+        document.body.append(panel);
+        trigger.setAttribute("aria-describedby", panel.id);
+        const popover = { panel, trigger, listeners, hideTimer: null };
+        this.emotionPopover = popover;
+
+        const cancelHide = () => clearTimeout(popover.hideTimer);
+        const scheduleHide = () => {
+            cancelHide();
+            popover.hideTimer = setTimeout(() => {
+                if (!trigger.matches(":hover") && !panel.matches(":hover") && !trigger.matches(":focus-visible")) this.closeEmotionPopover();
+            }, 150);
+        };
+
+        const position = () => {
+            if (!trigger.isConnected) {
+                this.closeEmotionPopover();
+                return;
+            }
+
+            const bounds = trigger.getBoundingClientRect();
+            const width = panel.offsetWidth;
+            const height = panel.offsetHeight;
+            const left = Math.max(8, Math.min(bounds.left, window.innerWidth - width - 8));
+            const above = bounds.top - height - 8;
+            const top = above >= 8 ? above : Math.min(bounds.bottom + 8, window.innerHeight - height - 8);
+            panel.classList.toggle("is-below", above < 8);
+            panel.style.left = `${left}px`;
+            panel.style.top = `${Math.max(8, top)}px`;
+        };
+
+        position();
+        trigger.addEventListener("pointerenter", cancelHide, { signal: listeners.signal });
+        trigger.addEventListener("pointerleave", scheduleHide, { signal: listeners.signal });
+        trigger.addEventListener("blur", scheduleHide, { signal: listeners.signal });
+        panel.addEventListener("pointerenter", cancelHide, { signal: listeners.signal });
+        panel.addEventListener("pointerleave", scheduleHide, { signal: listeners.signal });
+        document.addEventListener("keydown", (event) => {
+            if (event.key === "Escape") {
+                event.preventDefault();
+                this.closeEmotionPopover();
+            }
+        }, { signal: listeners.signal });
+        document.addEventListener("scroll", position, { capture: true, signal: listeners.signal });
+        window.addEventListener("resize", position, { signal: listeners.signal });
     }
 
     scheduleScroll(anchor = null) {
@@ -57,8 +168,9 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             }
 
             this.fitScrollViewport();
-            if (this.scrollToBottom) {
+            if (this.scrollToBottom || this.pinnedToBottom) {
                 this.scrollToBottom = false;
+                this.pinnedToBottom = true;
                 this.programmaticScroll = Math.max(0, scroll.scrollHeight - scroll.clientHeight);
                 scroll.scrollTop = this.programmaticScroll;
             } else if (anchor && this.rows.has(anchor.key)) {
@@ -72,10 +184,18 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             }
 
             this.scrollPosition = scroll.scrollTop;
-            scroll.classList.toggle("has-earlier-messages", scroll.scrollTop > 0);
+            this.syncScrollFades(scroll);
             this.restoringScroll = false;
             this.scrollFrame = 0;
         });
+    }
+
+    syncScrollFades(scroll) {
+        scroll.classList.toggle("has-earlier-messages", scroll.scrollTop > 0);
+        scroll.classList.toggle("has-later-messages", scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop > 2);
+        const anchor = this.querySelector("#chat-scroll-anchor");
+
+        if (anchor) anchor.hidden = this.pinnedToBottom;
     }
 
     fitScrollViewport() {
@@ -86,6 +206,8 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         const height = Math.max(0, chatTranscript.getBoundingClientRect().height - chatHistoryStatus.getBoundingClientRect().height);
         const value = `${height}px`;
         if (chatScroll.style.height !== value) chatScroll.style.height = value;
+
+        this.syncScrollFades(chatScroll);
     }
 
     messageText(content) {
@@ -173,15 +295,26 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
     }
 
     animateDisclosure(details, panel, open) {
+        const scroll = this.querySelector(".chat-scroll");
         const height = details.open ? panel.getBoundingClientRect().height : 0;
         for (const animation of panel.getAnimations()) animation.cancel();
         this.disclosures.delete(panel);
         cancelAnimationFrame(this.scrollFrame);
         this.restoringScroll = false;
+        this.pinnedToBottom = false;
+        this.scrollToBottom = false;
+
+        const syncScroll = () => {
+            if (!scroll) return;
+
+            this.pinnedToBottom = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 2;
+            this.syncScrollFades(scroll);
+        };
 
         if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
             details.open = open;
             details.classList.remove("is-collapsing");
+            syncScroll();
             return;
         }
 
@@ -196,6 +329,8 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             details.open = open;
             details.classList.remove("is-collapsing");
             this.disclosures.delete(panel);
+            syncScroll();
+
             if (!this.disclosures.size && this.pendingRender) {
                 const options = this.pendingRender;
                 this.pendingRender = null;
@@ -516,13 +651,14 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         const focusedSummary = document.activeElement?.dataset.summaryId;
 
         const scrollTop = chatScroll.getBoundingClientRect().top;
-        const visibleRow = !wasHidden && !this.scrollToBottom
+        const visibleRow = !wasHidden && !this.scrollToBottom && !this.pinnedToBottom
             ? [...chatMessageList.children].find((row) => row.getBoundingClientRect().bottom > scrollTop) : null;
         const anchor = visibleRow ? { key: visibleRow.dataset.rowKey, top: visibleRow.getBoundingClientRect().top } : null;
 
         chatTranscript.hidden = !open || chatMessages.size === 0 && !activity;
 
         if (chatTranscript.hidden) {
+            this.closeEmotionPopover();
             return;
         }
 
@@ -658,6 +794,32 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             inspect.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="5.8"></circle><path d="m15.2 15.2 4.3 4.3"></path></svg>';
             inspect.addEventListener("click", () => this.dispatchEvent(new CustomEvent("nim-message-inspect", { bubbles: true, detail: { id: message.id, trigger: inspect } })));
             actions.append(copy, inspect);
+
+            const emotions = message.content?.role === "agent" && Array.isArray(message.annotations)
+                ? message.annotations.filter((annotation) => annotation.type === "label" && ["sad", "angry", "happy"].includes(annotation.label))
+                : [];
+            const distinctEmotions = [...new Set(emotions.map((emotion) => emotion.label))];
+
+            if (distinctEmotions.length) {
+                const emotion = document.createElement("button");
+                const face = distinctEmotions.length > 1 ? "neutral" : distinctEmotions[0];
+                const mouths = { sad: "M8 16q4-4 8 0", angry: "M8 16q4-3 8 0", happy: "M8 13q4 6 8 0", neutral: "M8 15h8" };
+                const eyes = face === "angry" ? "M7 8l3 1M17 8l-3 1M9 10h.01M15 10h.01" : "M9 9h.01M15 9h.01";
+
+                emotion.type = "button";
+                emotion.className = "chat-message-emotion";
+                emotion.dataset.emotionId = message.id;
+                emotion.setAttribute("aria-label", "Message emotions");
+                emotion.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="${eyes} ${mouths[face]}"></path></svg>`;
+                emotion.addEventListener("pointerenter", (event) => {
+                    if (event.pointerType !== "touch") this.openEmotionPopover(emotion, emotions);
+                });
+                emotion.addEventListener("focus", () => {
+                    if (emotion.matches(":focus-visible")) this.openEmotionPopover(emotion, emotions);
+                });
+                actions.append(emotion);
+            }
+
             metadata.append(timestamp, actions);
             const parts = Array.isArray(messageContent) ? messageContent : [messageContent];
             const hasWidgets = parts.some((part) => part?.type === "widget");
@@ -696,32 +858,39 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             if (message.content?.role === "agent" && message.stream_tool === undefined
                 && !(activity?.active && activity.messageId === message.reply_to_id)
                 && typeof message.summary === "string" && message.summary.trim() && Array.from(visibleText).length >= 600) {
+                const details = document.createElement("details");
+                const summary = document.createElement("summary");
+                const panel = document.createElement("div");
                 const section = document.createElement("section");
                 const label = document.createElement("strong");
                 const text = document.createElement("p");
                 const button = document.createElement("button");
+                details.className = "chat-message-summary-details";
+                details.open = this.expandedSummaries.has(message.id);
+                panel.className = "chat-message-summary-panel";
                 section.className = "chat-message-summary";
                 section.id = `chat-message-summary-${message.id}`;
-                section.hidden = !this.expandedSummaries.has(message.id);
                 label.textContent = "Summary";
                 text.textContent = message.summary;
                 section.append(label, text);
+                panel.append(section);
+                details.append(summary, panel);
                 button.type = "button";
                 button.dataset.summaryId = message.id;
-                button.setAttribute("aria-label", section.hidden ? "Show message summary" : "Hide message summary");
+                button.setAttribute("aria-label", details.open ? "Hide message summary" : "Show message summary");
                 button.setAttribute("aria-controls", section.id);
-                button.setAttribute("aria-expanded", String(!section.hidden));
+                button.setAttribute("aria-expanded", String(details.open));
                 button.title = "Message summary";
                 button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M5 9h14M5 13h9M5 17h7"></path><path d="m16 16 2 2 3-4"></path></svg>';
                 button.addEventListener("click", () => {
                     const open = !this.expandedSummaries.has(message.id);
                     if (open) this.expandedSummaries.add(message.id);
                     else this.expandedSummaries.delete(message.id);
-                    section.hidden = !open;
                     button.setAttribute("aria-expanded", String(open));
                     button.setAttribute("aria-label", open ? "Hide message summary" : "Show message summary");
+                    this.animateDisclosure(details, panel, open);
                 });
-                bubble.append(section);
+                bubble.append(details);
                 actions.append(button);
             }
 
@@ -791,6 +960,8 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         }
 
         this.rows = nextRows;
+
+        if (this.emotionPopover && !this.emotionPopover.trigger.isConnected) this.closeEmotionPopover();
 
         if (focusedTask || focusedRun) {
             const target = [...chatMessageList.querySelectorAll("details")].find((detail) => focusedTask

@@ -11,10 +11,18 @@ pub enum Span {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AnnotationPartial {
     pub id: AnnotationId,
-    pub label: Label,
-    pub text: String,
+    #[serde(flatten)]
+    pub content: AnnotationContent,
     pub spans: Vec<Span>,
     pub confidence: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AnnotationContent {
+    Label { label: Label },
+    Entity { name: String },
+    Keyword { keyword: String },
 }
 
 impl TryFrom<serde_json::Value> for AnnotationPartial {
@@ -24,8 +32,7 @@ impl TryFrom<serde_json::Value> for AnnotationPartial {
         #[derive(serde::Deserialize)]
         struct Data {
             id: uuid::Uuid,
-            label: String,
-            text: String,
+            content: AnnotationContent,
             spans: Vec<Span>,
             confidence: f32,
         }
@@ -34,8 +41,7 @@ impl TryFrom<serde_json::Value> for AnnotationPartial {
 
         Ok(Self {
             id: value.id.into(),
-            label: value.label.parse()?,
-            text: value.text,
+            content: value.content,
             spans: value.spans,
             confidence: value.confidence,
         })
@@ -48,8 +54,7 @@ impl TryFrom<nim_store::ArtifactAnnotationRow> for AnnotationPartial {
     fn try_from(value: nim_store::ArtifactAnnotationRow) -> Result<Self, Self::Error> {
         Ok(Self {
             id: value.id.into(),
-            label: value.label.parse()?,
-            text: value.text,
+            content: serde_json::from_value(value.content)?,
             spans: serde_json::from_value(value.spans)?,
             confidence: value.confidence,
         })
@@ -60,8 +65,7 @@ impl From<ArtifactAnnotation> for AnnotationPartial {
     fn from(value: ArtifactAnnotation) -> Self {
         Self {
             id: value.id,
-            label: value.label,
-            text: value.text,
+            content: value.content,
             spans: value.spans,
             confidence: value.confidence,
         }
@@ -74,8 +78,7 @@ impl TryFrom<nim_store::MessageAnnotationRow> for AnnotationPartial {
     fn try_from(value: nim_store::MessageAnnotationRow) -> Result<Self, Self::Error> {
         Ok(Self {
             id: value.id.into(),
-            label: value.label.parse()?,
-            text: value.text,
+            content: serde_json::from_value(value.content)?,
             spans: serde_json::from_value(value.spans)?,
             confidence: value.confidence,
         })
@@ -86,8 +89,7 @@ impl From<MessageAnnotation> for AnnotationPartial {
     fn from(value: MessageAnnotation) -> Self {
         Self {
             id: value.id,
-            label: value.label,
-            text: value.text,
+            content: value.content,
             spans: value.spans,
             confidence: value.confidence,
         }

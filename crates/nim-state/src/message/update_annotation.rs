@@ -1,12 +1,12 @@
-use crate::{AnnotationId, Label, MessageAnnotation, MessageId, MessageService, Span};
+use crate::{AnnotationContent, AnnotationId, MessageAnnotation, MessageId, MessageService, Span, Version};
 
 #[derive(Debug, Default)]
 pub struct MessageAnnotationUpdate {
-    pub label: Option<Label>,
-    pub text: Option<String>,
+    pub content: Option<AnnotationContent>,
     pub spans: Option<Vec<Span>>,
     pub confidence: Option<f32>,
-    pub embedding: Option<Vec<f32>>,
+    pub embedding: Option<Option<Vec<f32>>>,
+    pub version: Option<Version>,
 }
 
 impl<'a> MessageService<'a> {
@@ -23,12 +23,12 @@ impl<'a> MessageService<'a> {
             .find_by_id(message_id.into(), id.into())
             .await?;
 
-        if let Some(value) = value.label {
-            row.label = value.to_string();
+        if value.version.is_some_and(|version| version != Version::from(row.version)) {
+            return row.try_into();
         }
 
-        if let Some(value) = value.text {
-            row.text = value;
+        if let Some(value) = value.content {
+            row.content = serde_json::to_value(value)?;
         }
 
         if let Some(value) = value.spans {
@@ -40,7 +40,7 @@ impl<'a> MessageService<'a> {
         }
 
         if let Some(value) = value.embedding {
-            row.embedding = Some(value.into());
+            row.embedding = value.map(Into::into);
         }
 
         self.storage.message_annotations().update(row).await?.try_into()

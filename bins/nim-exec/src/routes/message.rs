@@ -5,6 +5,48 @@ use crate::SignalContext;
 
 #[tracing::instrument(skip(ctx, signal))]
 pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Result<()> {
+    let mut task = None;
+    let result = process_response(&ctx, &signal, &mut task).await;
+
+    if let Err(error) = &result {
+        if let Some((task_id, started_at, response_id)) = task {
+            ctx.services()
+                .tasks()
+                .update(
+                    task_id,
+                    nim::state::TaskUpdate {
+                        status: Some(nim::state::TaskStatus::Error {
+                            reason: error.to_string(),
+                            started_at,
+                            ended_at: chrono::Utc::now(),
+                        }),
+                        ..Default::default()
+                    },
+                )
+                .await?;
+
+            let event = ctx.services().tasks().create_event(task_id, "nim.message.response.failed", nim::state::TaskContent::Json {
+                json: serde_json::json!({"request": signal.content, "response_id": response_id, "reason": error.to_string()}),
+            }).await?;
+
+            ctx.signals().publish(event.name.clone(), &event).await?;
+        } else {
+            ctx.signals().publish("nim.message.response.failed", &signal.content).await?;
+        }
+    }
+
+    result
+}
+
+async fn process_response(
+    ctx: &SignalContext,
+    signal: &Signal<Message>,
+    active_task: &mut Option<(
+        nim::state::TaskId,
+        chrono::DateTime<chrono::Utc>,
+        Option<nim::state::MessageId>,
+    )>,
+) -> nim::error::Result<()> {
     let message = ctx.services().messages().find_by_id(signal.content.id).await?;
     let mut messages = ctx
         .services()
@@ -85,6 +127,32 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
         format!("Today's current date/time is `{}`", chrono::Utc::now()),
     ];
 
+    let task = ctx
+        .services()
+        .tasks()
+        .create(nim::state::TaskCreate {
+            parent_id: None,
+            name: "nim.message.response".into(),
+            source: nim::state::Source::System,
+        })
+        .await?;
+
+    let started_at = chrono::Utc::now();
+    *active_task = Some((task.id, started_at, None));
+    ctx.services()
+        .tasks()
+        .update(
+            task.id,
+            nim::state::TaskUpdate {
+                status: Some(nim::state::TaskStatus::Started {
+                    output: None,
+                    started_at,
+                }),
+                ..Default::default()
+            },
+        )
+        .await?;
+
     let response = ctx
         .services()
         .messages()
@@ -103,10 +171,23 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
         })
         .await?;
 
-    ctx.signals().publish("nim.message.response.started", &response).await?;
+    *active_task = Some((task.id, started_at, Some(response.id)));
+    ctx.services().tasks().link_message(response.id, task.id, None).await?;
+    let event = ctx
+        .services()
+        .tasks()
+        .create_event(
+            task.id,
+            "nim.message.response.started",
+            nim::state::TaskContent::Json {
+                json: serde_json::to_value(&response)?,
+            },
+        )
+        .await?;
+    ctx.signals().publish(event.name.clone(), &event).await?;
 
     let model_id: nim::ai::ModelId = "Qwen/Qwen3-1.7B-GGUF".parse()?;
-    let context = ctx.runtime().context().load(&model_id).await?.into_chat(response.id);
+    let context = ctx.runtime().context().load(&model_id).await?.into_chat(task.id, response.id);
     let mut parts = Vec::new();
     let mut rounds = 0;
     let mut sequence = 0;
@@ -136,29 +217,40 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
         while let Some(event) = stream.next().await {
             let event = event?.content;
 
-            if let nim::chat::ChatMessageContentEvent::Complete { response } = event {
-                completion = Some(response);
-                break;
-            }
-
             if matches!(event, nim::chat::ChatMessageContentEvent::Reset) {
                 attempt += 1;
             }
 
             sequence += 1;
 
-            let update = serde_json::json!({
-                "chat_id": message.chat_id,
-                "request_id": message.id,
-                "response_id": response.id,
-                "sequence": sequence,
-                "round": rounds,
-                "attempt": attempt,
-                "event": event,
-            });
+            let event_content = event;
+            let event = ctx
+                .services()
+                .tasks()
+                .create_event(
+                    task.id,
+                    "nim.message.response.delta",
+                    nim::state::TaskContent::Json {
+                        json: serde_json::json!({
+                            "chat_id": message.chat_id,
+                            "request_id": message.id,
+                            "response_id": response.id,
+                            "sequence": sequence,
+                            "round": rounds,
+                            "attempt": attempt,
+                            "event": &event_content,
+                        }),
+                    },
+                )
+                .await?;
 
-            if let Err(error) = ctx.signals().publish("nim.message.response.delta", update).await {
+            if let Err(error) = ctx.signals().publish(event.name.clone(), &event).await {
                 tracing::warn!(%error, "failed to publish response update");
+            }
+
+            if let nim::chat::ChatMessageContentEvent::Complete { response } = event_content {
+                completion = Some(response);
+                break;
             }
         }
 
@@ -274,6 +366,7 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
             },
         )
         .await?;
+
     ctx.services()
         .chats()
         .update(
@@ -286,7 +379,34 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
         )
         .await?;
 
-    ctx.signals().publish("nim.message.response.completed", &response).await?;
+    ctx.services()
+        .tasks()
+        .update(
+            task.id,
+            nim::state::TaskUpdate {
+                status: Some(nim::state::TaskStatus::Complete {
+                    output: None,
+                    started_at,
+                    ended_at: chrono::Utc::now(),
+                }),
+                ..Default::default()
+            },
+        )
+        .await?;
+
+    let event = ctx
+        .services()
+        .tasks()
+        .create_event(
+            task.id,
+            "nim.message.response.completed",
+            nim::state::TaskContent::Json {
+                json: serde_json::to_value(&response)?,
+            },
+        )
+        .await?;
+
+    ctx.signals().publish(event.name.clone(), &event).await?;
     ctx.signals().publish("nim.message.created", response).await?;
     Ok(())
 }

@@ -84,7 +84,6 @@ async fn messages(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>
                     ctx.ack().await?
                 }
                 Err(err) => {
-                    ctx.signals().publish("nim.message.response.failed", &signal.content).await?;
                     tracing::Span::current().record("otel.status_code", "ERROR");
                     tracing::error!("[{subject}.error] -> {err}");
                     ctx.nack().await?

@@ -5,7 +5,7 @@ customElements.define("nim-message", class extends HTMLElement {
         this.message = JSON.parse(message);
         this.annotations = JSON.parse(annotations);
         this.artifacts = this.message.artifacts || [];
-        this.tasks = this.message.tasks || [];
+        this.tasks = JSON.parse(template.dataset.tasks || "[]");
         this.append(template.content.cloneNode(true));
         this.dialog = this.querySelector("dialog");
         const usage = this.message.content?.usage;
@@ -122,7 +122,7 @@ customElements.define("nim-message", class extends HTMLElement {
             button.tabIndex = button.dataset.tab === tab ? 0 : -1;
         });
         body.replaceChildren(tab === "content" ? this.contentView() : tab === "json" ? this.jsonView()
-            : tab === "tasks" ? this.tasksView() : this.detailsView());
+            : tab === "events" ? this.eventsView() : this.detailsView());
     }
 
     contentView() {
@@ -300,7 +300,7 @@ customElements.define("nim-message", class extends HTMLElement {
         return section;
     }
 
-    tasksView() {
+    eventsView() {
         const section = document.createElement("section");
         const list = document.createElement("div");
         section.className = "message-section message-tasks";
@@ -314,60 +314,69 @@ customElements.define("nim-message", class extends HTMLElement {
             list.append(empty);
         }
 
-        for (const task of this.tasks) {
-            const hasOutput = task.output !== null && task.output !== undefined;
-            const row = document.createElement(hasOutput ? "details" : "div");
-            const header = document.createElement(hasOutput ? "summary" : "div");
-            const icon = document.createElement("span");
-            const name = document.createElement("span");
-            const status = document.createElement("span");
-            row.className = "message-task-row";
-            icon.className = "message-task-icon";
-            icon.setAttribute("aria-hidden", "true");
-            icon.innerHTML = task.name === "tool.date_time"
-                ? '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"></circle><path d="M12 7v5l3 2"></path></svg>'
-                : '<svg viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5l-2.5 2-2-2z"></path></svg>';
-            name.className = "message-task-name";
-            status.className = "message-task-status";
-            name.textContent = this.label((task.name || "Task").replace(/^tool\./, ""));
-            status.textContent = task.status === "complete" ? "Completed" : task.status === "error" ? "Failed"
-                : task.status === "started" ? "Running" : this.label(task.status || "pending");
-            header.append(icon, name, status);
+        for (const { task, events } of this.tasks) {
+            const group = document.createElement("details");
+            const groupHeader = document.createElement("summary");
+            const taskName = document.createElement("span");
+            const count = document.createElement("span");
+            const groupChevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            const eventList = document.createElement("div");
+            group.className = "message-task-row";
+            taskName.className = "message-task-name";
+            taskName.textContent = task.name;
+            count.className = "message-task-status";
+            count.textContent = `${events.length} ${events.length === 1 ? "event" : "events"}`;
+            groupChevron.classList.add("message-task-chevron");
+            groupChevron.setAttribute("viewBox", "0 0 24 24");
+            groupChevron.setAttribute("aria-hidden", "true");
+            groupChevron.innerHTML = '<path d="m9 6 6 6-6 6"></path>';
+            groupHeader.append(taskName, count, groupChevron);
+            eventList.className = "message-task-events";
 
-            if (hasOutput) {
+            if (!events.length) {
+                const empty = document.createElement("p");
+                empty.className = "message-empty";
+                empty.textContent = "No events for this task.";
+                eventList.append(empty);
+            }
+
+            for (const event of events) {
+                const row = document.createElement("details");
+                const header = document.createElement("summary");
+                const name = document.createElement("span");
+                const timestamp = document.createElement("time");
                 const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+                const output = document.createElement("div");
+                row.className = "message-task-row";
+                name.className = "message-task-name";
+                name.textContent = event.name;
+                timestamp.className = "message-task-status";
+                timestamp.textContent = this.formatDate(event.created_at);
                 chevron.classList.add("message-task-chevron");
                 chevron.setAttribute("viewBox", "0 0 24 24");
                 chevron.setAttribute("aria-hidden", "true");
                 chevron.innerHTML = '<path d="m9 6 6 6-6 6"></path>';
-                header.append(chevron);
-            }
-
-            row.append(header);
-
-            if (hasOutput) {
-                const output = document.createElement("div");
-                const parts = Array.isArray(task.output) ? task.output : [task.output];
+                header.append(name, timestamp, chevron);
                 output.className = "message-task-output";
 
-                for (const part of parts) {
-                    if (part?.type === "json") {
-                        const tree = document.createElement("div");
-                        tree.className = "message-json-tree";
-                        tree.tabIndex = 0;
-                        tree.append(this.treeRoot(part.json));
-                        output.append(tree);
-                    } else if (part?.type === "text") {
-                        const text = document.createElement("pre");
-                        text.textContent = part.text;
-                        output.append(text);
-                    }
+                if (event.content?.type === "json") {
+                    const tree = document.createElement("div");
+                    tree.className = "message-json-tree";
+                    tree.tabIndex = 0;
+                    tree.append(this.treeRoot(event.content.json));
+                    output.append(tree);
+                } else {
+                    const text = document.createElement("pre");
+                    text.textContent = event.content?.text || "";
+                    output.append(text);
                 }
 
-                row.append(output);
+                row.append(header, output);
+                eventList.append(row);
             }
 
-            list.append(row);
+            group.append(groupHeader, eventList);
+            list.append(group);
         }
 
         section.append(list);

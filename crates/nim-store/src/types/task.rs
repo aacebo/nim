@@ -43,6 +43,7 @@ pub struct MessageTaskRow {
 pub struct TaskEventRow {
     pub id: uuid::Uuid,
     pub task_id: uuid::Uuid,
+    pub name: String,
     pub content: sqlx::types::JsonValue,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }

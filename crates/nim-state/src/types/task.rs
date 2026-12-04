@@ -1,4 +1,4 @@
-use crate::{ArtifactId, ChatId, MessageId, ModelId, Source, Span, Version};
+use crate::{ArtifactId, ChatId, MessageId, ModelId, Source, Version};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Task {
@@ -17,6 +17,8 @@ pub struct Task {
 pub struct TaskPartial {
     pub id: TaskId,
     pub external_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<TaskEvent>,
     pub name: String,
     pub source: Source,
     #[serde(flatten)]
@@ -30,12 +32,23 @@ impl TryFrom<serde_json::Value> for TaskPartial {
 
     fn try_from(value: serde_json::Value) -> Result<Self, Self::Error> {
         #[derive(serde::Deserialize)]
+        struct EventData {
+            id: uuid::Uuid,
+            task_id: uuid::Uuid,
+            name: String,
+            content: TaskContent,
+            created_at: chrono::DateTime<chrono::Utc>,
+        }
+
+        #[derive(serde::Deserialize)]
         struct Data {
             id: uuid::Uuid,
             name: String,
             source: Source,
             status: TaskStatus,
             external_id: Option<String>,
+            #[serde(default)]
+            events: Vec<EventData>,
             created_at: chrono::DateTime<chrono::Utc>,
             updated_at: chrono::DateTime<chrono::Utc>,
         }
@@ -48,6 +61,17 @@ impl TryFrom<serde_json::Value> for TaskPartial {
             source: value.source,
             status: value.status,
             external_id: value.external_id,
+            events: value
+                .events
+                .into_iter()
+                .map(|event| TaskEvent {
+                    id: event.id.into(),
+                    task_id: event.task_id.into(),
+                    name: event.name,
+                    content: event.content,
+                    created_at: event.created_at,
+                })
+                .collect(),
             created_at: value.created_at,
             updated_at: value.updated_at,
         })
@@ -236,7 +260,8 @@ pub enum TaskContent {
 pub struct TaskEvent {
     pub id: TaskEventId,
     pub task_id: TaskId,
-    pub content: TaskEventContent,
+    pub name: String,
+    pub content: TaskContent,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
@@ -304,19 +329,9 @@ impl TryFrom<nim_store::TaskEventRow> for TaskEvent {
         Ok(Self {
             id: value.id.into(),
             task_id: value.task_id.into(),
+            name: value.name,
             content: serde_json::from_value(value.content)?,
             created_at: value.created_at,
         })
     }
-}
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum TaskEventContent {
-    TextDelta {
-        span: Span,
-        text: String,
-        output_index: usize,
-        content_index: usize,
-    },
 }

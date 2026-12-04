@@ -4,13 +4,22 @@ use crate::ModelContext;
 
 #[derive(Clone)]
 pub struct ChatContext {
+    task_id: nim_state::TaskId,
     message_id: nim_state::MessageId,
     context: ModelContext,
 }
 
 impl ChatContext {
-    pub fn from_context(message_id: nim_state::MessageId, context: ModelContext) -> Self {
-        Self { message_id, context }
+    pub fn from_context(task_id: nim_state::TaskId, message_id: nim_state::MessageId, context: ModelContext) -> Self {
+        Self {
+            task_id,
+            message_id,
+            context,
+        }
+    }
+
+    pub fn task_id(&self) -> &nim_state::TaskId {
+        &self.task_id
     }
 
     pub fn message_id(&self) -> &nim_state::MessageId {

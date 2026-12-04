@@ -164,6 +164,9 @@ impl Context {
                             "nim.message.response.completed".into(),
                             "nim.message.response.failed".into(),
                             "nim.message.response.cancelled".into(),
+                            "nim.message.response.tool.started".into(),
+                            "nim.message.response.tool.completed".into(),
+                            "nim.message.response.tool.failed".into(),
                             // Tasks
                             "nim.message.task.created".into(),
                             "nim.message.task.started".into(),

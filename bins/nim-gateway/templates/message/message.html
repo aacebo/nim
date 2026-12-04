@@ -1,4 +1,4 @@
-<template id="message-template" data-message="{{ self.message|json }}" data-annotations="{{ self.annotations|json }}">
+<template id="message-template" data-message="{{ self.message|json }}" data-annotations="{{ self.annotations|json }}" data-tasks="{{ self.tasks|json }}">
     <dialog class="message-view" autofocus>
         <header class="message-view-header">
             <div class="message-view-heading">
@@ -15,7 +15,7 @@
         <div class="message-view-tabs" role="tablist" aria-label="Message view">
             <button type="button" role="tab" data-tab="content">Content</button>
             <button type="button" role="tab" data-tab="details">Details</button>
-            <button type="button" role="tab" data-tab="tasks">Tasks</button>
+            <button type="button" role="tab" data-tab="events">Events</button>
             <button type="button" role="tab" data-tab="json">JSON</button>
         </div>
         <div class="message-view-body"></div>

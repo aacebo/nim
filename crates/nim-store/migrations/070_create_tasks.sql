@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE TABLE IF NOT EXISTS task_events (
     id              UUID            PRIMARY KEY,
     task_id         UUID            NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    name            TEXT            NOT NULL,
     content         JSONB           NOT NULL,
     created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
 );

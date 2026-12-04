@@ -33,6 +33,66 @@ impl<'a> TaskStorage<'a> {
     }
 
     #[tracing::instrument(skip(self))]
+    pub async fn find_by_model_id(&self, model_id: uuid::Uuid) -> Result<Vec<types::TaskRow>, sqlx::Error> {
+        sqlx::query_as(
+            r#"
+            SELECT tasks.*
+            FROM tasks
+            JOIN models_tasks ON models_tasks.task_id = tasks.id
+            WHERE models_tasks.model_id = $1
+            "#,
+        )
+        .bind(model_id)
+        .fetch_all(self.pool)
+        .await
+    }
+
+    #[tracing::instrument(skip(self))]
+    pub async fn find_by_artifact_id(&self, artifact_id: uuid::Uuid) -> Result<Vec<types::TaskRow>, sqlx::Error> {
+        sqlx::query_as(
+            r#"
+            SELECT tasks.*
+            FROM tasks
+            JOIN artifacts_tasks ON artifacts_tasks.task_id = tasks.id
+            WHERE artifacts_tasks.artifact_id = $1
+            "#,
+        )
+        .bind(artifact_id)
+        .fetch_all(self.pool)
+        .await
+    }
+
+    #[tracing::instrument(skip(self))]
+    pub async fn find_by_chat_id(&self, chat_id: uuid::Uuid) -> Result<Vec<types::TaskRow>, sqlx::Error> {
+        sqlx::query_as(
+            r#"
+            SELECT tasks.*
+            FROM tasks
+            JOIN chats_tasks ON chats_tasks.task_id = tasks.id
+            WHERE chats_tasks.chat_id = $1
+            "#,
+        )
+        .bind(chat_id)
+        .fetch_all(self.pool)
+        .await
+    }
+
+    #[tracing::instrument(skip(self))]
+    pub async fn find_by_message_id(&self, message_id: uuid::Uuid) -> Result<Vec<types::TaskRow>, sqlx::Error> {
+        sqlx::query_as(
+            r#"
+            SELECT tasks.*
+            FROM tasks
+            JOIN messages_tasks ON messages_tasks.task_id = tasks.id
+            WHERE messages_tasks.message_id = $1
+            "#,
+        )
+        .bind(message_id)
+        .fetch_all(self.pool)
+        .await
+    }
+
+    #[tracing::instrument(skip(self))]
     pub async fn create(&self, value: types::TaskRow) -> Result<types::TaskRow, sqlx::Error> {
         sqlx::query_as(
             r#"
@@ -131,66 +191,6 @@ impl<'a> TaskStorage<'a> {
         .execute(self.pool)
         .await?;
         Ok(())
-    }
-
-    #[tracing::instrument(skip(self))]
-    pub async fn find_by_model_id(&self, model_id: uuid::Uuid) -> Result<Vec<types::TaskRow>, sqlx::Error> {
-        sqlx::query_as(
-            r#"
-            SELECT tasks.*
-            FROM tasks
-            JOIN models_tasks ON models_tasks.task_id = tasks.id
-            WHERE models_tasks.model_id = $1
-            "#,
-        )
-        .bind(model_id)
-        .fetch_all(self.pool)
-        .await
-    }
-
-    #[tracing::instrument(skip(self))]
-    pub async fn find_by_artifact_id(&self, artifact_id: uuid::Uuid) -> Result<Vec<types::TaskRow>, sqlx::Error> {
-        sqlx::query_as(
-            r#"
-            SELECT tasks.*
-            FROM tasks
-            JOIN artifacts_tasks ON artifacts_tasks.task_id = tasks.id
-            WHERE artifacts_tasks.artifact_id = $1
-            "#,
-        )
-        .bind(artifact_id)
-        .fetch_all(self.pool)
-        .await
-    }
-
-    #[tracing::instrument(skip(self))]
-    pub async fn find_by_chat_id(&self, chat_id: uuid::Uuid) -> Result<Vec<types::TaskRow>, sqlx::Error> {
-        sqlx::query_as(
-            r#"
-            SELECT tasks.*
-            FROM tasks
-            JOIN chats_tasks ON chats_tasks.task_id = tasks.id
-            WHERE chats_tasks.chat_id = $1
-            "#,
-        )
-        .bind(chat_id)
-        .fetch_all(self.pool)
-        .await
-    }
-
-    #[tracing::instrument(skip(self))]
-    pub async fn find_by_message_id(&self, message_id: uuid::Uuid) -> Result<Vec<types::TaskRow>, sqlx::Error> {
-        sqlx::query_as(
-            r#"
-            SELECT tasks.*
-            FROM tasks
-            JOIN messages_tasks ON messages_tasks.task_id = tasks.id
-            WHERE messages_tasks.message_id = $1
-            "#,
-        )
-        .bind(message_id)
-        .fetch_all(self.pool)
-        .await
     }
 }
 
@@ -543,6 +543,7 @@ impl<'a> TaskEventStorage<'a> {
             INSERT INTO task_events (
                 id,
                 task_id,
+                name,
                 content,
                 created_at
             )
@@ -550,17 +551,20 @@ impl<'a> TaskEventStorage<'a> {
                 $1,
                 $2,
                 $3,
-                $4
+                $4,
+                $5
             )
             RETURNING
                 id,
                 task_id,
+                name,
                 content,
                 created_at
             "#,
         )
         .bind(value.id)
         .bind(value.task_id)
+        .bind(value.name)
         .bind(value.content)
         .bind(value.created_at)
         .fetch_one(self.pool)
@@ -574,6 +578,7 @@ impl<'a> TaskEventStorage<'a> {
             SELECT
                 id,
                 task_id,
+                name,
                 content,
                 created_at
             FROM task_events
@@ -592,6 +597,7 @@ impl<'a> TaskEventStorage<'a> {
             SELECT
                 id,
                 task_id,
+                name,
                 content,
                 created_at
             FROM task_events

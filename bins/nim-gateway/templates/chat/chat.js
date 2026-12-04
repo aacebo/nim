@@ -33,6 +33,7 @@ customElements.define("nim-chat", class extends HTMLElement {
         const initialMessages = initialChatView?.messages ?? [];
         const chatMessages = new Map(initialMessages.map((message) => [message.id, message]));
         const messageTasks = new Map();
+        let chatId = initialChat?.id;
 
         for (const message of initialMessages) {
             for (const task of message.tasks || []) mergeMessageTask(message.id, task);
@@ -56,7 +57,6 @@ customElements.define("nim-chat", class extends HTMLElement {
             }
         }
 
-        let chatId = initialChat?.id;
         let historyCursor;
         let historyLoaded = false;
         let historyLoading = false;
@@ -242,7 +242,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             document.getElementById("message-template")?.remove();
             document.querySelector("nim-message")?.remove();
             document.body.append(template);
-            await Promise.all([loadAsset("message/message.css?v=49", "css"), loadAsset("message/message.js?v=35", "js")]);
+            await Promise.all([loadAsset("message/message.css?v=52", "css"), loadAsset("message/message.js?v=37", "js")]);
             const view = document.createElement("nim-message");
             document.body.append(view);
             view.open(trigger);
@@ -322,6 +322,8 @@ customElements.define("nim-chat", class extends HTMLElement {
         }
 
         function mergeMessageTask(messageId, task) {
+            for (const event of task?.events || []) mergeToolEvent(event);
+
             if (typeof messageId !== "string" || typeof task?.id !== "string" || typeof task.updated_at !== "string") return false;
 
             if (!messageTasks.has(messageId)) messageTasks.set(messageId, new Map());
@@ -347,6 +349,21 @@ customElements.define("nim-chat", class extends HTMLElement {
 
             tasks.set(task.id, task);
             return true;
+        }
+
+        function mergeToolEvent(event) {
+            const value = event?.content?.json;
+            const call = value?.call;
+            if (value?.chat_id !== chatId || !value.response_id || !call?.id || !call?.name) return false;
+
+            const status = event.name.endsWith(".completed") ? "complete" : event.name.endsWith(".failed") ? "error" : "started";
+            const output = value.output === null || value.output === undefined ? null : typeof value.output === "string"
+                ? { type: "text", text: value.output } : Array.isArray(value.output)
+                    ? value.output : { type: "json", json: value.output };
+            return mergeMessageTask(value.response_id, {
+                id: `${event.task_id}:${call.id}`, external_id: call.id, name: `tool.${call.name}`,
+                status, output, reason: value.reason, call, created_at: event.created_at, updated_at: event.created_at,
+            });
         }
 
         function mergeChatMessage(message, annotationsComplete = false) {
@@ -484,6 +501,11 @@ customElements.define("nim-chat", class extends HTMLElement {
                     return;
                 }
 
+                if (signal?.subject?.startsWith("nim.message.response.tool.")) {
+                    if (mergeToolEvent(signal.content)) renderChatTranscript();
+                    return;
+                }
+
                 if (awaitingResponse && !activity?.messageId
                     && (signal?.subject?.startsWith("nim.message.response.")
                         || ["nim.message.created", "nim.message.interpretation.completed"].includes(signal?.subject)
@@ -502,7 +524,8 @@ customElements.define("nim-chat", class extends HTMLElement {
 
         function handleMessageEvent(signal, live = false) {
             const subject = signal?.subject;
-            const message = signal?.content;
+            const payload = signal?.content?.content?.json ?? signal?.content;
+            const message = subject === "nim.message.response.failed" ? payload?.request ?? payload : payload;
             const started = subject === "nim.message.response.started";
             const completed = subject === "nim.message.response.completed";
 

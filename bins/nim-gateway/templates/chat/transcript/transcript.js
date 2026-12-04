@@ -438,7 +438,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         const appendTask = (task) => {
             if (!task || seenTasks.has(task.id)) return;
             seenTasks.add(task.id);
-            const call = calls.get(task.external_id);
+            const call = calls.get(task.external_id) || task.call;
             const output = task.output === null || task.output === undefined ? []
                 : Array.isArray(task.output) ? task.output : [task.output];
             const hasInput = call?.args && Object.keys(call.args).length > 0;

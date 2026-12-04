@@ -23,8 +23,8 @@ impl ModelContext {
         &self.model
     }
 
-    pub fn into_chat(self, message_id: nim_state::MessageId) -> ChatContext {
-        ChatContext::from_context(message_id, self)
+    pub fn into_chat(self, task_id: nim_state::TaskId, message_id: nim_state::MessageId) -> ChatContext {
+        ChatContext::from_context(task_id, message_id, self)
     }
 }
 

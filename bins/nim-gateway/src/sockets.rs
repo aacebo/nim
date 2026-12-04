@@ -45,6 +45,8 @@ impl Sockets {
         let mut dead = Vec::new();
 
         if let Ok(content) = serde_json::from_str::<serde_json::Value>(signal.signal.content.get()) {
+            let content = content.get("content").and_then(|value| value.get("json")).unwrap_or(&content);
+
             match signal.subject.as_str() {
                 "nim.message.response.started" => {
                     if let Some(id) = content.get("reply_to_id").and_then(|value| value.as_str()) {
@@ -57,7 +59,12 @@ impl Sockets {
                     }
                 }
                 "nim.message.response.failed" | "nim.message.response.cancelled" => {
-                    if let Some(id) = content.get("id").and_then(|value| value.as_str()) {
+                    if let Some(id) = content
+                        .get("request")
+                        .unwrap_or(content)
+                        .get("id")
+                        .and_then(|value| value.as_str())
+                    {
                         map.active.remove(id);
                     }
                 }

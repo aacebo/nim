@@ -102,6 +102,7 @@ customElements.define("nim-artifact", class extends HTMLElement {
         const template = document.getElementById("artifact-template");
         this.artifact = JSON.parse(template.dataset.artifact);
         this.annotations = JSON.parse(template.dataset.annotations);
+        this.tasks = JSON.parse(template.dataset.tasks || "[]");
         this.append(template.content.cloneNode(true));
         this.dialog = this.querySelector("dialog");
         this.querySelector("[data-close]").onclick = () => this.dialog.close();
@@ -138,7 +139,7 @@ customElements.define("nim-artifact", class extends HTMLElement {
             button.ariaSelected = String(button.dataset.tab === tab);
             button.tabIndex = button.dataset.tab === tab ? 0 : -1;
         });
-        body.replaceChildren(tab === "content" ? this.contentView() : tab === "details" ? this.detailsView() : this.jsonView());
+        body.replaceChildren(tab === "content" ? this.contentView() : tab === "details" ? this.detailsView() : tab === "events" ? this.eventsView() : this.jsonView());
     }
 
     contentView() {
@@ -201,6 +202,89 @@ customElements.define("nim-artifact", class extends HTMLElement {
         total.textContent = `${count} ${label}`;
         header.append(heading, total);
         return header;
+    }
+
+    eventsView() {
+        const section = document.createElement("section");
+        const list = document.createElement("div");
+        section.className = "message-section message-tasks";
+        section.append(this.sectionHeader("Tasks", this.tasks.length, this.tasks.length === 1 ? "task" : "tasks"));
+        list.className = "message-task-list";
+
+        if (!this.tasks.length) {
+            const empty = document.createElement("p");
+            empty.className = "message-empty";
+            empty.textContent = "No tasks linked to this artifact.";
+            list.append(empty);
+        }
+
+        for (const { task, events } of this.tasks) {
+            const group = document.createElement("details");
+            const groupHeader = document.createElement("summary");
+            const taskName = document.createElement("span");
+            const count = document.createElement("span");
+            const groupChevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            const eventList = document.createElement("div");
+            group.className = "message-task-row";
+            taskName.className = "message-task-name";
+            taskName.textContent = task.name;
+            count.className = "message-task-status";
+            count.textContent = `${events.length} ${events.length === 1 ? "event" : "events"}`;
+            groupChevron.classList.add("message-task-chevron");
+            groupChevron.setAttribute("viewBox", "0 0 24 24");
+            groupChevron.setAttribute("aria-hidden", "true");
+            groupChevron.innerHTML = '<path d="m9 6 6 6-6 6"></path>';
+            groupHeader.append(taskName, count, groupChevron);
+            eventList.className = "message-task-events";
+
+            if (!events.length) {
+                const empty = document.createElement("p");
+                empty.className = "message-empty";
+                empty.textContent = "No events for this task.";
+                eventList.append(empty);
+            }
+
+            for (const event of events) {
+                const row = document.createElement("details");
+                const header = document.createElement("summary");
+                const name = document.createElement("span");
+                const timestamp = document.createElement("time");
+                const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+                const output = document.createElement("div");
+                row.className = "message-task-row";
+                name.className = "message-task-name";
+                name.textContent = event.name;
+                timestamp.className = "message-task-status";
+                timestamp.textContent = this.formatDate(event.created_at);
+                chevron.classList.add("message-task-chevron");
+                chevron.setAttribute("viewBox", "0 0 24 24");
+                chevron.setAttribute("aria-hidden", "true");
+                chevron.innerHTML = '<path d="m9 6 6 6-6 6"></path>';
+                header.append(name, timestamp, chevron);
+                output.className = "message-task-output";
+
+                if (event.content?.type === "json") {
+                    const tree = document.createElement("div");
+                    tree.className = "message-json-tree";
+                    tree.tabIndex = 0;
+                    tree.append(this.treeRoot(event.content.json));
+                    output.append(tree);
+                } else {
+                    const text = document.createElement("pre");
+                    text.textContent = event.content?.text || "";
+                    output.append(text);
+                }
+
+                row.append(header, output);
+                eventList.append(row);
+            }
+
+            group.append(groupHeader, eventList);
+            list.append(group);
+        }
+
+        section.append(list);
+        return section;
     }
 
     detailsView() {

@@ -23,14 +23,14 @@ class NimSocket extends EventTarget {
             try {
                 const payload = typeof event.data === "string" ? event.data : new TextDecoder().decode(event.data);
                 const signal = JSON.parse(payload);
-                const content = signal.content;
+                const content = signal.content?.content?.json ?? signal.content;
 
                 if (signal.subject === "nim.message.response.started" && content?.reply_to_id) {
                     this.activeResponses.set(content.reply_to_id, signal);
                 } else if (signal.subject === "nim.message.response.completed" && content?.reply_to_id) {
                     this.activeResponses.delete(content.reply_to_id);
-                } else if (["nim.message.response.failed", "nim.message.response.cancelled"].includes(signal.subject) && content?.id) {
-                    this.activeResponses.delete(content.id);
+                } else if (["nim.message.response.failed", "nim.message.response.cancelled"].includes(signal.subject) && (content?.request?.id || content?.id)) {
+                    this.activeResponses.delete(content.request?.id || content.id);
                 }
             } catch {}
 
@@ -147,15 +147,15 @@ socket.addEventListener("message", (event) => {
 });
 
 const viewAssets = {
-    artifact: { css: ["message/message.css?v=49", "artifact/artifact.css?v=15"], js: ["artifact/artifact.js?v=8"] },
+    artifact: { css: ["message/message.css?v=52", "artifact/artifact.css?v=15"], js: ["artifact/artifact.js?v=10"] },
     chat: {
         css: ["chat/transcript/transcript.css?v=64", "chat/chat.css?v=50", "widget/widget.css"],
         js: [
             "https://unpkg.com/marked@15.0.7/marked.min.js",
             "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js",
             "widget/widget.js?v=1",
-            "chat/transcript/transcript.js?v=47",
-            "chat/chat.js?v=79",
+            "chat/transcript/transcript.js?v=48",
+            "chat/chat.js?v=82",
         ],
     },
     memory: {

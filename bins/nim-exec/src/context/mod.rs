@@ -81,13 +81,22 @@ impl std::ops::Deref for Context {
 
 async fn on_tool_call(ctx: nim::runtime::ChatContext, call: nim::chat::ToolCall) -> nim::error::Result<()> {
     let response = ctx.services().messages().find_by_id(*ctx.message_id()).await?;
-    let event = ctx.services().tasks().create_event(
-        *ctx.task_id(),
-        "nim.message.response.tool.started",
-        nim::state::TaskContent::Json {
-            json: serde_json::json!({"chat_id": response.chat_id, "request_id": response.reply_to_id, "response_id": response.id, "call": call}),
-        },
-    ).await?;
+    let event = ctx
+        .services()
+        .tasks()
+        .create_event(
+            *ctx.task_id(),
+            "nim.message.response.tool.started",
+            nim::state::TaskContent::Json {
+                json: serde_json::json!({
+                    "chat_id": response.chat_id,
+                    "request_id": response.reply_to_id,
+                    "response_id": response.id,
+                    "call": call,
+                }),
+            },
+        )
+        .await?;
 
     ctx.signals().publish(event.name.clone(), &event).await?;
     Ok(())

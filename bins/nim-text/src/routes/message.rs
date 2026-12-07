@@ -6,7 +6,6 @@ use crate::SignalContext;
 #[tracing::instrument(skip(ctx, signal))]
 pub async fn on_created(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Result<()> {
     let message = signal.content;
-
     let content = nim::runtime::render_message_text(&ctx.services(), &message).await?;
     let artifacts = ctx
         .runtime()

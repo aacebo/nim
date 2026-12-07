@@ -17,12 +17,12 @@ pub struct Task {
 pub struct TaskPartial {
     pub id: TaskId,
     pub external_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub events: Vec<TaskEvent>,
     pub name: String,
     pub source: Source,
     #[serde(flatten)]
     pub status: TaskStatus,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<TaskEvent>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }

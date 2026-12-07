@@ -191,11 +191,12 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
     }
 
     syncScrollFades(scroll) {
+        const remaining = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop;
         scroll.classList.toggle("has-earlier-messages", scroll.scrollTop > 0);
-        scroll.classList.toggle("has-later-messages", scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop > 2);
+        scroll.classList.toggle("has-later-messages", remaining > 2);
         const anchor = this.querySelector("#chat-scroll-anchor");
 
-        if (anchor) anchor.hidden = this.pinnedToBottom;
+        if (anchor) anchor.hidden = this.pinnedToBottom || remaining <= 32;
     }
 
     fitScrollViewport() {

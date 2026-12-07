@@ -80,7 +80,7 @@ customElements.define("nim-orb", class extends HTMLElement {
         let emotionFrom;
         let sparkleFrom;
         let emotionStarted;
-        let lastEmotion = scene?.dataset.orbEmotion || "";
+        let lastEmotion = isChat() ? scene?.dataset.orbEmotion || "" : "";
 
         function isReasoning() {
             return scene?.dataset.reasoning === "true";
@@ -155,7 +155,7 @@ customElements.define("nim-orb", class extends HTMLElement {
                 return context.createLinearGradient(0, 0, 1, 1);
             }
 
-            const emotions = (scene?.dataset.orbEmotion || "").split(",").map((name) => emotionPalettes[name]).filter(Boolean);
+            const emotions = (isChat() ? scene?.dataset.orbEmotion || "" : "").split(",").map((name) => emotionPalettes[name]).filter(Boolean);
             const paletteSet = isChat() ? [chatPalette] : palettes;
             const position = time / transitionDuration;
             const index = Math.floor(position);
@@ -412,7 +412,7 @@ customElements.define("nim-orb", class extends HTMLElement {
         const resizeObserver = new ResizeObserver(resize);
         resizeObserver.observe(canvas);
         const reasoningObserver = new MutationObserver(() => {
-            const emotion = scene?.dataset.orbEmotion || "";
+            const emotion = isChat() ? scene?.dataset.orbEmotion || "" : "";
 
             if (emotion !== lastEmotion) {
                 emotionFrom = displayedColors?.map((channels) => [...channels]);
@@ -424,7 +424,8 @@ customElements.define("nim-orb", class extends HTMLElement {
             syncMotion();
         });
 
-        if (scene) reasoningObserver.observe(scene, { attributes: true, attributeFilter: ["data-reasoning", "data-orb-emotion"] });
+        if (scene) reasoningObserver.observe(scene, { attributes: true, attributeFilter: ["class", "data-reasoning", "data-orb-emotion"] });
+        reasoningObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
 
         window.addEventListener("resize", resize, { signal: listeners.signal });
 

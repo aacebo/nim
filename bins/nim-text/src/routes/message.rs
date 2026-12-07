@@ -284,6 +284,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Message>) -> nim::err
                 score as f32,
                 embeddings.get(i).and_then(|value| value.vector.clone()),
             ));
+
             ctx.ack_progress().await?;
         }
     }

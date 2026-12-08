@@ -46,6 +46,64 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Message>) -> nim::err
         )
         .await?;
 
+    let memory = if let Some(embedding) = summary.vector.as_deref() {
+        ctx.services()
+            .search()
+            .memories(
+                embedding,
+                nim::store::MemoryFilter {
+                    ty: Some(nim::state::MemoryType::Working.to_string()),
+                    limit: Some(10),
+                    min_score: Some(0.2),
+                    ..Default::default()
+                },
+            )
+            .await?
+            .first()
+            .cloned()
+            .map(|v| v.into_inner())
+    } else {
+        None
+    };
+
+    let (_memory, _subject) = if let Some(v) = memory {
+        tracing::debug!("updating existing memory...");
+        let mut sources = v.sources;
+
+        if !sources.contains(&nim::state::Source::Region(nim::state::Region::Text)) {
+            sources.push(nim::state::Source::Region(nim::state::Region::Text));
+        }
+
+        let memory = ctx
+            .services()
+            .memories()
+            .update(
+                v.id,
+                nim::state::MemoryUpdate {
+                    sources: Some(&sources),
+                    ..Default::default()
+                },
+            )
+            .await?;
+
+        (memory, "updated")
+    } else {
+        tracing::debug!("creating new memory...");
+        let memory = ctx
+            .services()
+            .memories()
+            .create(nim::state::MemoryCreate {
+                ty: nim::state::MemoryType::Working,
+                sources: &[nim::state::Source::Region(nim::state::Region::Text)],
+                ..Default::default()
+            })
+            .await?;
+
+        (memory, "created")
+    };
+
+    ctx.ack_progress().await?;
+    // ctx.services().memories().link(memory.id, signal.content.id).await?;
     tracing::debug!("generating label categories...");
 
     let categories = ctx

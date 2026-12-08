@@ -43,6 +43,14 @@ CREATE TABLE IF NOT EXISTS messages_artifacts (
     PRIMARY KEY (message_id, artifact_id)
 );
 
+CREATE TABLE IF NOT EXISTS memories_messages (
+    memory_id       UUID            NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+    message_id      UUID            NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+
+    PRIMARY KEY (memory_id, message_id)
+);
+
 ALTER TABLE chats
 ADD last_message_id UUID REFERENCES messages(id) ON DELETE SET NULL DEFAULT NULL,
 ADD last_message_at TIMESTAMPTZ DEFAULT NULL;

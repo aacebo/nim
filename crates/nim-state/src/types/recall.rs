@@ -1,5 +1,3 @@
-use crate::MemoryId;
-
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Recall {
     pub id: RecallId,
@@ -108,14 +106,6 @@ impl std::fmt::Display for RecallSource {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct MemoryRecall {
-    pub memory_id: MemoryId,
-    pub recall_id: RecallId,
-    pub score: f32,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-}
-
 impl TryFrom<nim_store::RecallRow> for Recall {
     type Error = nim_error::Diagnostic;
 
@@ -127,16 +117,5 @@ impl TryFrom<nim_store::RecallRow> for Recall {
             query: value.query,
             created_at: value.created_at,
         })
-    }
-}
-
-impl From<nim_store::MemoryRecallRow> for MemoryRecall {
-    fn from(value: nim_store::MemoryRecallRow) -> Self {
-        Self {
-            memory_id: value.memory_id.into(),
-            recall_id: value.recall_id.into(),
-            score: value.score,
-            created_at: value.created_at,
-        }
     }
 }

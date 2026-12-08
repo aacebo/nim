@@ -1,4 +1,6 @@
-use crate::{AnnotationContent, AnnotationId, AnnotationPartial, ArtifactPartial, ChatId, Embedding, Span, TaskPartial, Version};
+use crate::{
+    AnnotationContent, AnnotationId, AnnotationPartial, ArtifactPartial, ChatId, Embedding, Span, TaskId, TaskPartial, Version,
+};
 use nim_chat::ChatMessage;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -146,5 +148,24 @@ impl TryFrom<nim_store::MessageAnnotationRow> for MessageAnnotation {
             created_at: value.created_at,
             updated_at: value.updated_at,
         })
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct MessageTask {
+    pub message_id: MessageId,
+    pub task_id: TaskId,
+    pub external_id: Option<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl From<nim_store::MessageTaskRow> for MessageTask {
+    fn from(value: nim_store::MessageTaskRow) -> Self {
+        Self {
+            message_id: value.message_id.into(),
+            task_id: value.task_id.into(),
+            external_id: value.external_id,
+            created_at: value.created_at,
+        }
     }
 }

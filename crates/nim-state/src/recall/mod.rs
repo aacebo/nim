@@ -1,8 +1,6 @@
 mod create;
 mod delete;
 mod find_by_id;
-mod link;
-mod unlink;
 
 pub use create::*;
 

@@ -316,87 +316,6 @@ impl<'a> ArtifactStorage<'a> {
 }
 
 #[derive(Copy, Clone)]
-pub struct MemoryArtifactsStorage<'a> {
-    pool: &'a sqlx::PgPool,
-}
-
-impl<'a> MemoryArtifactsStorage<'a> {
-    pub fn new(pool: &'a sqlx::PgPool) -> Self {
-        Self { pool }
-    }
-
-    #[tracing::instrument(skip(self))]
-    pub async fn find_by_id(
-        &self,
-        memory_id: uuid::Uuid,
-        artifact_id: uuid::Uuid,
-    ) -> Result<types::MemoryArtifactRow, sqlx::Error> {
-        sqlx::query_as(
-            r#"
-            SELECT
-                memory_id,
-                artifact_id,
-                created_at
-            FROM memories_artifacts
-            WHERE memory_id = $1 AND artifact_id = $2
-            "#,
-        )
-        .bind(memory_id)
-        .bind(artifact_id)
-        .fetch_one(self.pool)
-        .await
-    }
-
-    #[tracing::instrument(skip(self))]
-    pub async fn create(&self, value: types::MemoryArtifactRow) -> Result<types::MemoryArtifactRow, sqlx::Error> {
-        let row = sqlx::query_as(
-            r#"
-            INSERT INTO memories_artifacts (
-                memory_id,
-                artifact_id,
-                created_at
-            )
-            VALUES (
-                $1,
-                $2,
-                $3
-            )
-            ON CONFLICT DO NOTHING
-            RETURNING
-                memory_id,
-                artifact_id,
-                created_at
-            "#,
-        )
-        .bind(value.memory_id)
-        .bind(value.artifact_id)
-        .bind(value.created_at)
-        .fetch_optional(self.pool)
-        .await?;
-
-        match row {
-            Some(row) => Ok(row),
-            None => self.find_by_id(value.memory_id, value.artifact_id).await,
-        }
-    }
-
-    #[tracing::instrument(skip(self))]
-    pub async fn delete(&self, id: (uuid::Uuid, uuid::Uuid)) -> Result<(), sqlx::Error> {
-        sqlx::query(
-            r#"
-            DELETE FROM memories_artifacts
-            WHERE memory_id = $1 AND artifact_id = $2
-            "#,
-        )
-        .bind(id.0)
-        .bind(id.1)
-        .execute(self.pool)
-        .await?;
-        Ok(())
-    }
-}
-
-#[derive(Copy, Clone)]
 pub struct ArtifactAnnotationStorage<'a> {
     pool: &'a sqlx::PgPool,
 }
@@ -589,44 +508,40 @@ impl<'a> ArtifactAnnotationStorage<'a> {
 }
 
 #[derive(Copy, Clone)]
-pub struct MessageArtifactsStorage<'a> {
+pub struct ArtifactTasksStorage<'a> {
     pool: &'a sqlx::PgPool,
 }
 
-impl<'a> MessageArtifactsStorage<'a> {
+impl<'a> ArtifactTasksStorage<'a> {
     pub fn new(pool: &'a sqlx::PgPool) -> Self {
         Self { pool }
     }
 
     #[tracing::instrument(skip(self))]
-    pub async fn find_by_id(
-        &self,
-        message_id: uuid::Uuid,
-        artifact_id: uuid::Uuid,
-    ) -> Result<types::MessageArtifactRow, sqlx::Error> {
+    pub async fn find_by_id(&self, artifact_id: uuid::Uuid, task_id: uuid::Uuid) -> Result<types::ArtifactTaskRow, sqlx::Error> {
         sqlx::query_as(
             r#"
             SELECT
-                message_id,
                 artifact_id,
+                task_id,
                 created_at
-            FROM messages_artifacts
-            WHERE message_id = $1 AND artifact_id = $2
+            FROM artifacts_tasks
+            WHERE artifact_id = $1 AND task_id = $2
             "#,
         )
-        .bind(message_id)
         .bind(artifact_id)
+        .bind(task_id)
         .fetch_one(self.pool)
         .await
     }
 
     #[tracing::instrument(skip(self))]
-    pub async fn create(&self, value: types::MessageArtifactRow) -> Result<types::MessageArtifactRow, sqlx::Error> {
+    pub async fn create(&self, value: types::ArtifactTaskRow) -> Result<types::ArtifactTaskRow, sqlx::Error> {
         let row = sqlx::query_as(
             r#"
-            INSERT INTO messages_artifacts (
-                message_id,
+            INSERT INTO artifacts_tasks (
                 artifact_id,
+                task_id,
                 created_at
             )
             VALUES (
@@ -636,20 +551,20 @@ impl<'a> MessageArtifactsStorage<'a> {
             )
             ON CONFLICT DO NOTHING
             RETURNING
-                message_id,
                 artifact_id,
+                task_id,
                 created_at
             "#,
         )
-        .bind(value.message_id)
         .bind(value.artifact_id)
+        .bind(value.task_id)
         .bind(value.created_at)
         .fetch_optional(self.pool)
         .await?;
 
         match row {
             Some(row) => Ok(row),
-            None => self.find_by_id(value.message_id, value.artifact_id).await,
+            None => self.find_by_id(value.artifact_id, value.task_id).await,
         }
     }
 
@@ -657,8 +572,8 @@ impl<'a> MessageArtifactsStorage<'a> {
     pub async fn delete(&self, id: (uuid::Uuid, uuid::Uuid)) -> Result<(), sqlx::Error> {
         sqlx::query(
             r#"
-            DELETE FROM messages_artifacts
-            WHERE message_id = $1 AND artifact_id = $2
+            DELETE FROM artifacts_tasks
+            WHERE artifact_id = $1 AND task_id = $2
             "#,
         )
         .bind(id.0)

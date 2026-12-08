@@ -172,7 +172,7 @@ async fn process_response(
         .await?;
 
     *active_task = Some((task.id, started_at, Some(response.id)));
-    ctx.services().tasks().link_message(response.id, task.id, None).await?;
+    ctx.services().messages().link_task(response.id, task.id, None).await?;
     let event = ctx
         .services()
         .tasks()

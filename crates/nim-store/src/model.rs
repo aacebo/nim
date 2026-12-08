@@ -376,3 +376,80 @@ impl<'a> ModelWeightStorage<'a> {
         Ok(())
     }
 }
+
+#[derive(Copy, Clone)]
+pub struct ModelTasksStorage<'a> {
+    pool: &'a sqlx::PgPool,
+}
+
+impl<'a> ModelTasksStorage<'a> {
+    pub fn new(pool: &'a sqlx::PgPool) -> Self {
+        Self { pool }
+    }
+
+    #[tracing::instrument(skip(self))]
+    pub async fn find_by_id(&self, model_id: uuid::Uuid, task_id: uuid::Uuid) -> Result<types::ModelTaskRow, sqlx::Error> {
+        sqlx::query_as(
+            r#"
+            SELECT
+                model_id,
+                task_id,
+                created_at
+            FROM models_tasks
+            WHERE model_id = $1 AND task_id = $2
+            "#,
+        )
+        .bind(model_id)
+        .bind(task_id)
+        .fetch_one(self.pool)
+        .await
+    }
+
+    #[tracing::instrument(skip(self))]
+    pub async fn create(&self, value: types::ModelTaskRow) -> Result<types::ModelTaskRow, sqlx::Error> {
+        let row = sqlx::query_as(
+            r#"
+            INSERT INTO models_tasks (
+                model_id,
+                task_id,
+                created_at
+            )
+            VALUES (
+                $1,
+                $2,
+                $3
+            )
+            ON CONFLICT DO NOTHING
+            RETURNING
+                model_id,
+                task_id,
+                created_at
+            "#,
+        )
+        .bind(value.model_id)
+        .bind(value.task_id)
+        .bind(value.created_at)
+        .fetch_optional(self.pool)
+        .await?;
+
+        match row {
+            Some(row) => Ok(row),
+            None => self.find_by_id(value.model_id, value.task_id).await,
+        }
+    }
+
+    #[tracing::instrument(skip(self))]
+    pub async fn delete(&self, id: (uuid::Uuid, uuid::Uuid)) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            r#"
+            DELETE FROM models_tasks
+            WHERE model_id = $1 AND task_id = $2
+            "#,
+        )
+        .bind(id.0)
+        .bind(id.1)
+        .execute(self.pool)
+        .await?;
+        Ok(())
+    }
+}

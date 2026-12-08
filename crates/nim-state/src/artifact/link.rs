@@ -1,16 +1,14 @@
-use nim_store::MemoryArtifactRow;
-
-use crate::{ArtifactId, ArtifactService, MemoryArtifact, MemoryId};
+use crate::{ArtifactId, ArtifactService, ArtifactTask, TaskId};
 
 impl<'a> ArtifactService<'a> {
     #[tracing::instrument(skip(self))]
-    pub async fn link(&self, memory_id: MemoryId, artifact_id: ArtifactId) -> nim_error::Result<MemoryArtifact> {
+    pub async fn link_task(&self, artifact_id: ArtifactId, task_id: TaskId) -> nim_error::Result<ArtifactTask> {
         let row = self
             .storage
-            .memory_artifacts()
-            .create(MemoryArtifactRow {
-                memory_id: memory_id.into(),
+            .artifact_tasks()
+            .create(nim_store::ArtifactTaskRow {
                 artifact_id: artifact_id.into(),
+                task_id: task_id.into(),
                 created_at: chrono::Utc::now(),
             })
             .await?;

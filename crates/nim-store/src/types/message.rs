@@ -28,3 +28,18 @@ pub struct MessageAnnotationRow {
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct MessageArtifactRow {
+    pub message_id: uuid::Uuid,
+    pub artifact_id: uuid::Uuid,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct MessageTaskRow {
+    pub message_id: uuid::Uuid,
+    pub task_id: uuid::Uuid,
+    pub external_id: Option<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}

@@ -6,6 +6,8 @@ mod find_by_id;
 mod find_by_name;
 mod find_weight;
 mod find_weights;
+mod link;
+mod unlink;
 mod update;
 mod update_weight;
 mod upsert;

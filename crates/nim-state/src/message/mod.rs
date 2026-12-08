@@ -10,6 +10,8 @@ mod find_by_id;
 mod find_by_reply_to_id;
 mod find_history;
 mod find_last_message;
+mod link;
+mod unlink;
 mod update;
 mod update_annotation;
 

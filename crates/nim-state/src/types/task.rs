@@ -1,4 +1,4 @@
-use crate::{ArtifactId, ChatId, MessageId, ModelId, Source, Version};
+use crate::{Source, Version};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Task {
@@ -149,76 +149,6 @@ impl TryFrom<nim_store::TaskRow> for Task {
             created_at: value.created_at,
             updated_at: value.updated_at,
         })
-    }
-}
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct ModelTask {
-    pub model_id: ModelId,
-    pub task_id: TaskId,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-}
-
-impl From<nim_store::ModelTaskRow> for ModelTask {
-    fn from(value: nim_store::ModelTaskRow) -> Self {
-        Self {
-            model_id: value.model_id.into(),
-            task_id: value.task_id.into(),
-            created_at: value.created_at,
-        }
-    }
-}
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct ArtifactTask {
-    pub artifact_id: ArtifactId,
-    pub task_id: TaskId,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-}
-
-impl From<nim_store::ArtifactTaskRow> for ArtifactTask {
-    fn from(value: nim_store::ArtifactTaskRow) -> Self {
-        Self {
-            artifact_id: value.artifact_id.into(),
-            task_id: value.task_id.into(),
-            created_at: value.created_at,
-        }
-    }
-}
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct ChatTask {
-    pub chat_id: ChatId,
-    pub task_id: TaskId,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-}
-
-impl From<nim_store::ChatTaskRow> for ChatTask {
-    fn from(value: nim_store::ChatTaskRow) -> Self {
-        Self {
-            chat_id: value.chat_id.into(),
-            task_id: value.task_id.into(),
-            created_at: value.created_at,
-        }
-    }
-}
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct MessageTask {
-    pub message_id: MessageId,
-    pub task_id: TaskId,
-    pub external_id: Option<String>,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-}
-
-impl From<nim_store::MessageTaskRow> for MessageTask {
-    fn from(value: nim_store::MessageTaskRow) -> Self {
-        Self {
-            message_id: value.message_id.into(),
-            task_id: value.task_id.into(),
-            external_id: value.external_id,
-            created_at: value.created_at,
-        }
     }
 }
 

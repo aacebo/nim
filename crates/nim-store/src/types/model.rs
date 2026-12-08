@@ -22,3 +22,10 @@ pub struct ModelWeightRow {
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct ModelTaskRow {
+    pub model_id: uuid::Uuid,
+    pub task_id: uuid::Uuid,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}

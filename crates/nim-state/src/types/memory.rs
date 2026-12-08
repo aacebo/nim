@@ -1,4 +1,4 @@
-use crate::{ArtifactPartial, Context, Embedding, Source, Version};
+use crate::{ArtifactId, ArtifactPartial, Context, Embedding, MessageId, RecallId, Source, Version};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Memory {
@@ -207,6 +207,59 @@ impl From<nim_store::MemoryRelationRow> for MemoryRelation {
         Self {
             source_id: value.source_id.into(),
             target_id: value.target_id.into(),
+            created_at: value.created_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct MemoryArtifact {
+    pub memory_id: MemoryId,
+    pub artifact_id: ArtifactId,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl From<nim_store::MemoryArtifactRow> for MemoryArtifact {
+    fn from(value: nim_store::MemoryArtifactRow) -> Self {
+        Self {
+            memory_id: value.memory_id.into(),
+            artifact_id: value.artifact_id.into(),
+            created_at: value.created_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct MemoryMessage {
+    pub memory_id: MemoryId,
+    pub message_id: MessageId,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl From<nim_store::MemoryMessageRow> for MemoryMessage {
+    fn from(value: nim_store::MemoryMessageRow) -> Self {
+        Self {
+            memory_id: value.memory_id.into(),
+            message_id: value.message_id.into(),
+            created_at: value.created_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct MemoryRecall {
+    pub memory_id: MemoryId,
+    pub recall_id: RecallId,
+    pub score: f32,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl From<nim_store::MemoryRecallRow> for MemoryRecall {
+    fn from(value: nim_store::MemoryRecallRow) -> Self {
+        Self {
+            memory_id: value.memory_id.into(),
+            recall_id: value.recall_id.into(),
+            score: value.score,
             created_at: value.created_at,
         }
     }

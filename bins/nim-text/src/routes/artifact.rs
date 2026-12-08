@@ -123,7 +123,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
     };
 
     ctx.ack_progress().await?;
-    ctx.services().artifacts().link(memory.id, signal.content.id).await?;
+    ctx.services().memories().link_artifact(memory.id, signal.content.id).await?;
 
     let mut pending_annotations = Vec::new();
     tracing::debug!("generating label categories...");

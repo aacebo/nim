@@ -1,4 +1,4 @@
-use crate::Version;
+use crate::{TaskId, Version};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
@@ -212,4 +212,21 @@ impl<'de> serde::Deserialize<'de> for ModelWeightId {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ModelWeightContent {
     Platt { a: f32, b: f32 },
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ModelTask {
+    pub model_id: ModelId,
+    pub task_id: TaskId,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl From<nim_store::ModelTaskRow> for ModelTask {
+    fn from(value: nim_store::ModelTaskRow) -> Self {
+        Self {
+            model_id: value.model_id.into(),
+            task_id: value.task_id.into(),
+            created_at: value.created_at,
+        }
+    }
 }

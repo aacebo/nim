@@ -1,4 +1,4 @@
-use crate::{ArtifactId, Embedding, EntityId, MessageId, MessagePartial, Version};
+use crate::{ArtifactId, Embedding, EntityId, MessageId, MessagePartial, TaskId, Version};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Chat {
@@ -124,6 +124,23 @@ impl From<nim_store::ChatArtifactRow> for ChatArtifact {
         Self {
             chat_id: value.chat_id.into(),
             artifact_id: value.artifact_id.into(),
+            created_at: value.created_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ChatTask {
+    pub chat_id: ChatId,
+    pub task_id: TaskId,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl From<nim_store::ChatTaskRow> for ChatTask {
+    fn from(value: nim_store::ChatTaskRow) -> Self {
+        Self {
+            chat_id: value.chat_id.into(),
+            task_id: value.task_id.into(),
             created_at: value.created_at,
         }
     }

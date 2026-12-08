@@ -1,11 +1,11 @@
-use crate::{ArtifactId, ArtifactService, MemoryId};
+use crate::{ArtifactId, ArtifactService, TaskId};
 
 impl<'a> ArtifactService<'a> {
     #[tracing::instrument(skip(self))]
-    pub async fn unlink(&self, memory_id: MemoryId, artifact_id: ArtifactId) -> nim_error::Result<()> {
+    pub async fn unlink_task(&self, artifact_id: ArtifactId, task_id: TaskId) -> nim_error::Result<()> {
         self.storage
-            .memory_artifacts()
-            .delete((memory_id.into(), artifact_id.into()))
+            .artifact_tasks()
+            .delete((artifact_id.into(), task_id.into()))
             .await?;
 
         Ok(())

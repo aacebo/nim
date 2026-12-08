@@ -26,3 +26,25 @@ pub struct MemoryRelationRow {
     pub target_id: uuid::Uuid,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct MemoryArtifactRow {
+    pub memory_id: uuid::Uuid,
+    pub artifact_id: uuid::Uuid,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct MemoryMessageRow {
+    pub memory_id: uuid::Uuid,
+    pub message_id: uuid::Uuid,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct MemoryRecallRow {
+    pub memory_id: uuid::Uuid,
+    pub recall_id: uuid::Uuid,
+    pub score: f32,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}

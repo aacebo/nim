@@ -1,4 +1,4 @@
-use crate::{AnnotationContent, AnnotationId, AnnotationPartial, Embedding, MemoryId, Span, Version};
+use crate::{AnnotationContent, AnnotationId, AnnotationPartial, Embedding, Span, TaskId, Version};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Artifact {
@@ -127,23 +127,6 @@ impl std::fmt::Display for ArtifactContent {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct MemoryArtifact {
-    pub memory_id: MemoryId,
-    pub artifact_id: ArtifactId,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-}
-
-impl From<nim_store::MemoryArtifactRow> for MemoryArtifact {
-    fn from(value: nim_store::MemoryArtifactRow) -> Self {
-        Self {
-            memory_id: value.memory_id.into(),
-            artifact_id: value.artifact_id.into(),
-            created_at: value.created_at,
-        }
-    }
-}
-
 #[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ArtifactId(uuid::Uuid);
 
@@ -231,5 +214,22 @@ impl TryFrom<nim_store::ArtifactAnnotationRow> for ArtifactAnnotation {
             created_at: value.created_at,
             updated_at: value.updated_at,
         })
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ArtifactTask {
+    pub artifact_id: ArtifactId,
+    pub task_id: TaskId,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl From<nim_store::ArtifactTaskRow> for ArtifactTask {
+    fn from(value: nim_store::ArtifactTaskRow) -> Self {
+        Self {
+            artifact_id: value.artifact_id.into(),
+            task_id: value.task_id.into(),
+            created_at: value.created_at,
+        }
     }
 }

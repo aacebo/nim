@@ -9,8 +9,6 @@ mod find_by_message_id;
 mod find_by_model_id;
 mod find_event_by_id;
 mod find_events;
-mod link;
-mod unlink;
 mod update;
 
 pub use create::*;

@@ -445,3 +445,247 @@ impl<'a> MemoryRelationsStorage<'a> {
         Ok(())
     }
 }
+
+#[derive(Copy, Clone)]
+pub struct MemoryArtifactsStorage<'a> {
+    pool: &'a sqlx::PgPool,
+}
+
+impl<'a> MemoryArtifactsStorage<'a> {
+    pub fn new(pool: &'a sqlx::PgPool) -> Self {
+        Self { pool }
+    }
+
+    #[tracing::instrument(skip(self))]
+    pub async fn find_by_id(
+        &self,
+        memory_id: uuid::Uuid,
+        artifact_id: uuid::Uuid,
+    ) -> Result<types::MemoryArtifactRow, sqlx::Error> {
+        sqlx::query_as(
+            r#"
+            SELECT
+                memory_id,
+                artifact_id,
+                created_at
+            FROM memories_artifacts
+            WHERE memory_id = $1 AND artifact_id = $2
+            "#,
+        )
+        .bind(memory_id)
+        .bind(artifact_id)
+        .fetch_one(self.pool)
+        .await
+    }
+
+    #[tracing::instrument(skip(self))]
+    pub async fn create(&self, value: types::MemoryArtifactRow) -> Result<types::MemoryArtifactRow, sqlx::Error> {
+        let row = sqlx::query_as(
+            r#"
+            INSERT INTO memories_artifacts (
+                memory_id,
+                artifact_id,
+                created_at
+            )
+            VALUES (
+                $1,
+                $2,
+                $3
+            )
+            ON CONFLICT DO NOTHING
+            RETURNING
+                memory_id,
+                artifact_id,
+                created_at
+            "#,
+        )
+        .bind(value.memory_id)
+        .bind(value.artifact_id)
+        .bind(value.created_at)
+        .fetch_optional(self.pool)
+        .await?;
+
+        match row {
+            Some(row) => Ok(row),
+            None => self.find_by_id(value.memory_id, value.artifact_id).await,
+        }
+    }
+
+    #[tracing::instrument(skip(self))]
+    pub async fn delete(&self, id: (uuid::Uuid, uuid::Uuid)) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            r#"
+            DELETE FROM memories_artifacts
+            WHERE memory_id = $1 AND artifact_id = $2
+            "#,
+        )
+        .bind(id.0)
+        .bind(id.1)
+        .execute(self.pool)
+        .await?;
+        Ok(())
+    }
+}
+
+#[derive(Copy, Clone)]
+pub struct MemoryMessagesStorage<'a> {
+    pool: &'a sqlx::PgPool,
+}
+
+impl<'a> MemoryMessagesStorage<'a> {
+    pub fn new(pool: &'a sqlx::PgPool) -> Self {
+        Self { pool }
+    }
+
+    #[tracing::instrument(skip(self))]
+    pub async fn find_by_id(
+        &self,
+        memory_id: uuid::Uuid,
+        message_id: uuid::Uuid,
+    ) -> Result<types::MemoryMessageRow, sqlx::Error> {
+        sqlx::query_as(
+            r#"
+            SELECT
+                memory_id,
+                message_id,
+                created_at
+            FROM memories_messages
+            WHERE memory_id = $1 AND message_id = $2
+            "#,
+        )
+        .bind(memory_id)
+        .bind(message_id)
+        .fetch_one(self.pool)
+        .await
+    }
+
+    #[tracing::instrument(skip(self))]
+    pub async fn create(&self, value: types::MemoryMessageRow) -> Result<types::MemoryMessageRow, sqlx::Error> {
+        let row = sqlx::query_as(
+            r#"
+            INSERT INTO memories_messages (
+                memory_id,
+                message_id,
+                created_at
+            )
+            VALUES (
+                $1,
+                $2,
+                $3
+            )
+            ON CONFLICT DO NOTHING
+            RETURNING
+                memory_id,
+                message_id,
+                created_at
+            "#,
+        )
+        .bind(value.memory_id)
+        .bind(value.message_id)
+        .bind(value.created_at)
+        .fetch_optional(self.pool)
+        .await?;
+
+        match row {
+            Some(row) => Ok(row),
+            None => self.find_by_id(value.memory_id, value.message_id).await,
+        }
+    }
+
+    #[tracing::instrument(skip(self))]
+    pub async fn delete(&self, id: (uuid::Uuid, uuid::Uuid)) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            r#"
+            DELETE FROM memories_messages
+            WHERE memory_id = $1 AND message_id = $2
+            "#,
+        )
+        .bind(id.0)
+        .bind(id.1)
+        .execute(self.pool)
+        .await?;
+        Ok(())
+    }
+}
+
+#[derive(Copy, Clone)]
+pub struct MemoryRecallsStorage<'a> {
+    pool: &'a sqlx::PgPool,
+}
+
+impl<'a> MemoryRecallsStorage<'a> {
+    pub fn new(pool: &'a sqlx::PgPool) -> Self {
+        Self { pool }
+    }
+
+    #[tracing::instrument(skip(self))]
+    pub async fn find_by_id(&self, memory_id: uuid::Uuid, recall_id: uuid::Uuid) -> Result<types::MemoryRecallRow, sqlx::Error> {
+        sqlx::query_as(
+            r#"
+            SELECT
+                memory_id,
+                recall_id,
+                score,
+                created_at
+            FROM memories_recalls
+            WHERE memory_id = $1 AND recall_id = $2
+            "#,
+        )
+        .bind(memory_id)
+        .bind(recall_id)
+        .fetch_one(self.pool)
+        .await
+    }
+
+    #[tracing::instrument(skip(self))]
+    pub async fn create(&self, value: types::MemoryRecallRow) -> Result<types::MemoryRecallRow, sqlx::Error> {
+        let row = sqlx::query_as(
+            r#"
+            INSERT INTO memories_recalls (
+                memory_id,
+                recall_id,
+                score,
+                created_at
+            )
+            VALUES (
+                $1,
+                $2,
+                $3,
+                $4
+            )
+            ON CONFLICT DO NOTHING
+            RETURNING
+                memory_id,
+                recall_id,
+                score,
+                created_at
+            "#,
+        )
+        .bind(value.memory_id)
+        .bind(value.recall_id)
+        .bind(value.score)
+        .bind(value.created_at)
+        .fetch_optional(self.pool)
+        .await?;
+
+        match row {
+            Some(row) => Ok(row),
+            None => self.find_by_id(value.memory_id, value.recall_id).await,
+        }
+    }
+
+    #[tracing::instrument(skip(self))]
+    pub async fn delete(&self, id: (uuid::Uuid, uuid::Uuid)) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            r#"
+            DELETE FROM memories_recalls
+            WHERE memory_id = $1 AND recall_id = $2
+            "#,
+        )
+        .bind(id.0)
+        .bind(id.1)
+        .execute(self.pool)
+        .await?;
+        Ok(())
+    }
+}

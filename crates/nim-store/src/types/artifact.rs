@@ -16,20 +16,6 @@ pub struct ArtifactRow {
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
-pub struct MemoryArtifactRow {
-    pub memory_id: uuid::Uuid,
-    pub artifact_id: uuid::Uuid,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-}
-
-#[derive(Debug, Clone, sqlx::FromRow)]
-pub struct MessageArtifactRow {
-    pub message_id: uuid::Uuid,
-    pub artifact_id: uuid::Uuid,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-}
-
-#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ArtifactAnnotationRow {
     pub id: uuid::Uuid,
     pub version: i32,
@@ -40,4 +26,11 @@ pub struct ArtifactAnnotationRow {
     pub embedding: Option<pgvector::Vector>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct ArtifactTaskRow {
+    pub artifact_id: uuid::Uuid,
+    pub task_id: uuid::Uuid,
+    pub created_at: chrono::DateTime<chrono::Utc>,
 }

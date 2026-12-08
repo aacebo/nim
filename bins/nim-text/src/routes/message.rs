@@ -66,7 +66,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Message>) -> nim::err
         None
     };
 
-    let (_memory, _subject) = if let Some(v) = memory {
+    let (memory, subject) = if let Some(v) = memory {
         tracing::debug!("updating existing memory...");
         let mut sources = v.sources;
 
@@ -103,7 +103,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Message>) -> nim::err
     };
 
     ctx.ack_progress().await?;
-    // ctx.services().memories().link(memory.id, signal.content.id).await?;
+    ctx.services().memories().link_message(memory.id, message.id).await?;
     tracing::debug!("generating label categories...");
 
     let categories = ctx
@@ -442,6 +442,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Message>) -> nim::err
 
     let message = ctx.services().messages().find_by_id(message.id).await?;
     ctx.signals().publish("nim.message.updated", message.clone()).await?;
+    ctx.signals().publish(format!("nim.memory.{subject}"), memory).await?;
     ctx.signals().publish("nim.message.interpretation.completed", message).await?;
     Ok(())
 }

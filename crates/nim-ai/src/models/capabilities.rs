@@ -24,7 +24,7 @@ impl crate::Classify for Model {
         &'a self,
         model: &'a Model,
         input: &'a [&'a [u8]],
-        options: crate::ClassifyOptions<'a>,
+        options: crate::ClassifyOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<crate::Classification>>>> + Send + 'a>> {
         Box::pin(async move { self.try_classify()?.classify(model, input, options).await })
     }

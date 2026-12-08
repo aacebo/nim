@@ -9,7 +9,7 @@ pub trait Transcribe: Send + Sync {
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>>;
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct TranscribeOptions<'a> {
     pub language: Option<&'a str>,
     pub max_tokens: Option<usize>,

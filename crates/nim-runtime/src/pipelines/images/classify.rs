@@ -40,9 +40,9 @@ impl ImagePipelines {
             mode: options.mode,
             min_score: options.min_score,
             limit: options.limit,
-            labels: options.labels.as_deref(),
+            labels: options.labels,
             multi_label: options.multi_label,
-            hypothesis_template: options.hypothesis.as_deref().unwrap_or("This example is about {}."),
+            hypothesis_template: options.hypothesis.unwrap_or("This example is about {}.".into()),
         };
 
         classify_options.validate()?;

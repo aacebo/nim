@@ -31,7 +31,8 @@ pub use synthesize::*;
 #[cfg(feature = "audio")]
 pub use transcribe::*;
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MediaType {
     Text,
 

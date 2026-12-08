@@ -25,7 +25,7 @@ impl<E: Embed> Classify for KeyBert<E> {
         &'a self,
         model: &'a Model,
         input: &'a [&'a [u8]],
-        options: ClassifyOptions<'a>,
+        options: ClassifyOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<Classification>>>> + Send + 'a>> {
         Box::pin(async move {
             if options.media_type != MediaType::Text {

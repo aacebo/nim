@@ -28,7 +28,7 @@ pub async fn entities<C: Classify + ?Sized>(
     classifier: &C,
     model: &Model,
     input: &[&[u8]],
-    options: ClassifyOptions<'_>,
+    options: ClassifyOptions,
 ) -> nim_error::Result<Vec<Vec<Classification>>> {
     let options = ClassifyOptions {
         mode: ClassifyMode::Whole,
@@ -77,7 +77,7 @@ pub async fn entities<C: Classify + ?Sized>(
 
 pub fn retain(
     classifications: Vec<Classification>,
-    options: ClassifyOptions<'_>,
+    options: ClassifyOptions,
     min_score: f64,
 ) -> nim_error::Result<Vec<Classification>> {
     let labels = options

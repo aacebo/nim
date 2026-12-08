@@ -26,6 +26,7 @@ pub trait Embed: Send + Sync {
 }
 
 #[derive(Debug, Default, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum EmbedMode {
     #[default]
     Raw,
@@ -33,7 +34,7 @@ pub enum EmbedMode {
     Document,
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EmbedOptions {
     pub mode: EmbedMode,
     pub instruction: Option<String>,

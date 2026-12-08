@@ -16,7 +16,7 @@ pub trait Split: Send + Sync {
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Word>>> + Send + 'a>>;
 }
 
-#[derive(Debug, Default, Copy, Clone, PartialEq)]
+#[derive(Debug, Default, Copy, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SplitOptions {
     /// max number of generated splits
     pub max_length: Option<usize>,

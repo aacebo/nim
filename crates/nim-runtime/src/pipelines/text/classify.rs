@@ -56,9 +56,9 @@ impl TextPipelines {
                 mode: options.mode,
                 min_score: group.min_score,
                 limit: group.limit,
-                labels: group.labels.as_deref(),
+                labels: group.labels.clone(),
                 multi_label: group.multi_label,
-                hypothesis_template: group.hypothesis.as_deref().unwrap_or("This example is about {}."),
+                hypothesis_template: group.hypothesis.clone().unwrap_or("This example is about {}.".into()),
             };
 
             classify_options.validate()?;

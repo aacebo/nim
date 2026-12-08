@@ -9,7 +9,7 @@ pub trait Summarize: Send + Sync {
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>>;
 }
 
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SummarizeOptions {
     pub max_tokens: Option<usize>,
     pub beams: Option<usize>,

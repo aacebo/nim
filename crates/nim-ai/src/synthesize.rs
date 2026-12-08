@@ -9,7 +9,8 @@ pub trait Synthesize: Send + Sync {
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<u8>>> + Send + 'a>>;
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SpeechRate {
     Slow,
     #[default]
@@ -17,7 +18,7 @@ pub enum SpeechRate {
     Fast,
 }
 
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SynthesizeOptions {
     pub speed: Option<SpeechRate>,
     pub voice: Option<String>,

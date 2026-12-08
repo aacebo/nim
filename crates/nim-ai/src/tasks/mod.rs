@@ -46,11 +46,7 @@ pub async fn keywords_with<E: Embed + ?Sized>(
     keybert::keywords(embedder, model, input, top_n).await
 }
 
-pub async fn classify(
-    model: &Model,
-    input: &[&[u8]],
-    options: ClassifyOptions<'_>,
-) -> nim_error::Result<Vec<Vec<Classification>>> {
+pub async fn classify(model: &Model, input: &[&[u8]], options: ClassifyOptions) -> nim_error::Result<Vec<Vec<Classification>>> {
     classify_with(model, model, input, options).await
 }
 
@@ -58,7 +54,7 @@ async fn classify_with<C: Classify + ?Sized>(
     classifier: &C,
     model: &Model,
     input: &[&[u8]],
-    options: ClassifyOptions<'_>,
+    options: ClassifyOptions,
 ) -> nim_error::Result<Vec<Vec<Classification>>> {
     options.validate()?;
     let out = classifier.classify(model, input, options.clone()).await?;
@@ -73,7 +69,10 @@ async fn classify_with<C: Classify + ?Sized>(
         for classification in classifications {
             if !classification.score.is_finite()
                 || !(0.0..=1.0).contains(&classification.score)
-                || options.labels.is_some_and(|labels| !labels.contains(&classification.label))
+                || options
+                    .labels
+                    .as_ref()
+                    .is_some_and(|labels| !labels.contains(&classification.label))
             {
                 return Err(nim_error::Diagnostic::message(
                     "classification returned an invalid label or score",

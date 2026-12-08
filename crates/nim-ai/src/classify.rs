@@ -5,29 +5,30 @@ pub trait Classify: Send + Sync {
         &'a self,
         model: &'a Model,
         input: &'a [&'a [u8]],
-        options: ClassifyOptions<'a>,
+        options: ClassifyOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<Classification>>>> + Send + 'a>>;
 }
 
-#[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ClassifyMode {
     #[default]
     Whole,
     Regions,
 }
 
-#[derive(Debug, Clone)]
-pub struct ClassifyOptions<'a> {
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ClassifyOptions {
     pub media_type: MediaType,
     pub mode: ClassifyMode,
     pub min_score: f64,
     pub limit: Option<usize>,
-    pub labels: Option<&'a [String]>,
+    pub labels: Option<Vec<String>>,
     pub multi_label: bool,
-    pub hypothesis_template: &'a str,
+    pub hypothesis_template: String,
 }
 
-impl ClassifyOptions<'_> {
+impl ClassifyOptions {
     pub fn new(media_type: MediaType) -> Self {
         Self {
             media_type,
@@ -36,7 +37,7 @@ impl ClassifyOptions<'_> {
             limit: None,
             labels: None,
             multi_label: false,
-            hypothesis_template: "This example is about {}.",
+            hypothesis_template: "This example is about {}.".into(),
         }
     }
 
@@ -51,7 +52,7 @@ impl ClassifyOptions<'_> {
             ));
         }
 
-        if let Some(labels) = self.labels {
+        if let Some(labels) = &self.labels {
             if labels.is_empty() || labels.iter().any(|label| label.trim().is_empty()) {
                 return Err(nim_error::Diagnostic::message(
                     "labels must contain at least one nonblank label",
@@ -76,7 +77,10 @@ impl ClassifyOptions<'_> {
         if classifications.iter().any(|classification| {
             !classification.score.is_finite()
                 || !(0.0..=1.0).contains(&classification.score)
-                || self.labels.is_some_and(|labels| !labels.contains(&classification.label))
+                || self
+                    .labels
+                    .as_ref()
+                    .is_some_and(|labels| !labels.contains(&classification.label))
         }) {
             return Err(nim_error::Diagnostic::message(
                 "classification returned an invalid label or score",

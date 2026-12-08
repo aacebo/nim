@@ -76,12 +76,7 @@ impl BartZeroShotClassifier {
         Ok(Forward::forward(self, input)?.squeeze(0)?.to_vec1::<f32>()?)
     }
 
-    fn custom_text(
-        &self,
-        model: &Model,
-        text: &[&str],
-        options: ClassifyOptions<'_>,
-    ) -> nim_error::Result<Vec<Vec<Classification>>> {
+    fn custom_text(&self, model: &Model, text: &[&str], options: ClassifyOptions) -> nim_error::Result<Vec<Vec<Classification>>> {
         let mut tokenizer = model.tokenizer()?.clone();
         tokenizer.with_padding(None);
         tokenizer
@@ -217,7 +212,7 @@ impl Classify for BartZeroShotClassifier {
         &'a self,
         model: &'a Model,
         input: &'a [&'a [u8]],
-        options: ClassifyOptions<'a>,
+        options: ClassifyOptions,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<Classification>>>> + Send + 'a>> {
         Box::pin(async move {
             if options.media_type != MediaType::Text {
@@ -230,7 +225,7 @@ impl Classify for BartZeroShotClassifier {
                 .collect::<Result<Vec<_>, _>>()?;
             options.validate()?;
 
-            let out = match (options.mode, options.labels) {
+            let out = match (options.mode, &options.labels) {
                 (ClassifyMode::Whole, Some(_)) => Ok(self
                     .custom_text(model, &text, options.clone())?
                     .into_iter()

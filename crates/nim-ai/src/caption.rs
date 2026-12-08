@@ -9,7 +9,7 @@ pub trait Caption: Send + Sync {
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<TextOutput>>> + Send + 'a>>;
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CaptionOptions {
     pub media_type: MediaType,
     pub max_tokens: Option<usize>,

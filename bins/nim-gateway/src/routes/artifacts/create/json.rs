@@ -7,6 +7,7 @@ pub struct Body {
     pub name: String,
     pub text: Option<String>,
     pub url: Option<String>,
+    pub media_type: Option<String>,
     #[serde(default)]
     pub headers: std::collections::BTreeMap<String, String>,
 }
@@ -16,6 +17,7 @@ pub async fn route(ctx: HttpContext, body: extract::Json<Body>) -> nim::error::R
         name,
         text,
         url,
+        media_type,
         headers,
     } = body.into_inner();
 
@@ -34,7 +36,7 @@ pub async fn route(ctx: HttpContext, body: extract::Json<Body>) -> nim::error::R
                 url: url.to_string(),
                 headers,
                 size: None,
-                media_type: None,
+                media_type,
             }
         }
         _ => {
@@ -58,15 +60,26 @@ pub async fn route(ctx: HttpContext, body: extract::Json<Body>) -> nim::error::R
         .await?;
 
     let subject = if resource {
-        artifact.name.rsplit_once('.').and_then(|(_, extension)| {
-            let mime = mime_guess::from_ext(extension).first_or_octet_stream();
-            match mime.type_() {
+        let media_type = match &artifact.content {
+            nim::state::ArtifactContent::Resource { media_type, .. } => {
+                media_type.as_deref().and_then(|value| value.parse().ok())
+            }
+            _ => None,
+        };
+
+        media_type
+            .or_else(|| {
+                artifact
+                    .name
+                    .rsplit_once('.')
+                    .and_then(|(_, extension)| mime_guess::from_ext(extension).first())
+            })
+            .and_then(|mime: mime::Mime| match mime.type_() {
                 mime::AUDIO => Some("nim.artifact.audio.created"),
                 mime::IMAGE => Some("nim.artifact.image.created"),
                 mime::TEXT => Some("nim.artifact.text.created"),
                 _ => None,
-            }
-        })
+            })
     } else {
         Some("nim.artifact.text.created")
     };

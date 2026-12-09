@@ -227,6 +227,37 @@ customElements.define("nim-chat", class extends HTMLElement {
         }
 
         chatInput.addEventListener("input", resizeChatInput, { signal });
+        chatInput.addEventListener("paste", (event) => {
+            if (chatInput.readOnly || !event.clipboardData) return;
+            const clipboard = event.clipboardData;
+            const files = [...clipboard.items].filter((item) => item.kind === "file").map((item) => item.getAsFile()).filter(Boolean);
+
+            if (files.length) {
+                handleChatFiles(files);
+                return;
+            }
+
+            if (clipboard.files.length) {
+                handleChatFiles(clipboard.files);
+                return;
+            }
+
+            const html = clipboard.getData("text/html");
+            if (!html) return;
+            const documentView = new DOMParser().parseFromString(html, "text/html");
+            const urls = [...new Set([...documentView.querySelectorAll("img[src]")].map((image) => image.getAttribute("src")))];
+
+            for (const url of urls) {
+                if (!/^(https?:|data:image\/)/i.test(url)) continue;
+                const attachment = {
+                    file: new File([], "Pasted image"), kind: "image", url, artifactId: null, status: "uploading", attempt: 0,
+                };
+                pendingAttachments.push(attachment);
+                void uploadAttachment(attachment);
+            }
+
+            renderAttachments();
+        }, { signal });
         chatInput.addEventListener("keydown", (event) => {
             if (event.isComposing || event.key !== "Enter" || event.shiftKey) return;
             event.preventDefault();
@@ -753,6 +784,49 @@ customElements.define("nim-chat", class extends HTMLElement {
 
             try {
                 if (!socket.connected) throw new Error("Connection unavailable. Retry this attachment.");
+                if (attachment.url && /^https?:/i.test(attachment.url)) {
+                    if (!attachment.resourceId) {
+                        const response = await fetch("/artifacts", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ name: attachment.file.name, url: attachment.url, media_type: "image/*" }),
+                            signal: attachment.controller.signal,
+                        });
+                        if (!response.ok) throw new Error(`Image creation failed (${response.status}).`);
+                        const artifact = await response.json();
+                        if (!artifact?.id) throw new Error("Invalid upload response.");
+                        attachment.resourceId = artifact.id;
+                    }
+                    const response = await fetch(`/artifacts/${encodeURIComponent(attachment.resourceId)}/content`, {
+                        signal: attachment.controller.signal,
+                    });
+                    if (!response.ok) throw new Error(`Image retrieval failed (${response.status}).`);
+                    const blob = await response.blob();
+                    if (!blob.type.startsWith("image/")) throw new Error("Clipboard URL did not return an image.");
+                    if (!blob.size || blob.size > maxAttachmentSize) throw new Error("Image must be smaller than 10 MiB.");
+                    if (attachment.attempt !== attempt || signal.aborted) return;
+                    if (attachment.preview) URL.revokeObjectURL(attachment.preview);
+                    attachment.preview = URL.createObjectURL(blob);
+                    attachment.artifactId = attachment.resourceId;
+                    attachment.status = "evaluating";
+                    const event = pendingArtifactEvents.get(attachment.artifactId);
+                    pendingArtifactEvents.delete(attachment.artifactId);
+                    if (event) handleArtifactEvent(event);
+                    return;
+                }
+                if (attachment.url && !attachment.file.size) {
+                    const response = await fetch(attachment.url, { signal: attachment.controller.signal });
+                    if (!response.ok) throw new Error(`Image retrieval failed (${response.status}).`);
+                    const blob = await response.blob();
+                    if (!blob.type.startsWith("image/")) throw new Error("Clipboard URL did not return an image.");
+                    if (!blob.size || blob.size > maxAttachmentSize) throw new Error("Image must be smaller than 10 MiB.");
+                    if (attachment.attempt !== attempt || signal.aborted) return;
+                    const extensions = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "image/avif": "avif", "image/svg+xml": "svg" };
+                    const extension = extensions[blob.type.split(";")[0]] || "img";
+                    attachment.file = new File([blob], `Pasted image.${extension}`, { type: blob.type });
+                    attachment.preview = URL.createObjectURL(attachment.file);
+                    renderAttachments();
+                }
                 const file = attachment.kind === "text" && !attachment.file.type.startsWith("text/")
                     ? new File([attachment.file], attachment.file.name, { type: "text/plain" })
                     : attachment.file;

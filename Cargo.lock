@@ -2951,6 +2951,8 @@ name = "nim-runtime"
 version = "0.0.0"
 dependencies = [
  "chrono",
+ "mime",
+ "mime_guess",
  "nim-ai",
  "nim-chat",
  "nim-error",
@@ -2959,10 +2961,12 @@ dependencies = [
  "nim-signals",
  "nim-state",
  "nim-store",
+ "reqwest",
  "schemars",
  "serde",
  "serde_json",
  "serde_valid",
+ "tokio",
  "tracing",
  "url",
 ]

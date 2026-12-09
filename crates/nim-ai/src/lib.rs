@@ -42,3 +42,26 @@ pub enum MediaType {
     #[cfg(feature = "audio")]
     Audio,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MediaContent {
+    pub content_type: MediaType,
+    pub content: Vec<u8>,
+}
+
+impl MediaContent {
+    pub fn new(content_type: MediaType, content: impl Into<Vec<u8>>) -> Self {
+        Self {
+            content_type,
+            content: content.into(),
+        }
+    }
+}
+
+impl std::ops::Deref for MediaContent {
+    type Target = [u8];
+
+    fn deref(&self) -> &Self::Target {
+        &self.content
+    }
+}

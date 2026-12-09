@@ -5,24 +5,8 @@ use crate::SignalContext;
 
 #[tracing::instrument(skip(ctx, signal))]
 pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Result<()> {
-    let text = match &signal.content.content {
-        nim::state::ArtifactContent::Text { text } => text.to_lowercase(),
-        nim::state::ArtifactContent::File {
-            path,
-            size: _,
-            media_type: _,
-        } => tokio::fs::read_to_string(path).await?.to_lowercase(),
-        nim::state::ArtifactContent::Resource { url, headers, .. } => {
-            let mut request = reqwest::Client::new().get(url);
-
-            for (name, value) in headers {
-                request = request.header(name, value);
-            }
-
-            request.send().await?.error_for_status()?.text().await?.to_lowercase()
-        }
-    };
-
+    let bytes = ctx.runtime().routines().artifacts().read(signal.content.id).await?;
+    let text = String::from_utf8(bytes.content)?;
     tracing::debug!("summarizing...");
     let artifacts = ctx
         .runtime()

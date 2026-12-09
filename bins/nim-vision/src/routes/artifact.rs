@@ -5,33 +5,14 @@ use crate::SignalContext;
 
 #[tracing::instrument(skip(ctx, signal))]
 pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Result<()> {
-    let bytes = match &signal.content.content {
-        nim::state::ArtifactContent::Text { text } => text.as_bytes().to_vec(),
-        nim::state::ArtifactContent::File {
-            path,
-            size: _,
-            media_type: _,
-        } => tokio::fs::read(path).await?.to_vec(),
-        nim::state::ArtifactContent::Resource { url, headers, .. } => {
-            let mut request = reqwest::Client::new().get(url);
-
-            for (name, value) in headers {
-                request = request.header(name, value);
-            }
-
-            request.send().await?.error_for_status()?.bytes().await?.to_vec()
-        }
-    };
-
-    // Extract Captions (ex. "a dog running")
-
+    let bytes = ctx.runtime().routines().artifacts().read(signal.content.id).await?;
     tracing::debug!("generating captions...");
     let captions = ctx
         .runtime()
         .pipelines()
         .images()
         .captions(
-            &[bytes.as_slice()],
+            &[&bytes.content],
             nim::runtime::ImageCaptionsOptions {
                 embedding: nim::runtime::EmbeddingOptions {
                     model: nim::ai::id("unsloth/embeddinggemma-300m")?,
@@ -133,7 +114,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
         .pipelines()
         .images()
         .classify(
-            &[bytes.as_slice()],
+            &[&bytes.content],
             nim::runtime::ImageClassifyOptions {
                 model: nim::ai::id("google/mobilenet_v2_1.0_224")?,
                 min_score: 0.2,
@@ -157,7 +138,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
         .pipelines()
         .images()
         .classify(
-            &[bytes.as_slice()],
+            &[&bytes.content],
             nim::runtime::ImageClassifyOptions {
                 model: nim::ai::id("facebook/detr-resnet-50")?,
                 mode: nim::ai::ClassifyMode::Regions,

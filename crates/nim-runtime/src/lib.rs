@@ -3,6 +3,7 @@ mod contexts;
 mod pipelines;
 mod registry;
 mod render;
+mod routines;
 mod tool;
 pub mod tools;
 
@@ -11,6 +12,7 @@ pub use contexts::*;
 pub use pipelines::*;
 pub use registry::*;
 pub use render::{render_document, render_message, render_message_text};
+pub use routines::*;
 pub use tool::*;
 
 #[cfg(feature = "audio")]
@@ -33,6 +35,10 @@ pub struct Runtime {
 impl Runtime {
     pub fn pipelines(&self) -> Pipelines {
         Pipelines::new(Context::from_runtime(self))
+    }
+
+    pub fn routines(&self) -> Routines {
+        Routines::new(Context::from_runtime(self))
     }
 
     pub fn tools(&self) -> nim_error::Result<Vec<nim_chat::Tool>> {

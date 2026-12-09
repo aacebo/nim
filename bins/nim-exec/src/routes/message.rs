@@ -25,9 +25,21 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
                 )
                 .await?;
 
-            let event = ctx.services().tasks().create_event(task_id, "nim.message.response.failed", nim::state::TaskContent::Json {
-                json: serde_json::json!({"request": signal.content, "response_id": response_id, "reason": error.to_string()}),
-            }).await?;
+            let event = ctx
+                .services()
+                .tasks()
+                .create_event(
+                    task_id,
+                    "nim.message.response.failed",
+                    nim::state::TaskContent::Json {
+                        json: serde_json::json!({
+                            "request": signal.content,
+                            "response_id": response_id,
+                            "reason": error.to_string(),
+                        }),
+                    },
+                )
+                .await?;
 
             ctx.signals().publish(event.name.clone(), &event).await?;
         } else {

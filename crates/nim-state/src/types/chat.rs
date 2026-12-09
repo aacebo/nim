@@ -9,6 +9,8 @@ pub struct Chat {
     #[serde(skip)]
     pub embedding: Option<Embedding>,
     pub confidence: f32,
+    pub salience: f32,
+    pub strength: f32,
     pub last_analyzed_id: Option<MessageId>,
     pub last_analyzed_at: Option<chrono::DateTime<chrono::Utc>>,
     pub last_message_id: Option<MessageId>,
@@ -84,6 +86,8 @@ impl From<nim_store::ChatRow> for Chat {
             summary: value.summary,
             embedding: value.embedding.map(Into::into),
             confidence: value.confidence,
+            salience: value.salience,
+            strength: value.strength,
             last_analyzed_id: value.last_analyzed_id.map(Into::into),
             last_analyzed_at: value.last_analyzed_at,
             last_message_id: value.last_message_id.map(Into::into),

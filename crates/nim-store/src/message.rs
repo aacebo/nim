@@ -68,6 +68,8 @@ impl<'a> MessageStorage<'a> {
                 summary,
                 embedding,
                 confidence,
+                salience,
+                strength,
                 created_at,
                 updated_at
             FROM messages
@@ -150,6 +152,8 @@ impl<'a> MessageStorage<'a> {
                 summary,
                 embedding,
                 confidence,
+                salience,
+                strength,
                 created_at,
                 updated_at
             FROM messages
@@ -246,6 +250,8 @@ impl<'a> MessageStorage<'a> {
                 summary,
                 embedding,
                 confidence,
+                salience,
+                strength,
                 created_at,
                 updated_at
             FROM messages
@@ -336,6 +342,8 @@ impl<'a> MessageStorage<'a> {
                 summary,
                 embedding,
                 confidence,
+                salience,
+                strength,
                 created_at,
                 updated_at
             FROM messages
@@ -438,6 +446,8 @@ impl<'a> MessageStorage<'a> {
                 summary,
                 embedding,
                 confidence,
+                salience,
+                strength,
                 created_at,
                 updated_at
             FROM messages
@@ -489,6 +499,8 @@ impl<'a> MessageStorage<'a> {
                 summary,
                 embedding,
                 confidence,
+                salience,
+                strength,
                 created_at,
                 updated_at
             )
@@ -501,6 +513,8 @@ impl<'a> MessageStorage<'a> {
                 $6,
                 $7,
                 $8,
+                $11,
+                $12,
                 $9,
                 $10
             )
@@ -516,6 +530,8 @@ impl<'a> MessageStorage<'a> {
                 summary,
                 embedding,
                 confidence,
+                salience,
+                strength,
                 created_at,
                 updated_at
             "#,
@@ -530,6 +546,8 @@ impl<'a> MessageStorage<'a> {
         .bind(value.confidence)
         .bind(value.created_at)
         .bind(value.updated_at)
+        .bind(value.salience)
+        .bind(value.strength)
         .fetch_one(self.pool)
         .await
     }
@@ -545,6 +563,8 @@ impl<'a> MessageStorage<'a> {
                 summary = $3,
                 embedding = $4,
                 confidence = $5,
+                salience = $8,
+                strength = $9,
                 updated_at = $6
             WHERE id = $1 AND version = $7
             RETURNING
@@ -559,6 +579,8 @@ impl<'a> MessageStorage<'a> {
                 summary,
                 embedding,
                 confidence,
+                salience,
+                strength,
                 created_at,
                 updated_at
             "#,
@@ -570,6 +592,8 @@ impl<'a> MessageStorage<'a> {
         .bind(value.confidence)
         .bind(chrono::Utc::now())
         .bind(value.version)
+        .bind(value.salience)
+        .bind(value.strength)
         .fetch_optional(self.pool)
         .await?;
 

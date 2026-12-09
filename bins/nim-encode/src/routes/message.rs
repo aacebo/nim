@@ -1,93 +1,61 @@
-use nim::{
-    signals::Signal,
-    state::{Cursor, Message, Page},
-};
+use nim::{signals::Signal, state::Message};
 
 use crate::SignalContext;
 
 #[tracing::instrument(skip(ctx, signal))]
 pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Result<()> {
-    let chat = ctx.services().chats().find_by_id(signal.content.chat_id).await?;
-    let cursor = chat
-        .last_analyzed_id
-        .zip(chat.last_analyzed_at)
-        .map(|(id, timestamp)| Cursor {
-            id: id.into(),
-            timestamp,
-        });
-    let messages = ctx
-        .services()
-        .messages()
-        .find_by_chat_id(chat.id, Page { cursor, limit: 20 })
-        .await?;
-    let mut summaries = Vec::new();
-
-    if let Some(summary) = &chat.summary {
-        summaries.push(summary.clone());
-    }
-
-    let mut last_analyzed = None;
-
-    for message in &messages {
-        let Some(summary) = message.summary.as_deref().filter(|summary| !summary.trim().is_empty()) else {
-            break;
-        };
-
-        summaries.push(summary.to_string());
-        last_analyzed = Some((message.id, message.created_at));
-    }
-
-    let Some((last_analyzed_id, last_analyzed_at)) = last_analyzed else {
-        ctx.signals().publish("nim.chat.summarization.completed", chat).await?;
-        return Ok(());
-    };
-
-    let text = summaries.join("\n");
-    let artifacts = ctx
-        .runtime()
-        .pipelines()
-        .text()
-        .summarize(
-            &[&text],
-            nim::runtime::TextSummarizeOptions {
-                embedding: nim::runtime::EmbeddingOptions {
-                    model: nim::ai::id("unsloth/embeddinggemma-300m")?,
-                    embedding: nim::ai::EmbedOptions {
-                        mode: nim::ai::EmbedMode::Document,
-                        dimensions: Some(768),
-                        ..Default::default()
-                    },
-                },
-                model: nim::ai::id("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
-                ..Default::default()
-            },
-        )
-        .await?;
-
-    let Some(artifact) = artifacts.first() else {
-        return Err(nim::error::Diagnostic::message(format!(
-            "summary could be generated from artifact `{}`",
-            signal.content.id
-        )));
-    };
-
-    let chat = ctx
-        .services()
-        .chats()
-        .update(
-            chat.id,
-            nim::state::ChatUpdate {
-                summary: artifact.value.as_str().map(String::from),
-                embedding: artifact.vector.clone(),
-                confidence: artifact.confidence.map(|v| v as f32),
-                last_analyzed_id: Some(last_analyzed_id),
-                last_analyzed_at: Some(last_analyzed_at),
-                ..Default::default()
-            },
-        )
-        .await?;
-
-    ctx.signals().publish("nim.chat.updated", chat.clone()).await?;
-    ctx.signals().publish("nim.chat.summarization.completed", chat).await?;
+    let message = evaluate(&ctx, &signal.content).await?;
+    ctx.signals().publish("nim.message.evaluation.completed", message).await?;
     Ok(())
+}
+
+#[tracing::instrument(skip(ctx, signal))]
+pub async fn on_evaluation_completed(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Result<()> {
+    let chat = ctx.services().chats().find_by_id(signal.content.chat_id).await?;
+    ctx.signals().publish("nim.chat.evaluation.started", chat).await?;
+    Ok(())
+}
+
+#[tracing::instrument(skip(ctx, message))]
+async fn evaluate(ctx: &SignalContext, message: &Message) -> nim::error::Result<Message> {
+    let annotations = ctx.services().messages().find_annotations(message.id).await?;
+    let confidence = annotations
+        .iter()
+        .map(|a| {
+            if a.confidence.is_finite() {
+                a.confidence.clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        })
+        .fold(0.0_f32, f32::max);
+    let salience = annotations
+        .iter()
+        .map(|annotation| {
+            let confidence = if annotation.confidence.is_finite() {
+                annotation.confidence.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+
+            confidence
+                * match &annotation.content {
+                    nim::state::AnnotationContent::Label { label } => label.label_multiplier(),
+                    _ => 0.0,
+                }
+        })
+        .fold(0.0_f32, f32::max);
+
+    ctx.services()
+        .messages()
+        .update(
+            message.id,
+            nim::state::MessageUpdate {
+                confidence: Some(confidence),
+                salience: Some(salience),
+                strength: Some(1.0 + 6.0 * salience.clamp(0.0, 1.0)),
+                ..Default::default()
+            },
+        )
+        .await
 }

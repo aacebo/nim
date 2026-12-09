@@ -147,20 +147,23 @@ socket.addEventListener("message", (event) => {
 });
 
 const viewAssets = {
-    artifact: { css: ["message/message.css?v=52", "artifact/artifact.css?v=15"], js: ["artifact/artifact.js?v=10"] },
+    artifact: {
+        css: ["message/message.css?v=53", "artifact/artifact.css?v=15"],
+        js: ["https://unpkg.com/marked@15.0.7/marked.min.js", "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js", "artifact/artifact.js?v=11"],
+    },
     chat: {
-        css: ["chat/transcript/transcript.css?v=64", "chat/chat.css?v=50", "widget/widget.css"],
+        css: ["chat/transcript/transcript.css?v=66", "chat/chat.css?v=50", "widget/widget.css"],
         js: [
             "https://unpkg.com/marked@15.0.7/marked.min.js",
             "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js",
             "widget/widget.js?v=1",
-            "chat/transcript/transcript.js?v=49",
-            "chat/chat.js?v=82",
+            "chat/transcript/transcript.js?v=51",
+            "chat/chat.js?v=84",
         ],
     },
     memory: {
-        css: ["memory/timeline/timeline.css", "memory/graph/graph.css?v=3", "memory/details/details.css", "memory/memory.css?v=4"],
-        js: ["memory/timeline/timeline.js", "memory/graph/graph.js", "memory/details/details.js?v=3", "memory/memory.js?v=10"],
+        css: ["memory/timeline/timeline.css", "memory/graph/graph.css?v=3", "memory/details/details.css?v=2", "memory/memory.css?v=4"],
+        js: ["https://unpkg.com/marked@15.0.7/marked.min.js", "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js", "memory/timeline/timeline.js", "memory/graph/graph.js", "memory/details/details.js?v=3", "memory/memory.js?v=11"],
     },
     "dev-tools": { css: ["dev-tools/dev-tools.css?v=9"], js: ["dev-tools/dev-tools.js?v=9"] },
 };
@@ -185,6 +188,12 @@ function loadAsset(path, type) {
     assetLoads.set(path, load);
     load.catch(() => assetLoads.delete(path));
     return load;
+}
+
+function renderSummaryMarkdown(content) {
+    const renderer = new marked.Renderer();
+    renderer.html = () => "";
+    return DOMPurify.sanitize(marked.parse(content, { gfm: true, renderer }));
 }
 
 async function loadArtifactView() {

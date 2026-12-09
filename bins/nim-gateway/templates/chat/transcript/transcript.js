@@ -635,7 +635,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
     updateActivity(activity) {
         const label = this.querySelector(".chat-run-activity.is-active .chat-activity-label span, .chat-run-activity.is-active > .chat-activity-label");
 
-        if (label && activity?.active) label.textContent = "Working";
+        if (label && activity?.active && label.textContent !== "Working") label.textContent = "Working";
     }
 
     render({ open, chatMessages, messageTasks, historyLoading, historyError, activity, sendWidgetMessage }) {
@@ -711,7 +711,9 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                     const oldBody = previous.row.querySelector(".chat-message-body");
                     const newBody = row.querySelector(".chat-message-body");
                     oldActivity.className = newActivity.className;
-                    oldDetails.querySelector(":scope > summary > span").textContent = newDetails.querySelector(":scope > summary > span").textContent;
+                    const oldLabel = oldDetails.querySelector(":scope > summary > span");
+                    const newLabel = newDetails.querySelector(":scope > summary > span");
+                    if (oldLabel.textContent !== newLabel.textContent) oldLabel.textContent = newLabel.textContent;
                     oldPanel.replaceChildren(...newPanel.childNodes);
                     const oldLatest = oldActivity.querySelector(":scope > .chat-activity-latest");
                     const newLatest = newActivity.querySelector(":scope > .chat-activity-latest");
@@ -864,7 +866,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 const panel = document.createElement("div");
                 const section = document.createElement("section");
                 const label = document.createElement("strong");
-                const text = document.createElement("p");
+                const text = document.createElement("div");
                 const button = document.createElement("button");
                 details.className = "chat-message-summary-details";
                 details.open = this.expandedSummaries.has(message.id);
@@ -872,7 +874,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 section.className = "chat-message-summary";
                 section.id = `chat-message-summary-${message.id}`;
                 label.textContent = "Summary";
-                text.textContent = message.summary;
+                text.innerHTML = this.renderMarkdown(message.summary);
                 section.append(label, text);
                 panel.append(section);
                 details.append(summary, panel);

@@ -4,6 +4,7 @@ mod find;
 mod find_by_artifact_id;
 mod find_by_entity_id;
 mod find_by_id;
+mod find_by_memory_id;
 mod link;
 mod unlink;
 mod update;

@@ -14,6 +14,8 @@ pub struct Message {
     #[serde(skip)]
     pub embedding: Option<Embedding>,
     pub confidence: f32,
+    pub salience: f32,
+    pub strength: f32,
     pub annotations: Vec<AnnotationPartial>,
     pub artifacts: Vec<ArtifactPartial>,
     pub tasks: Vec<TaskPartial>,
@@ -101,6 +103,8 @@ impl TryFrom<nim_store::MessageRow> for Message {
             summary: value.summary,
             embedding: value.embedding.map(Into::into),
             confidence: value.confidence,
+            salience: value.salience,
+            strength: value.strength,
             annotations: value
                 .annotations
                 .into_iter()

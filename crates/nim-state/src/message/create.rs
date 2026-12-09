@@ -30,6 +30,8 @@ impl<'a> MessageService<'a> {
                 summary: None,
                 embedding: None,
                 confidence: 0.0,
+                salience: 0.0,
+                strength: 0.0,
                 created_at: now,
                 updated_at: now,
             })

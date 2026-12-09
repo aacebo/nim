@@ -22,6 +22,8 @@ impl<'a> ChatStorage<'a> {
                 chats.summary,
                 chats.embedding,
                 chats.confidence,
+                chats.salience,
+                chats.strength,
                 chats.last_analyzed_id,
                 chats.last_analyzed_at,
                 chats.last_message_id,
@@ -86,6 +88,8 @@ impl<'a> ChatStorage<'a> {
                 chats.summary,
                 chats.embedding,
                 chats.confidence,
+                chats.salience,
+                chats.strength,
                 chats.last_analyzed_id,
                 chats.last_analyzed_at,
                 chats.last_message_id,
@@ -137,6 +141,8 @@ impl<'a> ChatStorage<'a> {
                 chats.summary,
                 chats.embedding,
                 chats.confidence,
+                chats.salience,
+                chats.strength,
                 chats.last_analyzed_id,
                 chats.last_analyzed_at,
                 chats.last_message_id,
@@ -208,6 +214,22 @@ impl<'a> ChatStorage<'a> {
     }
 
     #[tracing::instrument(skip(self))]
+    pub async fn find_by_memory_id(&self, memory_id: uuid::Uuid) -> Result<Vec<types::ChatRow>, sqlx::Error> {
+        sqlx::query_as(
+            r#"
+            SELECT chats.*, NULL::jsonb AS last_message
+            FROM chats
+            JOIN memories_chats ON memories_chats.chat_id = chats.id
+            WHERE memories_chats.memory_id = $1
+            ORDER BY chats.confidence DESC, chats.created_at DESC
+            "#,
+        )
+        .bind(memory_id)
+        .fetch_all(self.pool)
+        .await
+    }
+
+    #[tracing::instrument(skip(self))]
     pub async fn create(&self, value: types::ChatRow) -> Result<types::ChatRow, sqlx::Error> {
         sqlx::query_as(
             r#"
@@ -218,6 +240,8 @@ impl<'a> ChatStorage<'a> {
                 summary,
                 embedding,
                 confidence,
+                salience,
+                strength,
                 last_analyzed_id,
                 last_analyzed_at,
                 last_message_id,
@@ -232,6 +256,8 @@ impl<'a> ChatStorage<'a> {
                 $4,
                 $5,
                 $6,
+                $13,
+                $14,
                 $7,
                 $8,
                 $9,
@@ -246,6 +272,8 @@ impl<'a> ChatStorage<'a> {
                 summary,
                 embedding,
                 confidence,
+                salience,
+                strength,
                 last_analyzed_id,
                 last_analyzed_at,
                 last_message_id,
@@ -267,6 +295,8 @@ impl<'a> ChatStorage<'a> {
         .bind(value.last_message_at)
         .bind(value.created_at)
         .bind(value.updated_at)
+        .bind(value.salience)
+        .bind(value.strength)
         .fetch_one(self.pool)
         .await
     }
@@ -281,6 +311,8 @@ impl<'a> ChatStorage<'a> {
                 summary = $2,
                 embedding = $3,
                 confidence = $4,
+                salience = $11,
+                strength = $12,
                 last_analyzed_id = $5,
                 last_analyzed_at = $6,
                 last_message_id = $7,
@@ -294,6 +326,8 @@ impl<'a> ChatStorage<'a> {
                 summary,
                 embedding,
                 confidence,
+                salience,
+                strength,
                 last_analyzed_id,
                 last_analyzed_at,
                 last_message_id,
@@ -313,6 +347,8 @@ impl<'a> ChatStorage<'a> {
         .bind(value.last_message_at)
         .bind(chrono::Utc::now())
         .bind(value.version)
+        .bind(value.salience)
+        .bind(value.strength)
         .fetch_optional(self.pool)
         .await?;
 

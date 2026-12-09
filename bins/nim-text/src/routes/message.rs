@@ -103,7 +103,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Message>) -> nim::err
     };
 
     ctx.ack_progress().await?;
-    ctx.services().memories().link_message(memory.id, message.id).await?;
+    ctx.services().memories().link_chat(memory.id, message.chat_id).await?;
     tracing::debug!("generating label categories...");
 
     let categories = ctx

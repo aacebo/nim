@@ -39,7 +39,7 @@ pub struct Storage<'a> {
     _message_annotations: MessageAnnotationStorage<'a>,
     _artifacts: ArtifactStorage<'a>,
     _memory_artifacts: MemoryArtifactsStorage<'a>,
-    _memory_messages: MemoryMessagesStorage<'a>,
+    _memory_chats: MemoryChatsStorage<'a>,
     _message_artifacts: MessageArtifactsStorage<'a>,
     _entities: EntityStorage<'a>,
     _entity_relations: EntityRelationsStorage<'a>,
@@ -70,7 +70,7 @@ impl<'a> Storage<'a> {
             _message_annotations: MessageAnnotationStorage::new(pool),
             _artifacts: ArtifactStorage::new(pool),
             _memory_artifacts: MemoryArtifactsStorage::new(pool),
-            _memory_messages: MemoryMessagesStorage::new(pool),
+            _memory_chats: MemoryChatsStorage::new(pool),
             _message_artifacts: MessageArtifactsStorage::new(pool),
             _entities: EntityStorage::new(pool),
             _entity_relations: EntityRelationsStorage::new(pool),
@@ -126,8 +126,8 @@ impl<'a> Storage<'a> {
         self._memory_artifacts
     }
 
-    pub fn memory_messages(&self) -> MemoryMessagesStorage<'a> {
-        self._memory_messages
+    pub fn memory_chats(&self) -> MemoryChatsStorage<'a> {
+        self._memory_chats
     }
 
     pub fn message_artifacts(&self) -> MessageArtifactsStorage<'a> {

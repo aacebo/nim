@@ -528,44 +528,40 @@ impl<'a> MemoryArtifactsStorage<'a> {
 }
 
 #[derive(Copy, Clone)]
-pub struct MemoryMessagesStorage<'a> {
+pub struct MemoryChatsStorage<'a> {
     pool: &'a sqlx::PgPool,
 }
 
-impl<'a> MemoryMessagesStorage<'a> {
+impl<'a> MemoryChatsStorage<'a> {
     pub fn new(pool: &'a sqlx::PgPool) -> Self {
         Self { pool }
     }
 
     #[tracing::instrument(skip(self))]
-    pub async fn find_by_id(
-        &self,
-        memory_id: uuid::Uuid,
-        message_id: uuid::Uuid,
-    ) -> Result<types::MemoryMessageRow, sqlx::Error> {
+    pub async fn find_by_id(&self, memory_id: uuid::Uuid, chat_id: uuid::Uuid) -> Result<types::MemoryChatRow, sqlx::Error> {
         sqlx::query_as(
             r#"
             SELECT
                 memory_id,
-                message_id,
+                chat_id,
                 created_at
-            FROM memories_messages
-            WHERE memory_id = $1 AND message_id = $2
+            FROM memories_chats
+            WHERE memory_id = $1 AND chat_id = $2
             "#,
         )
         .bind(memory_id)
-        .bind(message_id)
+        .bind(chat_id)
         .fetch_one(self.pool)
         .await
     }
 
     #[tracing::instrument(skip(self))]
-    pub async fn create(&self, value: types::MemoryMessageRow) -> Result<types::MemoryMessageRow, sqlx::Error> {
+    pub async fn create(&self, value: types::MemoryChatRow) -> Result<types::MemoryChatRow, sqlx::Error> {
         let row = sqlx::query_as(
             r#"
-            INSERT INTO memories_messages (
+            INSERT INTO memories_chats (
                 memory_id,
-                message_id,
+                chat_id,
                 created_at
             )
             VALUES (
@@ -576,19 +572,19 @@ impl<'a> MemoryMessagesStorage<'a> {
             ON CONFLICT DO NOTHING
             RETURNING
                 memory_id,
-                message_id,
+                chat_id,
                 created_at
             "#,
         )
         .bind(value.memory_id)
-        .bind(value.message_id)
+        .bind(value.chat_id)
         .bind(value.created_at)
         .fetch_optional(self.pool)
         .await?;
 
         match row {
             Some(row) => Ok(row),
-            None => self.find_by_id(value.memory_id, value.message_id).await,
+            None => self.find_by_id(value.memory_id, value.chat_id).await,
         }
     }
 
@@ -596,8 +592,8 @@ impl<'a> MemoryMessagesStorage<'a> {
     pub async fn delete(&self, id: (uuid::Uuid, uuid::Uuid)) -> Result<(), sqlx::Error> {
         sqlx::query(
             r#"
-            DELETE FROM memories_messages
-            WHERE memory_id = $1 AND message_id = $2
+            DELETE FROM memories_chats
+            WHERE memory_id = $1 AND chat_id = $2
             "#,
         )
         .bind(id.0)

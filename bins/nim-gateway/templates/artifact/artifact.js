@@ -296,12 +296,10 @@ customElements.define("nim-artifact", class extends HTMLElement {
         summary.className = "message-summary";
         const title = document.createElement("h4");
         const confidence = document.createElement("strong");
-        const text = document.createElement("p");
         title.textContent = "Summary";
         confidence.textContent = `${this.percent(this.artifact.confidence)} confidence`;
-        text.textContent = this.artifact.summary || "No summary available.";
+        summary.innerHTML = renderSummaryMarkdown(this.artifact.summary || "No summary available.");
         summaryHeader.append(title, confidence);
-        summary.append(text);
         const metadata = document.createElement("dl");
         metadata.className = "artifact-metadata";
         const scores = [["Confidence", this.artifact.confidence], ["Salience", this.artifact.salience], ["Strength", this.artifact.strength]]

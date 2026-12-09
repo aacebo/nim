@@ -7,6 +7,8 @@ pub struct ChatRow {
     #[serde(skip)]
     pub embedding: Option<pgvector::Vector>,
     pub confidence: f32,
+    pub salience: f32,
+    pub strength: f32,
     pub last_analyzed_id: Option<uuid::Uuid>,
     pub last_analyzed_at: Option<chrono::DateTime<chrono::Utc>>,
     pub last_message_id: Option<uuid::Uuid>,

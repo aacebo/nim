@@ -8,6 +8,8 @@ pub struct MessageUpdate {
     pub summary: Option<String>,
     pub embedding: Option<Vec<f32>>,
     pub confidence: Option<f32>,
+    pub salience: Option<f32>,
+    pub strength: Option<f32>,
 }
 
 impl<'a> MessageService<'a> {
@@ -29,6 +31,14 @@ impl<'a> MessageService<'a> {
 
         if let Some(value) = value.confidence {
             row.confidence = value;
+        }
+
+        if let Some(value) = value.salience {
+            row.salience = value;
+        }
+
+        if let Some(value) = value.strength {
+            row.strength = value;
         }
 
         self.storage.messages().update(row).await?.try_into()

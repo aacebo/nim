@@ -5,6 +5,8 @@ pub struct ChatUpdate {
     pub summary: Option<String>,
     pub embedding: Option<Vec<f32>>,
     pub confidence: Option<f32>,
+    pub salience: Option<f32>,
+    pub strength: Option<f32>,
     pub last_analyzed_id: Option<MessageId>,
     pub last_analyzed_at: Option<chrono::DateTime<chrono::Utc>>,
     pub last_message_id: Option<MessageId>,
@@ -26,6 +28,14 @@ impl<'a> ChatService<'a> {
 
         if let Some(value) = value.confidence {
             row.confidence = value;
+        }
+
+        if let Some(value) = value.salience {
+            row.salience = value;
+        }
+
+        if let Some(value) = value.strength {
+            row.strength = value;
         }
 
         if let Some(value) = value.last_analyzed_id {

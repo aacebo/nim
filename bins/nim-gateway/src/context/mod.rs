@@ -135,6 +135,10 @@ impl Context {
                             "nim.chat.created".into(),
                             "nim.chat.updated".into(),
                             "nim.chat.deleted".into(),
+                            // Evaluation
+                            "nim.chat.evaluation.started".into(),
+                            "nim.chat.evaluation.completed".into(),
+                            "nim.chat.evaluation.failed".into(),
                             // Summarization
                             "nim.chat.summarization.started".into(),
                             "nim.chat.summarization.completed".into(),

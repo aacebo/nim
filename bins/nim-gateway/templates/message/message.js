@@ -172,12 +172,10 @@ customElements.define("nim-message", class extends HTMLElement {
             confidence.textContent = `${this.percent(this.message.confidence)} confidence`;
             summaryHeader.append(confidence);
         }
-        const text = document.createElement("p");
-        text.textContent = this.message.summary || "No summary available.";
-        summary.append(text);
+        summary.innerHTML = renderSummaryMarkdown(this.message.summary || "No summary available.");
         const metadata = document.createElement("dl");
         metadata.className = "message-metadata";
-        for (const [label, value] of [["Confidence", this.message.confidence]].filter(([, value]) => Number.isFinite(value))) {
+        for (const [label, value] of [["Confidence", this.message.confidence], ["Salience", this.message.salience], ["Strength", this.message.strength]].filter(([, value]) => Number.isFinite(value))) {
             const row = document.createElement("div");
             const key = document.createElement("dt");
             const detail = document.createElement("dd");

@@ -16,6 +16,8 @@ impl<'a> ChatService<'a> {
                 summary: None,
                 embedding: None,
                 confidence: 0.0,
+                salience: 0.0,
+                strength: 0.0,
                 last_analyzed_id: None,
                 last_analyzed_at: None,
                 last_message_id: None,

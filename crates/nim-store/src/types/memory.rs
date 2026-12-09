@@ -35,9 +35,9 @@ pub struct MemoryArtifactRow {
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
-pub struct MemoryMessageRow {
+pub struct MemoryChatRow {
     pub memory_id: uuid::Uuid,
-    pub message_id: uuid::Uuid,
+    pub chat_id: uuid::Uuid,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 

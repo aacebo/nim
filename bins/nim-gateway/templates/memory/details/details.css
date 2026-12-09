@@ -78,8 +78,12 @@ nim-memory-details {
     font-size: 13px;
     line-height: 1.65;
     overflow-wrap: anywhere;
-    white-space: pre-wrap;
 }
+#memory-detail-summary > :first-child { margin-top: 0; }
+#memory-detail-summary > :last-child { margin-bottom: 0; }
+#memory-detail-summary :is(ul, ol) { padding-left: 1.5em; }
+#memory-detail-summary pre { overflow-x: auto; }
+#memory-detail-summary a { color: var(--ui-cyan); }
 #memory-view #memory-expand {
     margin-top: 24px;
     width: 100%;

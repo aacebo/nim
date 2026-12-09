@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS messages (
     summary         TEXT,
     embedding       VECTOR(768),
     confidence      REAL            NOT NULL DEFAULT 0.0,
+    salience        REAL            NOT NULL DEFAULT 0.0,
+    strength        REAL            NOT NULL DEFAULT 0.0,
     created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
 );
@@ -41,14 +43,6 @@ CREATE TABLE IF NOT EXISTS messages_artifacts (
     created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
 
     PRIMARY KEY (message_id, artifact_id)
-);
-
-CREATE TABLE IF NOT EXISTS memories_messages (
-    memory_id       UUID            NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
-    message_id      UUID            NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-    created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
-
-    PRIMARY KEY (memory_id, message_id)
 );
 
 ALTER TABLE chats

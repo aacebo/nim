@@ -28,7 +28,7 @@ impl<'a> SearchStorage<'a> {
             r#"
                 SELECT
                     (1 - LEAST(memories.embedding <=> $1::vector, artifacts.distance, annotations.distance,
-                        messages.distance, message_annotations.distance))::real AS similarity,
+                        chats.distance, messages.distance, message_annotations.distance))::real AS similarity,
                     to_jsonb(memories) || jsonb_build_object('artifacts', COALESCE((
                         SELECT jsonb_agg(
                             jsonb_build_object(
@@ -62,25 +62,33 @@ impl<'a> SearchStorage<'a> {
                     GROUP BY memories_artifacts.memory_id
                 ) AS annotations ON annotations.memory_id = memories.id
                 LEFT JOIN (
-                    SELECT memories_messages.memory_id, MIN(messages.embedding <=> $1::vector) AS distance
+                    SELECT memories_chats.memory_id, MIN(chats.embedding <=> $1::vector) AS distance
+                    FROM chats
+                    JOIN memories_chats ON memories_chats.chat_id = chats.id
+                    WHERE chats.embedding IS NOT NULL
+                    GROUP BY memories_chats.memory_id
+                ) AS chats ON chats.memory_id = memories.id
+                LEFT JOIN (
+                    SELECT memories_chats.memory_id, MIN(messages.embedding <=> $1::vector) AS distance
                     FROM messages
-                    JOIN memories_messages ON memories_messages.message_id = messages.id
+                    JOIN memories_chats ON memories_chats.chat_id = messages.chat_id
                     WHERE messages.embedding IS NOT NULL
-                    GROUP BY memories_messages.memory_id
+                    GROUP BY memories_chats.memory_id
                 ) AS messages ON messages.memory_id = memories.id
                 LEFT JOIN (
-                    SELECT memories_messages.memory_id, MIN(message_annotations.embedding <=> $1::vector) AS distance
+                    SELECT memories_chats.memory_id, MIN(message_annotations.embedding <=> $1::vector) AS distance
                     FROM message_annotations
-                    JOIN memories_messages ON memories_messages.message_id = message_annotations.message_id
+                    JOIN messages ON messages.id = message_annotations.message_id
+                    JOIN memories_chats ON memories_chats.chat_id = messages.chat_id
                     WHERE message_annotations.embedding IS NOT NULL
-                    GROUP BY memories_messages.memory_id
+                    GROUP BY memories_chats.memory_id
                 ) AS message_annotations ON message_annotations.memory_id = memories.id
                 WHERE (memories.embedding IS NOT NULL OR artifacts.distance IS NOT NULL OR annotations.distance IS NOT NULL
-                    OR messages.distance IS NOT NULL OR message_annotations.distance IS NOT NULL)
+                    OR chats.distance IS NOT NULL OR messages.distance IS NOT NULL OR message_annotations.distance IS NOT NULL)
                 AND ($2::text IS NULL OR memories.type = $2)
                 AND ($5::tstzrange IS NULL OR memories.created_at <@ $5::tstzrange)
                 AND (1 - LEAST(memories.embedding <=> $1::vector, artifacts.distance, annotations.distance,
-                    messages.distance, message_annotations.distance))::real >= $4
+                    chats.distance, messages.distance, message_annotations.distance))::real >= $4
                 ORDER BY similarity DESC, memories.created_at DESC, memories.id
                 LIMIT $3;
             "#,
@@ -330,7 +338,7 @@ impl<'a> SearchStorage<'a> {
                 UNION ALL
                 SELECT 'memory'::text AS record_type, memories.id, memories.created_at,
                     (1 - LEAST(memories.embedding <=> $1::vector, MIN(artifacts.distance),
-                        MIN(messages.distance), MIN(message_annotations.distance)))::real AS similarity,
+                        MIN(chats.distance), MIN(messages.distance), MIN(message_annotations.distance)))::real AS similarity,
                     to_jsonb(memories) || jsonb_build_object('artifacts', COALESCE((
                         SELECT jsonb_agg(
                             jsonb_build_object(
@@ -352,18 +360,26 @@ impl<'a> SearchStorage<'a> {
                 LEFT JOIN memories_artifacts ON memories_artifacts.memory_id = memories.id
                 LEFT JOIN artifact_distances AS artifacts ON artifacts.id = memories_artifacts.artifact_id
                 LEFT JOIN (
-                    SELECT memories_messages.memory_id, MIN(messages.embedding <=> $1::vector) AS distance
+                    SELECT memories_chats.memory_id, MIN(chats.embedding <=> $1::vector) AS distance
+                    FROM chats
+                    JOIN memories_chats ON memories_chats.chat_id = chats.id
+                    WHERE chats.embedding IS NOT NULL
+                    GROUP BY memories_chats.memory_id
+                ) AS chats ON chats.memory_id = memories.id
+                LEFT JOIN (
+                    SELECT memories_chats.memory_id, MIN(messages.embedding <=> $1::vector) AS distance
                     FROM messages
-                    JOIN memories_messages ON memories_messages.message_id = messages.id
+                    JOIN memories_chats ON memories_chats.chat_id = messages.chat_id
                     WHERE messages.embedding IS NOT NULL
-                    GROUP BY memories_messages.memory_id
+                    GROUP BY memories_chats.memory_id
                 ) AS messages ON messages.memory_id = memories.id
                 LEFT JOIN (
-                    SELECT memories_messages.memory_id, MIN(message_annotations.embedding <=> $1::vector) AS distance
+                    SELECT memories_chats.memory_id, MIN(message_annotations.embedding <=> $1::vector) AS distance
                     FROM message_annotations
-                    JOIN memories_messages ON memories_messages.message_id = message_annotations.message_id
+                    JOIN messages ON messages.id = message_annotations.message_id
+                    JOIN memories_chats ON memories_chats.chat_id = messages.chat_id
                     WHERE message_annotations.embedding IS NOT NULL
-                    GROUP BY memories_messages.memory_id
+                    GROUP BY memories_chats.memory_id
                 ) AS message_annotations ON message_annotations.memory_id = memories.id
                 GROUP BY memories.id
             )

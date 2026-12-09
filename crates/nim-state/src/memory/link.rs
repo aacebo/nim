@@ -1,4 +1,4 @@
-use crate::{ArtifactId, MemoryArtifact, MemoryId, MemoryMessage, MemoryRecall, MemoryService, MessageId, RecallId};
+use crate::{ArtifactId, ChatId, MemoryArtifact, MemoryChat, MemoryId, MemoryRecall, MemoryService, RecallId};
 
 impl<'a> MemoryService<'a> {
     #[tracing::instrument(skip(self))]
@@ -17,13 +17,13 @@ impl<'a> MemoryService<'a> {
     }
 
     #[tracing::instrument(skip(self))]
-    pub async fn link_message(&self, memory_id: MemoryId, message_id: MessageId) -> nim_error::Result<MemoryMessage> {
+    pub async fn link_chat(&self, memory_id: MemoryId, chat_id: ChatId) -> nim_error::Result<MemoryChat> {
         let row = self
             .storage
-            .memory_messages()
-            .create(nim_store::MemoryMessageRow {
+            .memory_chats()
+            .create(nim_store::MemoryChatRow {
                 memory_id: memory_id.into(),
-                message_id: message_id.into(),
+                chat_id: chat_id.into(),
                 created_at: chrono::Utc::now(),
             })
             .await?;

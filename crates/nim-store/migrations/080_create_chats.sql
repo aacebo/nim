@@ -5,8 +5,18 @@ CREATE TABLE IF NOT EXISTS chats (
     summary             TEXT,
     embedding           VECTOR(768),
     confidence          REAL            NOT NULL DEFAULT 0.0,
+    salience            REAL            NOT NULL DEFAULT 0.0,
+    strength            REAL            NOT NULL DEFAULT 0.0,
     created_at          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
     updated_at          TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS memories_chats (
+    memory_id       UUID            NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
+    chat_id         UUID            NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+
+    PRIMARY KEY (memory_id, chat_id)
 );
 
 CREATE TABLE IF NOT EXISTS chats_entities (

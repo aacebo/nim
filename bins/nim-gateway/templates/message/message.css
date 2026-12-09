@@ -68,7 +68,14 @@
 .message-summary-header h4, .message-section h4, .message-json h4 { font-size: 14px; letter-spacing: -0.2px; }
 .message-summary-header strong { padding: 4px 6px; border-radius: 999px; background: #285135; color: #00d462; font: 500 9px ui-monospace, monospace; letter-spacing: 0.25px; }
 .message-summary { padding: 14px; border: 1px solid #1d1d1d; border-radius: 10px; background: #0f0f0f; }
-.message-summary p { margin: 0; color: #eeeeee; font-size: 12px; line-height: 1.42; }
+.message-summary { color: #eeeeee; font-size: 12px; line-height: 1.42; overflow-wrap: anywhere; }
+.message-summary > :first-child { margin-top: 0; }
+.message-summary > :last-child { margin-bottom: 0; }
+.message-summary :is(p, ul, ol, blockquote, pre, table, hr) { margin: 0.75em 0; }
+.message-summary :is(ul, ol) { padding-left: 1.5em; }
+.message-summary :is(code, pre) { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+.message-summary pre { overflow-x: auto; }
+.message-summary a { color: #a8d8f5; }
 .message-metadata, .artifact-metadata { margin: 14px 0 0; padding: 0; overflow: hidden; border: 1px solid #565656; border-radius: 11px; }
 .message-metadata > div, .artifact-metadata > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; padding: 9px 11px; border-bottom: 1px solid #484848; font-size: 10px; }
 .message-metadata > div:last-child, .artifact-metadata > div:last-child { border-bottom: 0; }

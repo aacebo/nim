@@ -1,4 +1,4 @@
-use crate::{ArtifactId, ArtifactPartial, Context, Embedding, MessageId, RecallId, Source, Version};
+use crate::{ArtifactId, ArtifactPartial, ChatId, Context, Embedding, RecallId, Source, Version};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Memory {
@@ -230,17 +230,17 @@ impl From<nim_store::MemoryArtifactRow> for MemoryArtifact {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct MemoryMessage {
+pub struct MemoryChat {
     pub memory_id: MemoryId,
-    pub message_id: MessageId,
+    pub chat_id: ChatId,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
-impl From<nim_store::MemoryMessageRow> for MemoryMessage {
-    fn from(value: nim_store::MemoryMessageRow) -> Self {
+impl From<nim_store::MemoryChatRow> for MemoryChat {
+    fn from(value: nim_store::MemoryChatRow) -> Self {
         Self {
             memory_id: value.memory_id.into(),
-            message_id: value.message_id.into(),
+            chat_id: value.chat_id.into(),
             created_at: value.created_at,
         }
     }

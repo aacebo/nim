@@ -194,7 +194,7 @@ customElements.define("nim-memory", class extends HTMLElement {
                 row.textContent = text;
                 return row;
             }));
-            detailSummary.textContent = memory.summary;
+            detailSummary.innerHTML = renderSummaryMarkdown(memory.summary);
             details.dataset.topology = topology;
             details.hidden = false;
             renderMemoryArtifacts(memory);
@@ -714,7 +714,7 @@ customElements.define("nim-memory", class extends HTMLElement {
             detailAnchor = button;
             details.dataset.topology = topology;
             detailTitle.textContent = memory.title;
-            detailSummary.textContent = memory.summary;
+            detailSummary.innerHTML = renderSummaryMarkdown(memory.summary);
             renderMemoryArtifacts(memory);
             expand.hidden = topology !== "graph" || relatedIds(id).size === 0;
             details.hidden = false;
@@ -1009,7 +1009,7 @@ customElements.define("nim-memory", class extends HTMLElement {
 
                 if (!details.hidden) {
                     detailTitle.textContent = memory.title;
-                    detailSummary.textContent = summary;
+                    detailSummary.innerHTML = renderSummaryMarkdown(summary);
                     positionDetails();
                 }
             }

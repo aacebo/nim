@@ -12,6 +12,8 @@ pub struct MessageRow {
     #[serde(skip)]
     pub embedding: Option<pgvector::Vector>,
     pub confidence: f32,
+    pub salience: f32,
+    pub strength: f32,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }

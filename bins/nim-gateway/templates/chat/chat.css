@@ -372,16 +372,15 @@
 #chat-error {
     position: absolute;
     inset-inline: 0;
-    bottom: calc(100% - 32px);
+    bottom: calc(100% - 16px);
     display: none;
-    min-height: 88px;
     box-sizing: border-box;
     margin: 0;
-    padding: 14px 18px 46px;
-    align-items: flex-start;
-    gap: 10px;
-    border-radius: 36px 36px 0 0;
-    font: 14px/20px system-ui, sans-serif;
+    padding: 8px 14px 24px;
+    align-items: center;
+    gap: 8px;
+    border-radius: 22px 22px 0 0;
+    font: 13px/18px system-ui, sans-serif;
     transition: opacity 300ms ease;
     pointer-events: none;
     z-index: 0;
@@ -401,17 +400,20 @@
 #chat-error::before,
 #chat-warning::before {
     display: grid;
-    flex: 0 0 24px;
-    width: 24px;
-    height: 24px;
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
     box-sizing: border-box;
     place-items: center;
-    border: 2px solid currentColor;
+    border: 1px solid currentColor;
     border-radius: 50%;
-    font: 500 17px/17px system-ui, sans-serif;
+    font: 500 12px/12px system-ui, sans-serif;
 }
 #chat-error::before {
-    content: "×";
+    content: "";
+    background:
+        linear-gradient(45deg, transparent calc(50% - 0.75px), currentColor calc(50% - 0.75px), currentColor calc(50% + 0.75px), transparent calc(50% + 0.75px)) center / 8px 8px no-repeat,
+        linear-gradient(-45deg, transparent calc(50% - 0.75px), currentColor calc(50% - 0.75px), currentColor calc(50% + 0.75px), transparent calc(50% + 0.75px)) center / 8px 8px no-repeat;
 }
 #chat-warning::before {
     content: "!";

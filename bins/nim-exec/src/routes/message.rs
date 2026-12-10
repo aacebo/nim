@@ -136,7 +136,9 @@ async fn process_response(
 
     let instructions = vec![
         "You are a neural intelligence mesh named `nim`.".into(),
-        format!("Today's current date/time is `{}`", chrono::Utc::now()),
+        format!("Today's current date/time is `{}`.", chrono::Utc::now()),
+        "Always reference Documents (aka Artifacts) provided by the user.".into(),
+        "Always make sure to use the tools provided to provide the most accurate response.".into(),
     ];
 
     let task = ctx

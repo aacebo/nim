@@ -4,8 +4,8 @@ use crate::{extract, http::HttpContext};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, serde_valid::Validate)]
 pub struct Body {
-    #[validate]
-    pub content: nim::chat::ChatMessageContent,
+    #[validate(min_length = 1)]
+    pub content: String,
 
     #[serde(default)]
     pub artifacts: Vec<nim::state::ArtifactId>,
@@ -13,6 +13,7 @@ pub struct Body {
 
 pub async fn route(ctx: HttpContext, body: extract::Json<Body>) -> nim::error::Result<impl axum::response::IntoResponse> {
     let chat = ctx.services().chats().create().await?;
+    let content = body.content.parse::<nim::chat::ChatMessageContent>()?;
     let message = ctx
         .services()
         .messages()
@@ -21,10 +22,7 @@ pub async fn route(ctx: HttpContext, body: extract::Json<Body>) -> nim::error::R
             reply_to_id: None,
             content: nim::chat::ChatUserMessage {
                 name: None,
-                content: match &body.content {
-                    nim::chat::ChatMessageContent::String(text) => text.parse()?,
-                    content => content.clone(),
-                },
+                content,
                 extra: Default::default(),
             }
             .into(),

@@ -13,8 +13,8 @@ pub struct Body {
     #[serde(default)]
     pub reply_to_id: Option<nim::state::MessageId>,
 
-    #[validate]
-    pub content: nim::chat::ChatMessageContent,
+    #[validate(min_length = 1)]
+    pub content: String,
 
     #[serde(default)]
     pub artifacts: Vec<nim::state::ArtifactId>,
@@ -35,6 +35,7 @@ pub async fn route(
         }
     }
 
+    let content = body.content.parse::<nim::chat::ChatMessageContent>()?;
     let message = ctx
         .services()
         .messages()
@@ -43,10 +44,7 @@ pub async fn route(
             reply_to_id: body.reply_to_id,
             content: nim::chat::ChatUserMessage {
                 name: None,
-                content: match &body.content {
-                    nim::chat::ChatMessageContent::String(text) => text.parse()?,
-                    content => content.clone(),
-                },
+                content,
                 extra: Default::default(),
             }
             .into(),

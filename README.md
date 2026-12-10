@@ -127,6 +127,15 @@ flowchart TD
 
 ## Offline development
 
+Set `SEARXNG_SECRET` to a private, randomly generated value before starting the
+Compose stack or `just metal up`. SearXNG is available at
+`http://127.0.0.1:8080` on the host and `http://searxng:8080` to Compose
+services. Verify its JSON API with:
+
+```sh
+curl --get http://127.0.0.1:8080/search --data-urlencode 'q=searxng' --data 'format=json'
+```
+
 While connected, prepare the Docker images, Rust toolchain, Cargo dependencies,
 and release binaries:
 

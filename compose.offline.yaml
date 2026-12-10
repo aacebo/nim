@@ -3,6 +3,8 @@ services:
     pull_policy: never
   nats:
     pull_policy: never
+  searxng:
+    pull_policy: never
   prometheus:
     pull_policy: never
   loki:

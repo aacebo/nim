@@ -1,0 +1,21 @@
+use_default_settings:
+  engines:
+    remove:
+      - ahmia
+      - torch
+
+general:
+  contact_url: "mailto:your-email@example.com"
+
+server:
+  limiter: false
+  public_instance: false
+
+search:
+  formats:
+    - html
+    - json
+
+engines:
+  - name: brave
+    disabled: false

@@ -95,7 +95,10 @@ impl Builder {
     }
 
     pub fn builtin(mut self) -> nim_error::Result<Self> {
-        self.tools.register(tools::DateTime)?;
+        self.tools
+            .register(tools::WebSearch::new(std::sync::Arc::new(nim_search::SearXNG::new(
+                "http://localhost:8080",
+            )?)))?;
         Ok(self)
     }
 

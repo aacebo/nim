@@ -2958,6 +2958,7 @@ dependencies = [
  "nim-error",
  "nim-io",
  "nim-models",
+ "nim-search",
  "nim-signals",
  "nim-state",
  "nim-store",
@@ -2976,7 +2977,9 @@ name = "nim-search"
 version = "0.0.0"
 dependencies = [
  "nim-error",
+ "reqwest",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

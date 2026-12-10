@@ -54,6 +54,6 @@ all:
     wait "$gateway"
 
 up:
-    docker compose up -d postgres nats prometheus loki tempo grafana alloy
+    docker compose -p nim -f compose.services.yaml -f compose.observability.yaml up -d
     cargo build --workspace --release --locked
     just metal all

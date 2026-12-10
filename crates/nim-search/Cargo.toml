@@ -17,3 +17,4 @@ nim-error = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 reqwest = { workspace = true }
+schemars = { workspace = true }

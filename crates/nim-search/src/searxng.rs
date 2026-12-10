@@ -36,33 +36,25 @@ impl Search for SearXNG {
                 params.append_pair("q", &q.q);
                 params.append_pair("format", "json");
 
-                if let Some(value) = &q.categories {
-                    params.append_pair("categories", value);
-                }
-
-                if let Some(value) = &q.engines {
-                    params.append_pair("engines", value);
+                if !q.categories.is_empty() {
+                    let categories: Vec<String> = serde_json::from_value(serde_json::to_value(&q.categories)?)?;
+                    params.append_pair("categories", &categories.join(","));
                 }
 
                 if let Some(value) = &q.language {
                     params.append_pair("language", value);
                 }
 
-                if let Some(value) = q.pageno {
-                    params.append_pair("pageno", &value.to_string());
+                if q.pageno > 0 {
+                    params.append_pair("pageno", &q.pageno.to_string());
                 }
 
-                if let Some(value) = &q.time_range {
-                    params.append_pair("time_range", value);
+                if let Some(value) = q.time_range {
+                    let value: String = serde_json::from_value(serde_json::to_value(value)?)?;
+                    params.append_pair("time_range", &value);
                 }
 
-                if let Some(value) = q.safesearch {
-                    params.append_pair("safesearch", &value.to_string());
-                }
-
-                if let Some(value) = &q.theme {
-                    params.append_pair("theme", value);
-                }
+                params.append_pair("safesearch", &u8::from(q.safesearch).to_string());
             }
 
             let response = self.client.get(endpoint).send().await?.error_for_status()?.bytes().await?;

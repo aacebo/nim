@@ -618,18 +618,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         const row = document.createElement("li");
         row.className = "chat-activity";
         row.append(this.activityView(activity.messageId, activity));
-        if (activity.active) row.append(this.loadingBubble(activity));
         return row;
-    }
-
-    loadingBubble(activity) {
-        const bubble = document.createElement("div");
-        bubble.className = "chat-message-bubble chat-message-loading";
-        bubble.style.setProperty("--loading-elapsed", `${activity.startedAt - Date.now()}ms`);
-        bubble.setAttribute("role", "status");
-        bubble.setAttribute("aria-label", "Generating response");
-        bubble.append(document.createElement("span"), document.createElement("span"));
-        return bubble;
     }
 
     updateActivity(activity) {
@@ -828,7 +817,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             const hasWidgets = parts.some((part) => part?.type === "widget");
             let pending = "";
             const appendText = () => {
-                if (!pending) return;
+                if (!pending.trim()) return;
                 const text = document.createElement("div");
                 text.className = "chat-message-text";
                 text.innerHTML = hasWidgets ? this.renderMarkdown(pending) : rendered.content;
@@ -897,7 +886,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 actions.append(button);
             }
 
-            if (message.content?.role === "agent" && messageContent) {
+            if (message.content?.role === "agent" && (visibleText || hasWidgets)) {
                 const statistics = this.statisticsView(message);
                 if (statistics) {
                     bubble.append(statistics.details);
@@ -928,14 +917,10 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 bubble.append(text);
             }
 
-            const generating = !isUser && !content && activity?.active && activity.messageId === message.reply_to_id;
-            if (generating) {
-                body.classList.add("is-generating");
-                body.append(this.loadingBubble(activity));
-            } else {
-                if (bubble.childNodes.length) body.append(bubble);
-                body.append(metadata);
+            if (bubble.childNodes.length) {
+                body.append(bubble);
             }
+            if (bubble.childNodes.length || attachments.length) body.append(metadata);
             row.append(body);
             appendRow(key, signature, () => row);
 

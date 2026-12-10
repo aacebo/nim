@@ -38,7 +38,7 @@ impl Tool for WebSearch {
 
         Ok(nim_chat::ChatMessageContent::Parts(vec![
             nim_chat::ChatMessageContentPart::Json {
-                json: serde_json::to_value(&res.results)?,
+                json: serde_json::to_value(&res.results.iter().take(10).collect::<Vec<_>>())?,
             },
         ]))
     }

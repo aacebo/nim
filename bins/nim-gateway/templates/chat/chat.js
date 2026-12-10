@@ -323,6 +323,7 @@ customElements.define("nim-chat", class extends HTMLElement {
                     activity.elapsed = formatElapsed(activity.startedAt);
                 }
             }
+            renderAttachments();
             renderChatTranscript();
         }
 
@@ -673,7 +674,7 @@ customElements.define("nim-chat", class extends HTMLElement {
         function renderAttachments() {
             chatAttachments.hidden = pendingAttachments.length === 0;
             chatAttachmentDrawer.hidden = pendingAttachments.length === 0;
-            chatSend.disabled = chatInput.readOnly || pendingAttachments.some((attachment) => attachment.status !== "ready");
+            chatSend.disabled = awaitingResponse || chatInput.readOnly || pendingAttachments.some((attachment) => attachment.status !== "ready");
             chatAttachments.replaceChildren(...pendingAttachments.map((attachment) => {
                 const item = document.createElement("li");
                 item.className = `attachment-tile is-${attachment.status}`;
@@ -863,7 +864,7 @@ customElements.define("nim-chat", class extends HTMLElement {
 
         async function submitChatMessage(widget = null) {
 
-            if (chatInput.readOnly) {
+            if (awaitingResponse || chatInput.readOnly) {
                 if (widget) throw new Error("A message is already being sent.");
                 return;
             }
@@ -946,7 +947,6 @@ customElements.define("nim-chat", class extends HTMLElement {
                 if (widget) throw error;
             } finally {
                 chatInput.readOnly = false;
-                chatSend.disabled = false;
                 chatAttach.disabled = false;
                 chatFiles.disabled = false;
                 renderAttachments();

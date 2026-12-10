@@ -162,6 +162,53 @@ impl<'a> MemoryStorage<'a> {
     }
 
     #[tracing::instrument(skip(self))]
+    pub async fn find_by_chat_id(&self, chat_id: uuid::Uuid) -> Result<Vec<types::MemoryRow>, sqlx::Error> {
+        sqlx::query_as(
+            r#"
+            SELECT
+                memories.id,
+                memories.version,
+                memories.type,
+                memories.sources,
+                memories.contexts,
+                COALESCE((
+                    SELECT jsonb_agg(
+                        jsonb_build_object(
+                            'id', 'artifact_' || replace(artifacts.id::text, '-', ''),
+                            'name', artifacts.name,
+                            'summary', artifacts.summary,
+                            'confidence', artifacts.confidence,
+                            'salience', artifacts.salience,
+                            'strength', artifacts.strength,
+                            'created_at', artifacts.created_at
+                        ) || artifacts.content
+                        ORDER BY memories_artifacts.created_at, artifacts.id
+                    )
+                    FROM memories_artifacts
+                    JOIN artifacts ON artifacts.id = memories_artifacts.artifact_id
+                    WHERE memories_artifacts.memory_id = memories.id
+                ), '[]'::jsonb) AS artifacts,
+                memories.summary,
+                memories.embedding,
+                memories.salience,
+                memories.strength,
+                memories.confidence,
+                memories.recalls,
+                memories.recalled_at,
+                memories.created_at,
+                memories.updated_at
+            FROM memories
+            JOIN memories_chats ON memories_chats.memory_id = memories.id
+            WHERE memories_chats.chat_id = $1
+            ORDER BY memories.id
+            "#,
+        )
+        .bind(chat_id)
+        .fetch_all(self.pool)
+        .await
+    }
+
+    #[tracing::instrument(skip(self))]
     pub async fn find_by_relation_id(&self, relation_id: uuid::Uuid) -> Result<Vec<types::MemoryRow>, sqlx::Error> {
         sqlx::query_as(
             r#"

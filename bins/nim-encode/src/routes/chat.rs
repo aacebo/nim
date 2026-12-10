@@ -15,49 +15,16 @@ pub async fn on_evaluation_started(ctx: SignalContext, signal: Signal<Chat>) -> 
 #[tracing::instrument(skip(ctx, signal))]
 pub async fn on_evaluation_completed(ctx: SignalContext, signal: Signal<Chat>) -> nim::error::Result<()> {
     ctx.signals()
-        .publish("nim.chat.summarization.started", signal.content)
+        .publish("nim.chat.summarization.started", &signal.content)
         .await?;
-    Ok(())
-}
 
-#[tracing::instrument(skip(ctx, chat))]
-async fn evaluate(ctx: &SignalContext, chat: &nim::state::Chat) -> nim::error::Result<nim::state::Chat> {
-    let mut cursor = None;
-    let mut salience = 0.0_f32;
+    let memories = ctx.services().memories().find_by_chat_id(signal.content.id).await?;
 
-    loop {
-        let messages = ctx
-            .services()
-            .messages()
-            .find_by_chat_id(chat.id, Page { cursor, limit: 100 })
-            .await?;
-
-        for message in messages.data {
-            if message.salience.is_finite() {
-                salience = salience.max(message.salience.clamp(0.0, 1.0));
-            }
-        }
-
-        cursor = messages.next;
-
-        if cursor.is_none() {
-            break;
-        }
-
-        ctx.ack_progress().await?;
+    for memory in memories {
+        ctx.signals().publish("nim.memory.evaluation.started", &memory).await?;
     }
 
-    ctx.services()
-        .chats()
-        .update(
-            chat.id,
-            nim::state::ChatUpdate {
-                salience: Some(salience),
-                strength: Some(1.0 + 6.0 * salience),
-                ..Default::default()
-            },
-        )
-        .await
+    Ok(())
 }
 
 #[tracing::instrument(skip(ctx, signal))]
@@ -145,4 +112,44 @@ pub async fn on_summarization_started(ctx: SignalContext, signal: Signal<Chat>) 
     ctx.signals().publish("nim.chat.updated", chat.clone()).await?;
     ctx.signals().publish("nim.chat.summarization.completed", chat).await?;
     Ok(())
+}
+
+#[tracing::instrument(skip(ctx, chat))]
+async fn evaluate(ctx: &SignalContext, chat: &nim::state::Chat) -> nim::error::Result<nim::state::Chat> {
+    let mut cursor = None;
+    let mut salience = 0.0_f32;
+
+    loop {
+        let messages = ctx
+            .services()
+            .messages()
+            .find_by_chat_id(chat.id, Page { cursor, limit: 100 })
+            .await?;
+
+        for message in messages.data {
+            if message.salience.is_finite() {
+                salience = salience.max(message.salience.clamp(0.0, 1.0));
+            }
+        }
+
+        cursor = messages.next;
+
+        if cursor.is_none() {
+            break;
+        }
+
+        ctx.ack_progress().await?;
+    }
+
+    ctx.services()
+        .chats()
+        .update(
+            chat.id,
+            nim::state::ChatUpdate {
+                salience: Some(salience),
+                strength: Some(1.0 + 6.0 * salience),
+                ..Default::default()
+            },
+        )
+        .await
 }

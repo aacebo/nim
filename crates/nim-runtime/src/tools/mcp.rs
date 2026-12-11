@@ -1,6 +1,6 @@
 use base64::Engine;
 
-use crate::{Context, ToolProvider};
+use crate::{Context, TextEmbedOptions, Tool, ToolErased, ToolMatch, ToolProvider, ToolQuery};
 
 pub struct McpToolProvider;
 
@@ -11,6 +11,10 @@ impl ToolProvider for McpToolProvider {
         name: &'a str,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<bool>> + Send + 'a>> {
         Box::pin(async move {
+            if name == "tool_search" {
+                return Ok(true);
+            }
+
             let Some((provider, name)) = name.split_once("_") else {
                 return Err(nim_error::Diagnostic::message("invalid tool name"));
             };
@@ -24,30 +28,9 @@ impl ToolProvider for McpToolProvider {
 
     fn list<'a>(
         &'a self,
-        ctx: &'a Context,
+        _ctx: &'a Context,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<nim_chat::Tool>>> + Send + 'a>> {
-        Box::pin(async move {
-            let mut tools = Vec::new();
-
-            for name in ctx.mcp().names()? {
-                let client = ctx.mcp().get(&name)?;
-                let client_tools = client.list_all_tools().await?;
-
-                for tool in client_tools {
-                    tools.push(nim_chat::Tool {
-                        name: format!("{name}_{}", tool.name),
-                        description: tool.description.clone().map(|v| v.to_string()),
-                        params: tool
-                            .input_schema
-                            .iter()
-                            .map(|(key, value)| (key.to_string(), value.clone()))
-                            .collect(),
-                    });
-                }
-            }
-
-            Ok(tools)
-        })
+        Box::pin(async move { Ok(vec![ToolErased::to_chat_tool(&McpSearchTool)?]) })
     }
 
     fn call<'a>(
@@ -56,6 +39,10 @@ impl ToolProvider for McpToolProvider {
         call: nim_chat::ToolCall,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<nim_chat::ChatMessageContent>> + Send + 'a>> {
         Box::pin(async move {
+            if &call.name == "tool_search" {
+                return ToolErased::call(&McpSearchTool, ctx, serde_json::Value::Object(call.args)).await;
+            }
+
             let Some((provider, name)) = call.name.split_once("_") else {
                 return Err(nim_error::Diagnostic::message("invalid tool name"));
             };
@@ -153,4 +140,134 @@ impl ToolProvider for McpToolProvider {
             Ok(content)
         })
     }
+}
+
+pub struct McpSearchTool;
+
+impl Tool for McpSearchTool {
+    type Error = nim_error::Diagnostic;
+    type Args = ToolQuery;
+
+    fn name(&self) -> &'static str {
+        "tool_search"
+    }
+
+    fn description(&self) -> String {
+        "this tool should always be used when looking up tools needed that aren't provided as system tools.".into()
+    }
+
+    fn parameters(&self) -> serde_json::Value {
+        schemars::generate::SchemaSettings::default()
+            .with(|settings| {
+                settings.inline_subschemas = true;
+                settings.meta_schema = None;
+            })
+            .into_generator()
+            .into_root_schema_for::<Self::Args>()
+            .to_value()
+    }
+
+    async fn call(&self, ctx: &Context, q: Self::Args) -> Result<nim_chat::ChatMessageContent, Self::Error> {
+        if q.limit == 0 {
+            return Err(nim_error::Diagnostic::message("`query.limit` must be > 0"));
+        }
+
+        let mut namespaces = ctx.mcp().names()?;
+        namespaces.sort();
+        let mut tools = Vec::new();
+
+        for namespace in namespaces {
+            if q.namespace.as_ref().is_some_and(|value| value != &namespace) {
+                continue;
+            }
+
+            let client = ctx.mcp().get(&namespace)?;
+
+            for tool in client.list_all_tools().await? {
+                tools.push(nim_chat::Tool {
+                    name: format!("{}_{}", namespace, tool.name),
+                    description: tool.description.map(|value| value.into_owned()),
+                    params: tool.input_schema.as_ref().clone(),
+                });
+            }
+        }
+
+        if tools.is_empty() {
+            return Ok(nim_chat::ChatMessageContent::String("no tools found matching query".into()));
+        }
+
+        let model = nim_ai::id(nim_models::bert::TOOLRET_MODEL)?;
+        let options = TextEmbedOptions {
+            model: model.clone(),
+            embedding: nim_ai::EmbedOptions {
+                mode: nim_ai::EmbedMode::Query,
+                ..Default::default()
+            },
+        };
+
+        let mut matches = Vec::with_capacity(tools.len());
+        let embedding = ctx.pipelines().text().embed(&[q.text], options).await?;
+        let query = embedding
+            .first()
+            .and_then(|value| value.vector.as_deref())
+            .ok_or_else(|| nim_error::Diagnostic::message("failed to generate tool query embedding"))?;
+        let options = TextEmbedOptions {
+            model,
+            embedding: nim_ai::EmbedOptions {
+                mode: nim_ai::EmbedMode::Document,
+                ..Default::default()
+            },
+        };
+
+        for chunk in tools.chunks(16) {
+            let descriptions = chunk.iter().map(serde_json::to_string).collect::<Result<Vec<_>, _>>()?;
+            let vectors = ctx.pipelines().text().embed(&descriptions, options.clone()).await?;
+
+            if vectors.len() != chunk.len() {
+                return Err(nim_error::Diagnostic::message("tool embedding count does not match tools"));
+            }
+
+            for (tool, vector) in chunk.iter().zip(vectors) {
+                let vector = vector
+                    .vector
+                    .ok_or_else(|| nim_error::Diagnostic::message("tool embedding is missing"))?;
+                let score = cosine(query, &vector)?;
+
+                matches.push(ToolMatch {
+                    score,
+                    tool: tool.clone(),
+                });
+            }
+        }
+
+        matches.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.tool.name.cmp(&b.tool.name)));
+        matches.truncate(q.limit);
+
+        Ok(nim_chat::ChatMessageContent::Parts(vec![
+            nim_chat::ChatMessageContentPart::Json {
+                json: serde_json::to_value(&matches)?,
+            },
+        ]))
+    }
+}
+
+fn cosine(left: &[f32], right: &[f32]) -> nim_error::Result<f32> {
+    if left.is_empty() || left.len() != right.len() || left.iter().chain(right).any(|value| !value.is_finite()) {
+        return Err(nim_error::Diagnostic::message("invalid tool embeddings"));
+    }
+
+    let (mut dot, mut left_norm, mut right_norm) = (0.0_f64, 0.0_f64, 0.0_f64);
+
+    for (left, right) in left.iter().zip(right) {
+        let (left, right) = (f64::from(*left), f64::from(*right));
+        dot += left * right;
+        left_norm += left * left;
+        right_norm += right * right;
+    }
+
+    if left_norm == 0.0 || right_norm == 0.0 {
+        return Err(nim_error::Diagnostic::message("invalid tool embeddings"));
+    }
+
+    Ok((dot / (left_norm.sqrt() * right_norm.sqrt())) as f32)
 }

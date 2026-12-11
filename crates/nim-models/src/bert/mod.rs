@@ -14,6 +14,8 @@ pub use embedder::BertEmbedder;
 pub use keybert::KeyBert;
 pub use model::Bert;
 
+pub const TOOLRET_MODEL: &str = "mangopy/ToolRet-trained-bge-base-en-v1.5";
+
 pub async fn load(id: &ModelId, data_source: &dyn nim_ai::DataSource) -> nim_error::Result<Model> {
     let repo = data_source.load(id).await?;
     let repo = repo.as_ref();
@@ -35,7 +37,13 @@ pub async fn load(id: &ModelId, data_source: &dyn nim_ai::DataSource) -> nim_err
 
         builder = builder.classifier(Arc::new(BertClassifier::new(vars, &config, mode)?));
     } else {
-        let capable = Arc::new(KeyBert::new(BertEmbedder::new(vars, &config)?));
+        let mut embedder = BertEmbedder::new(vars, &config)?;
+
+        if id.to_string() == TOOLRET_MODEL {
+            embedder = embedder.pooling(nim_ai::Pooling::Cls).tool_retrieval();
+        }
+
+        let capable = Arc::new(KeyBert::new(embedder));
         builder = builder.embedder(capable.clone()).classifier(capable);
     }
 

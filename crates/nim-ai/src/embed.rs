@@ -1,5 +1,14 @@
 use crate::Model;
 
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
+pub enum Pooling {
+    #[default]
+    Mean,
+    Cls,
+    Max,
+    LastToken,
+}
+
 pub trait Embed: Send + Sync {
     fn embed<'a>(
         &'a self,

@@ -1,4 +1,4 @@
-use nim_ai::{Classification, Classify, ClassifyMode, ClassifyOptions, Embed, MediaType, Model, Span, tasks};
+use nim_ai::{Classification, Classify, ClassifyMode, ClassifyOptions, Embed, EmbedOptions, MediaType, Model, Span, tasks};
 
 pub struct KeyBert<E: Embed> {
     embedder: E,
@@ -17,6 +17,15 @@ impl<E: Embed> Embed for KeyBert<E> {
         input: &'a [&'a [u8]],
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<f32>>>> + Send + 'a>> {
         Box::pin(async move { self.embedder.embed(model, input).await })
+    }
+
+    fn embed_with<'a>(
+        &'a self,
+        model: &'a Model,
+        input: &'a [&'a [u8]],
+        options: &'a EmbedOptions,
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<f32>>>> + Send + 'a>> {
+        Box::pin(async move { self.embedder.embed_with(model, input, options).await })
     }
 }
 

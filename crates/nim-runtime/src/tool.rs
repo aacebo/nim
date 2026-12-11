@@ -1,5 +1,40 @@
 use crate::Context;
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+pub struct ToolQuery {
+    pub text: String,
+    pub namespace: Option<String>,
+    pub limit: usize,
+}
+
+impl ToolQuery {
+    pub fn new(text: impl std::fmt::Display) -> Self {
+        Self {
+            text: text.to_string(),
+            namespace: None,
+            limit: 3,
+        }
+    }
+
+    pub fn namespace(mut self, namespace: impl std::fmt::Display) -> Self {
+        self.namespace = Some(namespace.to_string());
+        self
+    }
+
+    pub fn limit(mut self, limit: usize) -> Self {
+        self.limit = limit;
+        self
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ToolMatch {
+    pub score: f32,
+
+    #[serde(flatten)]
+    pub tool: nim_chat::Tool,
+}
+
 pub trait ToolProvider: Send + Sync {
     fn exists<'a>(
         &'a self,
@@ -9,7 +44,7 @@ pub trait ToolProvider: Send + Sync {
 
     fn list<'a>(
         &'a self,
-        ctx: &'a Context,
+        _ctx: &'a Context,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<nim_chat::Tool>>> + Send + 'a>>;
 
     fn call<'a>(

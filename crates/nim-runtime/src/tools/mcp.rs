@@ -66,7 +66,6 @@ impl ToolProvider for McpToolProvider {
                 .await?;
 
             let mut content = nim_chat::ChatMessageContent::Parts(Vec::new());
-
             let nim_mcp::rmcp::model::CallToolResponse::Complete(out) = out else {
                 return Err(nim_error::Diagnostic::message(format!(
                     "mcp tool call to `{}` could not be completed",

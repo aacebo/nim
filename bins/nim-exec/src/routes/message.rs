@@ -118,7 +118,7 @@ async fn process_response(
                         nim::state::ComplexityLabel::Medium.as_classify_label().into(),
                         nim::state::ComplexityLabel::High.as_classify_label().into(),
                     ]),
-                    hypothesis: Some("This is {}.".into()),
+                    hypothesis: Some(nim::state::ComplexityLabel::hypothesis().to_string()),
                     min_score: 0.0,
                     limit: Some(1),
                     ..Default::default()

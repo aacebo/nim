@@ -187,7 +187,7 @@ impl ComplexityLabel {
     pub fn try_from_classify_label(label: impl AsRef<str>) -> nim_error::Result<Self> {
         match label.as_ref() {
             "simple and easy to understand" => Ok(Self::Low),
-            "moderately complex" => Ok(Self::Medium),
+            "not simple or complex" => Ok(Self::Medium),
             "highly complex and difficult to understand" => Ok(Self::High),
             v => Err(nim_error::Diagnostic::message(format!("provided label `{v}` is invalid"))),
         }
@@ -196,7 +196,7 @@ impl ComplexityLabel {
     pub fn as_classify_label(&self) -> &'static str {
         match self {
             Self::Low => "simple and easy to understand",
-            Self::Medium => "moderately complex",
+            Self::Medium => "not simple or complex",
             Self::High => "highly complex and difficult to understand",
         }
     }

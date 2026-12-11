@@ -20,7 +20,7 @@ use crate::qwen::QwenSampler;
 use super::{repetition, tool_constraint::ToolConstraint};
 
 const MIN_THINKING_TOKENS: usize = 16;
-const MAX_THINKING_TOKENS: usize = 256;
+const MAX_THINKING_TOKENS: usize = 128;
 const ANSWER_RESERVE: usize = 1024;
 const DEFAULT_OUTPUT_TOKENS: usize = 4096;
 

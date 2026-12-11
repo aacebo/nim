@@ -192,6 +192,7 @@ async fn process_response(
         format!("Today's current date/time is `{}`.", chrono::Utc::now()),
         "Always reference Documents (aka Artifacts) provided by the user.".into(),
         "Use the provided tools when needed to provide an accurate response.".into(),
+        "Always wrap tool calls in <tool_call>{...}</tool_call>.".into(),
         "When using a path supplied by the user, copy it exactly into tool arguments without guessing or changing it.".into(),
         "When listing available tools, use their exact names from the provided tool definitions and do not omit any.".into(),
     ];

@@ -13,6 +13,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         this.expandedThinking = new Set();
         this.expandedTools = new Set();
         this.expandedToolContent = new Set();
+        this.expandedToolJson = new Map();
         this.expandedStatistics = new Set();
         this.expandedSummaries = new Set();
         this.renderedMessages = new WeakMap();
@@ -342,17 +343,35 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         };
     }
 
-    toolContent(key, value) {
+    toolContent(key, value, json = false) {
         const wrapper = document.createElement("div");
-        const content = document.createElement("pre");
+        const content = document.createElement(json ? "div" : "pre");
         const button = document.createElement("button");
+        const label = document.createElement("span");
+        const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         const expanded = this.expandedToolContent.has(key);
         wrapper.className = "chat-tool-content";
-        content.textContent = value;
+        content.id = `chat-tool-content-${encodeURIComponent(key)}`;
+
+        if (json) {
+            if (!this.expandedToolJson.has(key)) this.expandedToolJson.set(key, new Set(["[]"]));
+            content.className = "message-json-tree";
+            content.tabIndex = 0;
+            content.append(window.nimJsonTree.root(value, this.expandedToolJson.get(key), () => requestAnimationFrame(measure)));
+        } else {
+            content.textContent = value;
+        }
+
         content.classList.toggle("is-expanded", expanded);
         button.type = "button";
+        button.className = "chat-tool-expand";
         button.hidden = true;
-        button.textContent = expanded ? "Show less" : "Show more";
+        label.textContent = expanded ? "Show less" : "Show more";
+        icon.setAttribute("viewBox", "0 0 24 24");
+        icon.setAttribute("aria-hidden", "true");
+        icon.innerHTML = '<path d="m6 9 6 6 6-6"></path>';
+        button.append(label, icon);
+        button.setAttribute("aria-controls", content.id);
         button.setAttribute("aria-expanded", String(expanded));
         wrapper.append(content, button);
 
@@ -367,7 +386,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             const open = !this.expandedToolContent.has(key);
             if (open) this.expandedToolContent.add(key);
             else this.expandedToolContent.delete(key);
-            button.textContent = open ? "Show less" : "Show more";
+            label.textContent = open ? "Show less" : "Show more";
             button.setAttribute("aria-expanded", String(open));
             const height = content.getBoundingClientRect().height;
             for (const animation of content.getAnimations()) animation.cancel();
@@ -527,16 +546,20 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 content.className = "chat-tool-step-content";
 
                 if (hasInput) {
-                    content.append(this.toolContent(`${task.id}:input`, JSON.stringify(call.args)));
+                    content.append(this.toolContent(`${task.id}:input`, call.args, true));
                 }
 
                 if (output.length || task.status === "error" && task.reason) {
                     const caption = document.createElement("span");
                     caption.textContent = task.status === "error" ? "Error:" : "Result:";
                     content.append(caption);
-                    const result = task.status === "error" ? task.reason : output.map((part) => part?.type === "json"
-                        ? JSON.stringify(part.json, null, 2) : part?.text || "").join("\n");
-                    content.append(this.toolContent(`${task.id}:result`, result));
+                    if (task.status === "error") {
+                        content.append(this.toolContent(`${task.id}:error`, task.reason));
+                    } else {
+                        output.forEach((part, index) => {
+                            content.append(this.toolContent(`${task.id}:result:${index}`, part?.type === "json" ? part.json : part?.text || "", part?.type === "json"));
+                        });
+                    }
                 }
 
                 const panel = document.createElement("div");
@@ -583,7 +606,15 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             summary.textContent = "Preparing tool call";
             panel.className = "chat-activity-panel";
             content.className = "chat-tool-step-content";
-            content.append(this.toolContent(`${toolKey}:input`, streamTool));
+            let value = streamTool;
+            let json = false;
+
+            try {
+                value = JSON.parse(streamTool);
+                json = value !== null && typeof value === "object";
+            } catch {}
+
+            content.append(this.toolContent(`${toolKey}:input`, value, json));
             panel.append(content);
             row.append(summary, panel);
             summary.addEventListener("click", (event) => {
@@ -782,7 +813,13 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
 
                 if (responseFailure.retrying) {
                     panel.setAttribute("role", "status");
-                    panel.textContent = "↻  Retrying";
+                    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+                    const label = document.createElement("span");
+                    icon.setAttribute("viewBox", "0 0 24 24");
+                    icon.setAttribute("aria-hidden", "true");
+                    icon.innerHTML = '<path d="M20 7v5h-5 M20 12a8 8 0 1 0-2.3 5.7"></path>';
+                    label.textContent = "Retrying";
+                    panel.append(icon, label);
                 } else {
                     panel.setAttribute("role", "alert");
                     const text = document.createElement("div");

@@ -133,6 +133,7 @@ fn parse_agent_message_with_name(p: &mut Parser<'_>, name: Option<String>) -> ni
     let mut scanner = Parser::from_src(src);
     let mut text = String::new();
     let mut tool_calls = Vec::new();
+    let mut empty_thinking = Vec::new();
 
     while !scanner.is_eof() {
         let offset = scanner.span().start();
@@ -174,17 +175,27 @@ fn parse_agent_message_with_name(p: &mut Parser<'_>, name: Option<String>) -> ni
 
             let mut content = scanner.clone();
 
-            if ChatMessageContentPart::parse(&mut content).is_ok() {
-                text.push_str(
-                    scanner
-                        .take_to_offset(content.span().start())
-                        .ok_or_else(|| scanner.error("invalid message content"))?,
-                );
+            if let Ok(part) = ChatMessageContentPart::parse(&mut content) {
+                let value = scanner
+                    .take_to_offset(content.span().start())
+                    .ok_or_else(|| scanner.error("invalid message content"))?;
+
+                if matches!(part, ChatMessageContentPart::Thinking { thinking } if thinking.is_empty()) {
+                    empty_thinking.push(text.len()..text.len() + value.len());
+                }
+
+                text.push_str(value);
                 continue;
             }
         }
 
         text.push(scanner.take_char().expect("scanner is not at eof"));
+    }
+
+    if !tool_calls.is_empty() {
+        for range in empty_thinking.into_iter().rev() {
+            text.replace_range(range, "");
+        }
     }
 
     let content = (!text.trim().is_empty())

@@ -267,7 +267,7 @@ customElements.define("nim-artifact", class extends HTMLElement {
                     const tree = document.createElement("div");
                     tree.className = "message-json-tree";
                     tree.tabIndex = 0;
-                    tree.append(this.treeRoot(event.content.json));
+                    tree.append(window.nimJsonTree.root(event.content.json));
                     output.append(tree);
                 } else {
                     const text = document.createElement("pre");
@@ -369,47 +369,9 @@ customElements.define("nim-artifact", class extends HTMLElement {
         const tree = document.createElement("div");
         tree.className = "message-json-tree";
         tree.tabIndex = 0;
-        tree.append(this.treeRoot(this.artifact));
+        tree.append(window.nimJsonTree.root(this.artifact));
         section.append(heading, tree);
         return section;
-    }
-
-    treeRoot(value) {
-        const detail = document.createElement("details");
-        const summary = document.createElement("summary");
-        const children = document.createElement("div");
-        detail.open = true;
-        summary.textContent = `{${Object.keys(value).length} properties}`;
-        children.className = "message-json-children";
-        for (const [key, child] of Object.entries(value)) children.append(this.treeNode(key, child));
-        detail.append(summary, children);
-        return detail;
-    }
-
-    treeNode(key, value) {
-        if (value !== null && typeof value === "object") {
-            const detail = document.createElement("details");
-            const summary = document.createElement("summary");
-            const name = document.createElement("span");
-            const kind = document.createElement("span");
-            const children = document.createElement("div");
-            name.textContent = `${key}:`;
-            kind.textContent = Array.isArray(value) ? `Array(${value.length})` : `{${Object.keys(value).length} properties}`;
-            children.className = "message-json-children";
-            for (const [childKey, child] of Object.entries(value)) children.append(this.treeNode(childKey, child));
-            summary.append(name, kind);
-            detail.append(summary, children);
-            return detail;
-        }
-        const line = document.createElement("div");
-        const name = document.createElement("span");
-        const content = document.createElement("span");
-        line.className = "message-json-value";
-        name.textContent = `${key}:`;
-        content.textContent = value === null ? "null" : typeof value === "string" ? `"${value}"` : String(value);
-        content.dataset.type = value === null ? "null" : typeof value;
-        line.append(name, content);
-        return line;
     }
 
     open(trigger) {

@@ -151,17 +151,18 @@ socket.addEventListener("message", (event) => {
 
 const viewAssets = {
     artifact: {
-        css: ["message/message.css?v=53", "artifact/artifact.css?v=15"],
-        js: ["https://unpkg.com/marked@15.0.7/marked.min.js", "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js", "artifact/artifact.js?v=11"],
+        css: ["message/json-tree.css?v=1", "message/message.css?v=54", "artifact/artifact.css?v=15"],
+        js: ["https://unpkg.com/marked@15.0.7/marked.min.js", "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js", "message/json-tree.js?v=1", "artifact/artifact.js?v=12"],
     },
     chat: {
-        css: ["chat/transcript/transcript.css?v=67", "chat/chat.css?v=53", "widget/widget.css"],
+        css: ["message/json-tree.css?v=1", "chat/transcript/transcript.css?v=68", "chat/chat.css?v=53", "widget/widget.css"],
         js: [
             "https://unpkg.com/marked@15.0.7/marked.min.js",
             "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js",
+            "message/json-tree.js?v=1",
             "widget/widget.js?v=1",
-            "chat/transcript/transcript.js?v=52",
-            "chat/chat.js?v=87",
+            "chat/transcript/transcript.js?v=53",
+            "chat/chat.js?v=88",
         ],
     },
     memory: {

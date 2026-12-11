@@ -135,7 +135,7 @@ nim-chat-transcript {
 .chat-run-activity details > summary:hover { color: #ededed; }
 .chat-run-activity .chat-activity-label { display: flex; align-items: center; gap: 8px; min-height: 20px; color: #a3a3a3; }
 .chat-run-activity details > .chat-activity-label:hover { color: #ededed; }
-.chat-run-activity.is-active .chat-activity-label > span { background: linear-gradient(90deg, #a3a3a3 25%, #f2f2f2 50%, #a3a3a3 75%) 100% 0 / 200% 100%; background-clip: text; -webkit-background-clip: text; color: transparent; animation: chat-activity-shimmer 2.4s linear infinite; }
+.chat-run-activity.is-active .chat-activity-label > span, .chat-response-retrying span { background: linear-gradient(90deg, #a3a3a3 25%, #f2f2f2 50%, #a3a3a3 75%) 100% 0 / 200% 100%; background-clip: text; -webkit-background-clip: text; color: transparent; animation: chat-activity-shimmer 2.4s linear infinite; }
 @keyframes chat-activity-shimmer { to { background-position: -100% 0; } }
 .chat-activity-panel { overflow: hidden; }
 .chat-activity-chevron { display: block; width: 16px; height: 16px; flex: 0 0 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: transform 200ms cubic-bezier(0.32, 0.72, 0, 1); }
@@ -358,16 +358,27 @@ nim-chat-transcript {
 .chat-tool-step-content { display: grid; gap: 6px; margin: 8px 0 0 24px; font-size: 12px; }
 .chat-tool-step-content pre { max-width: 100%; margin: 0; padding: 10px 12px; overflow: auto; border-radius: 8px; background: #1a1a1a; color: #dedede; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-tool-content { min-width: 0; }
-.chat-tool-step-content .chat-tool-content pre { box-sizing: border-box; max-height: 240px; overflow: hidden; }
-.chat-tool-step-content .chat-tool-content pre.is-expanded { max-height: none; overflow: auto; }
-.chat-tool-content button { margin-top: 6px; color: #a3a3a3; font: inherit; cursor: pointer; }
+.chat-tool-content > :is(pre, .message-json-tree) { box-sizing: border-box; max-height: 240px; overflow: hidden; }
+.chat-tool-content > .message-json-tree { padding: 10px 12px; border-radius: 8px; background: #1a1a1a; font-size: 11px; line-height: 1.5; }
+.chat-run-activity .message-json-tree summary { list-style: revert; }
+.chat-run-activity .message-json-tree summary::-webkit-details-marker { display: revert; }
+.chat-tool-content > :is(pre, .message-json-tree).is-expanded { max-height: none; overflow: auto; }
+.chat-tool-content .chat-tool-expand { display: inline-flex; align-items: center; gap: 3px; margin-top: 5px; padding: 2px 0; border: 0; background: transparent; color: #a3a3a3; font: inherit; cursor: pointer; }
+.chat-tool-content .chat-tool-expand[hidden] { display: none; }
+.chat-tool-content .chat-tool-expand:hover, .chat-tool-content .chat-tool-expand:focus-visible { color: #ededed; }
+.chat-tool-expand svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: transform 200ms cubic-bezier(0.32, 0.72, 0, 1); }
+.chat-tool-expand[aria-expanded="true"] svg { transform: rotate(180deg); }
 .chat-response-failure { display: flex; justify-content: flex-start; }
 .chat-response-error { display: flex; gap: 20px; max-width: 480px; padding: 12px 16px; border-radius: 16px; background: rgb(220 38 38 / 12%); color: #f87171; font-size: 13px; }
 .chat-response-error strong { font-weight: 600; }
 .chat-response-error div div { margin-top: 4px; opacity: 0.8; overflow-wrap: anywhere; }
 .chat-response-error button { flex-shrink: 0; align-self: flex-start; color: inherit; font: inherit; cursor: pointer; }
-.chat-response-retrying { padding: 12px 16px; color: #a3a3a3; font-size: 13px; }
+.chat-response-retrying { display: flex; align-items: center; gap: 8px; padding: 12px 16px; color: #a3a3a3; font-size: 13px; }
+.chat-response-retrying svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; animation: chat-retry-spin 1s linear infinite; }
+@keyframes chat-retry-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
     .chat-run-activity details > summary, .chat-activity-chevron { transition: none; }
-    .chat-run-activity.is-active .chat-activity-label > span { background: none; color: inherit; animation: none; }
+    .chat-tool-expand svg { transition: none; }
+    .chat-run-activity.is-active .chat-activity-label > span, .chat-response-retrying span { background: none; color: inherit; animation: none; }
+    .chat-response-retrying svg { animation: none; }
 }

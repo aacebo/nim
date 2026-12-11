@@ -275,7 +275,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             document.getElementById("message-template")?.remove();
             document.querySelector("nim-message")?.remove();
             document.body.append(template);
-            await Promise.all([loadAsset("message/message.css?v=53", "css"), loadAsset("message/message.js?v=39", "js")]);
+            await Promise.all([loadAsset("message/message.css?v=54", "css"), loadAsset("message/message.js?v=40", "js")]);
             const view = document.createElement("nim-message");
             document.body.append(view);
             view.open(trigger);

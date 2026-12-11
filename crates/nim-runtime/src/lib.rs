@@ -27,6 +27,7 @@ pub struct Runtime {
     tools: std::sync::Arc<ToolRegistry>,
     models: std::sync::Arc<ModelRegistry>,
     adapters: std::sync::Arc<AdapterRegistry>,
+    mcp: std::sync::Arc<nim_mcp::McpClientRegistry>,
     signals: std::sync::Arc<nim_signals::Client>,
     postgres: std::sync::Arc<nim_store::PgPool>,
     data_source: std::sync::Arc<dyn DataSource>,
@@ -53,6 +54,7 @@ impl Runtime {
 pub struct Builder {
     tools: ToolRegistry,
     adapters: AdapterRegistry,
+    mcp: nim_mcp::McpClientRegistry,
     signals: Option<std::sync::Arc<nim_signals::Client>>,
     postgres: Option<std::sync::Arc<nim_store::PgPool>>,
     data_source: std::sync::Arc<dyn DataSource>,
@@ -63,6 +65,7 @@ impl Builder {
         Self {
             tools: Default::default(),
             adapters: Default::default(),
+            mcp: Default::default(),
             signals: None,
             postgres: None,
             data_source: std::sync::Arc::new(nim_io::DefaultDataSource),
@@ -94,6 +97,11 @@ impl Builder {
         Ok(self)
     }
 
+    pub async fn mcp(mut self, entries: impl IntoIterator<Item = (String, nim_mcp::McpServerConfig)>) -> nim_error::Result<Self> {
+        self.mcp = nim_mcp::McpClientRegistry::load(entries).await?;
+        Ok(self)
+    }
+
     pub fn builtin(mut self) -> nim_error::Result<Self> {
         self.tools
             .register(tools::WebSearch::new(std::sync::Arc::new(nim_search::SearXNG::new(
@@ -108,6 +116,7 @@ impl Builder {
             models: Default::default(),
             adapters: std::sync::Arc::new(self.adapters),
             data_source: self.data_source,
+            mcp: std::sync::Arc::new(self.mcp),
             signals: self
                 .signals
                 .ok_or_else(|| nim_error::Diagnostic::message("signal client is required"))?,

@@ -11,6 +11,7 @@ pub struct Context {
     tools: std::sync::Arc<ToolRegistry>,
     models: std::sync::Arc<ModelRegistry>,
     postgres: std::sync::Arc<nim_store::PgPool>,
+    mcp: std::sync::Arc<nim_mcp::McpClientRegistry>,
     signals: std::sync::Arc<nim_signals::Client>,
     data_source: std::sync::Arc<dyn nim_ai::DataSource>,
     adapters: std::sync::Arc<AdapterRegistry>,
@@ -22,6 +23,7 @@ impl Context {
             tools: runtime.tools.clone(),
             models: runtime.models.clone(),
             postgres: runtime.postgres.clone(),
+            mcp: runtime.mcp.clone(),
             signals: runtime.signals.clone(),
             data_source: runtime.data_source.clone(),
             adapters: runtime.adapters.clone(),
@@ -30,6 +32,10 @@ impl Context {
 
     pub fn models(&self) -> &ModelRegistry {
         &self.models
+    }
+
+    pub fn mcp(&self) -> &nim_mcp::McpClientRegistry {
+        &self.mcp
     }
 
     pub fn signals(&self) -> &nim_signals::Client {

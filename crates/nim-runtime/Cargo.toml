@@ -28,6 +28,7 @@ nim-store = { workspace = true }
 nim-signals = { workspace = true }
 nim-models = { workspace = true }
 nim-search = { workspace = true }
+nim-mcp = { workspace = true }
 
 chrono = { workspace = true }
 tracing = { workspace = true }

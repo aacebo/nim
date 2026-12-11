@@ -54,3 +54,4 @@ nim-state = { path = "crates/nim-state", version = "0.0.0" }
 nim-store = { path = "crates/nim-store", version = "0.0.0" }
 nim-signals = { path = "crates/nim-signals", version = "0.0.0" }
 nim-search = { path = "crates/nim-search", version = "0.0.0" }
+nim-mcp = { path = "crates/nim-mcp", version = "0.0.0" }

@@ -1,14 +1,8 @@
+use nim_search::Search;
+
 use crate::{Context, Tool};
 
-pub struct WebSearch {
-    client: std::sync::Arc<dyn nim_search::Search>,
-}
-
-impl WebSearch {
-    pub fn new(client: std::sync::Arc<dyn nim_search::Search>) -> Self {
-        Self { client }
-    }
-}
+pub struct WebSearch;
 
 impl Tool for WebSearch {
     type Error = nim_error::Diagnostic;
@@ -33,8 +27,8 @@ impl Tool for WebSearch {
             .to_value()
     }
 
-    async fn call(&self, _ctx: &Context, args: Self::Args) -> Result<nim_chat::ChatMessageContent, Self::Error> {
-        let res = self.client.search(args).await?;
+    async fn call(&self, ctx: &Context, args: Self::Args) -> Result<nim_chat::ChatMessageContent, Self::Error> {
+        let res = ctx.search(args).await?;
 
         Ok(nim_chat::ChatMessageContent::Parts(vec![
             nim_chat::ChatMessageContentPart::Json {

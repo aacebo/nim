@@ -31,6 +31,7 @@ pub struct Runtime {
     signals: std::sync::Arc<nim_signals::Client>,
     postgres: std::sync::Arc<nim_store::PgPool>,
     data_source: std::sync::Arc<dyn DataSource>,
+    search: Option<std::sync::Arc<dyn nim_search::Search>>,
 }
 
 impl Runtime {
@@ -58,6 +59,7 @@ pub struct Builder {
     signals: Option<std::sync::Arc<nim_signals::Client>>,
     postgres: Option<std::sync::Arc<nim_store::PgPool>>,
     data_source: std::sync::Arc<dyn DataSource>,
+    search: Option<std::sync::Arc<dyn nim_search::Search>>,
 }
 
 impl Builder {
@@ -69,6 +71,7 @@ impl Builder {
             signals: None,
             postgres: None,
             data_source: std::sync::Arc::new(nim_io::DefaultDataSource),
+            search: None,
         }
     }
 
@@ -92,6 +95,11 @@ impl Builder {
         self
     }
 
+    pub fn search<T: nim_search::Search + 'static>(mut self, search: T) -> Self {
+        self.search = Some(std::sync::Arc::new(search));
+        self
+    }
+
     pub fn adapter<T: Adapter + 'static>(mut self, adapter: T) -> nim_error::Result<Self> {
         self.adapters.register(adapter)?;
         Ok(self)
@@ -103,11 +111,8 @@ impl Builder {
     }
 
     pub fn builtin(mut self) -> nim_error::Result<Self> {
-        self.tools
-            .register(tools::WebSearch::new(std::sync::Arc::new(nim_search::SearXNG::new(
-                "http://localhost:8080",
-            )?)))?;
-        Ok(self)
+        self.tools.register(tools::WebSearch)?;
+        Ok(self.search(nim_search::SearXNG::new("http://localhost:8080")?))
     }
 
     pub fn try_build(self) -> nim_error::Result<Runtime> {
@@ -116,6 +121,7 @@ impl Builder {
             models: Default::default(),
             adapters: std::sync::Arc::new(self.adapters),
             data_source: self.data_source,
+            search: self.search,
             mcp: std::sync::Arc::new(self.mcp),
             signals: self
                 .signals

@@ -10,11 +10,12 @@ use crate::{AdapterRegistry, ModelRegistry, Pipelines, Runtime, ToolRegistry};
 pub struct Context {
     tools: std::sync::Arc<ToolRegistry>,
     models: std::sync::Arc<ModelRegistry>,
+    adapters: std::sync::Arc<AdapterRegistry>,
     postgres: std::sync::Arc<nim_store::PgPool>,
     mcp: std::sync::Arc<nim_mcp::McpClientRegistry>,
     signals: std::sync::Arc<nim_signals::Client>,
     data_source: std::sync::Arc<dyn nim_ai::DataSource>,
-    adapters: std::sync::Arc<AdapterRegistry>,
+    search: Option<std::sync::Arc<dyn nim_search::Search>>,
 }
 
 impl Context {
@@ -22,12 +23,17 @@ impl Context {
         Self {
             tools: runtime.tools.clone(),
             models: runtime.models.clone(),
+            adapters: runtime.adapters.clone(),
             postgres: runtime.postgres.clone(),
             mcp: runtime.mcp.clone(),
             signals: runtime.signals.clone(),
             data_source: runtime.data_source.clone(),
-            adapters: runtime.adapters.clone(),
+            search: runtime.search.clone(),
         }
+    }
+
+    pub fn adapters(&self) -> &AdapterRegistry {
+        &self.adapters
     }
 
     pub fn models(&self) -> &ModelRegistry {
@@ -46,10 +52,6 @@ impl Context {
         self.data_source.as_ref()
     }
 
-    pub fn adapters(&self) -> &AdapterRegistry {
-        &self.adapters
-    }
-
     pub fn services(&self) -> nim_state::Services<'_> {
         nim_state::Services::new(&self.postgres)
     }
@@ -60,5 +62,20 @@ impl Context {
 
     pub async fn load(&self, id: &nim_ai::ModelId) -> nim_error::Result<ModelContext> {
         ModelContext::load(id, self.clone()).await
+    }
+}
+
+impl nim_search::Search for Context {
+    fn search<'a>(
+        &'a self,
+        q: nim_search::Query,
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<nim_search::QueryResponse>> + Send + 'a>> {
+        Box::pin(async move {
+            let Some(client) = &self.search else {
+                return Err(nim_error::Diagnostic::message("search client not configured in runtime"));
+            };
+
+            client.search(q).await
+        })
     }
 }

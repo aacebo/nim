@@ -14,6 +14,21 @@ pub trait Tool: Send + Sync {
     ) -> impl Future<Output = Result<nim_chat::ChatMessageContent, Self::Error>> + Send;
 }
 
+pub trait ToolProvider: Send + Sync {
+    type Error: nim_error::IntoDiagnostic;
+
+    fn list<'a>(
+        &'a self,
+        ctx: &'a Context,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Vec<nim_chat::Tool>, Self::Error>> + Send + 'a>>;
+
+    fn call<'a>(
+        &'a self,
+        ctx: &'a Context,
+        call: nim_chat::ToolCall,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<nim_chat::ChatMessageContent, Self::Error>> + Send + 'a>>;
+}
+
 #[doc(hidden)]
 #[allow(unused)]
 pub trait ToolErased: Send + Sync {

@@ -10,7 +10,7 @@ impl ToolProvider for WebToolProvider {
         _ctx: &'a Context,
         name: &'a str,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<bool>> + Send + 'a>> {
-        Box::pin(async move { Ok(name == "web.search") })
+        Box::pin(async move { Ok(name == "web_search") })
     }
 
     fn list<'a>(
@@ -27,7 +27,7 @@ impl ToolProvider for WebToolProvider {
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<nim_chat::ChatMessageContent>> + Send + 'a>> {
         Box::pin(async move {
             match call.name.as_str() {
-                "web.search" => Ok(ToolErased::call(
+                "web_search" => Ok(ToolErased::call(
                     &WebSearchTool,
                     ctx,
                     serde_json::from_value(serde_json::Value::Object(call.args))?,
@@ -46,7 +46,7 @@ impl Tool for WebSearchTool {
     type Args = nim_search::Query;
 
     fn name(&self) -> &'static str {
-        "web.search"
+        "web_search"
     }
 
     fn description(&self) -> String {

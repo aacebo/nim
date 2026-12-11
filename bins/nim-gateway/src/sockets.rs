@@ -49,13 +49,15 @@ impl Sockets {
 
             match signal.subject.as_str() {
                 "nim.message.response.started" => {
-                    if let Some(id) = content.get("reply_to_id").and_then(|value| value.as_str()) {
+                    if let Some(id) = content.get("request_id").and_then(|value| value.as_str()) {
                         map.active.insert(id.to_string(), signal.clone());
                     }
                 }
                 "nim.message.response.completed" => {
                     if let Some(id) = content.get("reply_to_id").and_then(|value| value.as_str()) {
-                        map.active.remove(id);
+                        if matches_task(map.active.get(id), content.get("task_id").and_then(|value| value.as_str())) {
+                            map.active.remove(id);
+                        }
                     }
                 }
                 "nim.message.response.failed" | "nim.message.response.cancelled" => {
@@ -65,7 +67,9 @@ impl Sockets {
                         .get("id")
                         .and_then(|value| value.as_str())
                     {
-                        map.active.remove(id);
+                        if matches_task(map.active.get(id), content.get("task_id").and_then(|value| value.as_str())) {
+                            map.active.remove(id);
+                        }
                     }
                 }
                 _ => {}
@@ -87,6 +91,28 @@ impl Sockets {
 
         Ok(())
     }
+}
+
+fn matches_task(active: Option<&SocketSignal>, task_id: Option<&str>) -> bool {
+    let Some(task_id) = task_id else {
+        return true;
+    };
+
+    let Some(active) = active else {
+        return true;
+    };
+
+    serde_json::from_str::<serde_json::Value>(active.signal.content.get())
+        .ok()
+        .and_then(|value| {
+            value
+                .get("content")?
+                .get("json")?
+                .get("task_id")?
+                .as_str()
+                .map(str::to_string)
+        })
+        .is_none_or(|value| value == task_id)
 }
 
 pub struct Subscription {

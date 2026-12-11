@@ -47,7 +47,10 @@ async fn main() -> nim::error::Result<()> {
 
 #[tracing::instrument(skip(ctx, shutdown))]
 async fn messages(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>) -> nim::error::Result<()> {
-    let mut messages = ctx.signals().subscribe("nim.message.interpretation.completed").await?;
+    let mut messages = ctx
+        .signals()
+        .subscribe_many(&["nim.message.interpretation.completed", "nim.message.response.retry"])
+        .await?;
 
     loop {
         let req = tokio::select! {

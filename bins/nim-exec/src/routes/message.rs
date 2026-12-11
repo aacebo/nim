@@ -11,7 +11,7 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
     if let Err(error) = &result {
         tracing::error!(%error, "message response failed");
 
-        if let Some((task_id, started_at, response_id)) = task {
+        if let Some((task_id, started_at)) = task {
             ctx.services()
                 .tasks()
                 .update(
@@ -36,7 +36,7 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
                     nim::state::TaskContent::Json {
                         json: serde_json::json!({
                             "request": signal.content,
-                            "response_id": response_id,
+                            "task_id": task_id,
                             "reason": error.to_string(),
                         }),
                     },
@@ -45,7 +45,15 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
 
             ctx.signals().publish(event.name.clone(), &event).await?;
         } else {
-            ctx.signals().publish("nim.message.response.failed", &signal.content).await?;
+            ctx.signals()
+                .publish(
+                    "nim.message.response.failed",
+                    serde_json::json!({
+                        "request": signal.content,
+                        "reason": error.to_string(),
+                    }),
+                )
+                .await?;
         }
     }
 
@@ -55,13 +63,52 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
 async fn process_response(
     ctx: &SignalContext,
     signal: &Signal<Message>,
-    active_task: &mut Option<(
-        nim::state::TaskId,
-        chrono::DateTime<chrono::Utc>,
-        Option<nim::state::MessageId>,
-    )>,
+    active_task: &mut Option<(nim::state::TaskId, chrono::DateTime<chrono::Utc>)>,
 ) -> nim::error::Result<()> {
     let message = ctx.services().messages().find_by_id(signal.content.id).await?;
+    let task = ctx
+        .services()
+        .tasks()
+        .create(nim::state::TaskCreate {
+            parent_id: None,
+            name: "nim.message.response".into(),
+            source: nim::state::Source::System,
+        })
+        .await?;
+
+    let started_at = chrono::Utc::now();
+    *active_task = Some((task.id, started_at));
+    ctx.services()
+        .tasks()
+        .update(
+            task.id,
+            nim::state::TaskUpdate {
+                status: Some(nim::state::TaskStatus::Started {
+                    output: None,
+                    started_at,
+                }),
+                ..Default::default()
+            },
+        )
+        .await?;
+
+    let event = ctx
+        .services()
+        .tasks()
+        .create_event(
+            task.id,
+            "nim.message.response.started",
+            nim::state::TaskContent::Json {
+                json: serde_json::json!({
+                    "chat_id": message.chat_id,
+                    "request_id": message.id,
+                    "task_id": task.id,
+                }),
+            },
+        )
+        .await?;
+    ctx.signals().publish(event.name.clone(), &event).await?;
+
     let mut messages = ctx
         .services()
         .messages()
@@ -149,68 +196,10 @@ async fn process_response(
         "When listing available tools, use their exact names from the provided tool definitions and do not omit any.".into(),
     ];
 
-    let task = ctx
-        .services()
-        .tasks()
-        .create(nim::state::TaskCreate {
-            parent_id: None,
-            name: "nim.message.response".into(),
-            source: nim::state::Source::System,
-        })
-        .await?;
-
-    let started_at = chrono::Utc::now();
-    *active_task = Some((task.id, started_at, None));
-    ctx.services()
-        .tasks()
-        .update(
-            task.id,
-            nim::state::TaskUpdate {
-                status: Some(nim::state::TaskStatus::Started {
-                    output: None,
-                    started_at,
-                }),
-                ..Default::default()
-            },
-        )
-        .await?;
-
-    let response = ctx
-        .services()
-        .messages()
-        .create(nim::state::MessageCreate {
-            chat_id: message.chat_id,
-            reply_to_id: Some(message.id),
-            content: nim::chat::ChatAgentMessage {
-                name: None,
-                content: None,
-                annotations: Default::default(),
-                tool_calls: Default::default(),
-                extra: Default::default(),
-            }
-            .into(),
-            artifacts: Default::default(),
-        })
-        .await?;
-
-    *active_task = Some((task.id, started_at, Some(response.id)));
-    ctx.services().messages().link_task(response.id, task.id, None).await?;
-    let event = ctx
-        .services()
-        .tasks()
-        .create_event(
-            task.id,
-            "nim.message.response.started",
-            nim::state::TaskContent::Json {
-                json: serde_json::to_value(&response)?,
-            },
-        )
-        .await?;
-    ctx.signals().publish(event.name.clone(), &event).await?;
-
     let model_id: nim::ai::ModelId = "Qwen/Qwen3-1.7B-GGUF".parse()?;
-    let context = ctx.runtime().context().load(&model_id).await?.into_chat(task.id, response.id);
+    let context = ctx.runtime().context().load(&model_id).await?.into_chat(task.id, message.id);
     let mut parts = Vec::new();
+    let mut tool_history = Vec::new();
     let mut rounds = 0;
     let mut sequence = 0;
     let mut generation_seconds = 0.0;
@@ -256,7 +245,7 @@ async fn process_response(
                         json: serde_json::json!({
                             "chat_id": message.chat_id,
                             "request_id": message.id,
-                            "response_id": response.id,
+                            "task_id": task.id,
                             "sequence": sequence,
                             "round": rounds,
                             "attempt": attempt,
@@ -323,16 +312,7 @@ async fn process_response(
             .extra
             .insert("stop_reason".into(), serde_json::to_value(&response.stop_reason)?);
 
-        ctx.services()
-            .messages()
-            .create(nim::state::MessageCreate {
-                chat_id: message.chat_id,
-                reply_to_id: Some(message.id),
-                content: agent_message.clone().into(),
-                artifacts: Default::default(),
-            })
-            .await?;
-
+        tool_history.push(agent_message.clone().into());
         chat.messages.push(agent_message.clone().into());
 
         // Tool Calling
@@ -348,18 +328,7 @@ async fn process_response(
                 extra: Default::default(),
             };
 
-            let message = ctx
-                .services()
-                .messages()
-                .create(nim::state::MessageCreate {
-                    chat_id: message.chat_id,
-                    reply_to_id: Some(message.id),
-                    content: tool_message.clone().into(),
-                    artifacts: Default::default(),
-                })
-                .await?;
-
-            ctx.signals().publish("nim.message.created", message).await?;
+            tool_history.push(tool_message.clone().into());
             chat.messages.push(tool_message.into());
         }
     }
@@ -368,39 +337,33 @@ async fn process_response(
         return Err(nim::error::Diagnostic::message("assistant response has no content"));
     }
 
-    let response = ctx
-        .services()
-        .messages()
-        .update(
-            response.id,
-            nim::state::MessageUpdate {
-                content: Some(
-                    nim::chat::ChatAgentMessage {
-                        name: None,
-                        content: Some(nim::chat::ChatMessageContent::Parts(parts)),
-                        annotations: Default::default(),
-                        tool_calls: Default::default(),
-                        extra: [("usage".into(), serde_json::to_value(&usage)?)].into(),
-                    }
-                    .into(),
-                ),
-                ..Default::default()
-            },
-        )
-        .await?;
+    let response_content: nim::chat::ChatMessage = nim::chat::ChatAgentMessage {
+        name: None,
+        content: Some(nim::chat::ChatMessageContent::Parts(parts)),
+        annotations: Default::default(),
+        tool_calls: Default::default(),
+        extra: [("usage".into(), serde_json::to_value(&usage)?)].into(),
+    }
+    .into();
+    tool_history.push(response_content);
+    let mut response = None;
 
-    ctx.services()
-        .chats()
-        .update(
-            message.chat_id,
-            nim::state::ChatUpdate {
-                last_message_id: Some(response.id),
-                last_message_at: Some(response.created_at),
-                ..Default::default()
-            },
-        )
-        .await?;
+    for content in tool_history {
+        response = Some(
+            ctx.services()
+                .messages()
+                .create(nim::state::MessageCreate {
+                    chat_id: message.chat_id,
+                    reply_to_id: Some(message.id),
+                    content,
+                    artifacts: Default::default(),
+                })
+                .await?,
+        );
+    }
 
+    let response = response.ok_or_else(|| nim::error::Diagnostic::message("assistant response has no content"))?;
+    ctx.services().messages().link_task(response.id, task.id, None).await?;
     ctx.services()
         .tasks()
         .update(
@@ -416,19 +379,32 @@ async fn process_response(
         )
         .await?;
 
-    let event = ctx
-        .services()
-        .tasks()
-        .create_event(
-            task.id,
-            "nim.message.response.completed",
-            nim::state::TaskContent::Json {
-                json: serde_json::to_value(&response)?,
-            },
-        )
-        .await?;
+    let result: nim::error::Result<()> = async {
+        let event = ctx
+            .services()
+            .tasks()
+            .create_event(
+                task.id,
+                "nim.message.response.completed",
+                nim::state::TaskContent::Json {
+                    json: {
+                        let mut value = serde_json::to_value(&response)?;
+                        value["task_id"] = serde_json::to_value(task.id)?;
+                        value
+                    },
+                },
+            )
+            .await?;
 
-    ctx.signals().publish(event.name.clone(), &event).await?;
-    ctx.signals().publish("nim.message.created", response).await?;
+        ctx.signals().publish(event.name.clone(), &event).await?;
+        ctx.signals().publish("nim.message.created", response).await?;
+        Ok(())
+    }
+    .await;
+
+    if let Err(error) = result {
+        tracing::error!(%error, "could not publish completed response");
+    }
+
     Ok(())
 }

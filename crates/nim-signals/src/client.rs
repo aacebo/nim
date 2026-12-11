@@ -83,6 +83,35 @@ impl Client {
         let stream = consumer.messages().await?;
         Ok(Stream::new(stream, self.propagator.clone()))
     }
+
+    #[tracing::instrument(skip(self))]
+    pub async fn subscribe_many(&self, subjects: &[&str]) -> nim_error::Result<Stream> {
+        let first = subjects
+            .first()
+            .ok_or_else(|| nim_error::Diagnostic::message("at least one signal subject is required"))?;
+        let name = self.context.stream_by_subject(*first).await?;
+
+        for subject in &subjects[1..] {
+            if self.context.stream_by_subject(*subject).await? != name {
+                return Err(nim_error::Diagnostic::message(
+                    "signal subjects must belong to the same stream",
+                ));
+            }
+        }
+
+        let stream = self.context.get_stream(&name).await?;
+        let consumer = stream
+            .create_consumer(async_nats::jetstream::consumer::pull::Config {
+                durable_name: Some(self.name.clone()),
+                filter_subjects: subjects.iter().map(|subject| (*subject).to_string()).collect(),
+                ack_wait: std::time::Duration::from_mins(5),
+                ..Default::default()
+            })
+            .await?;
+
+        let stream = consumer.messages().await?;
+        Ok(Stream::new(stream, self.propagator.clone()))
+    }
 }
 
 pub struct SourceClient {

@@ -25,12 +25,15 @@ class NimSocket extends EventTarget {
                 const signal = JSON.parse(payload);
                 const content = signal.content?.content?.json ?? signal.content;
 
-                if (signal.subject === "nim.message.response.started" && content?.reply_to_id) {
-                    this.activeResponses.set(content.reply_to_id, signal);
+                if (signal.subject === "nim.message.response.started" && content?.request_id) {
+                    this.activeResponses.set(content.request_id, signal);
                 } else if (signal.subject === "nim.message.response.completed" && content?.reply_to_id) {
-                    this.activeResponses.delete(content.reply_to_id);
+                    const active = this.activeResponses.get(content.reply_to_id)?.content?.content?.json;
+                    if (!active?.task_id || !content.task_id || active.task_id === content.task_id) this.activeResponses.delete(content.reply_to_id);
                 } else if (["nim.message.response.failed", "nim.message.response.cancelled"].includes(signal.subject) && (content?.request?.id || content?.id)) {
-                    this.activeResponses.delete(content.request?.id || content.id);
+                    const id = content.request?.id || content.id;
+                    const active = this.activeResponses.get(id)?.content?.content?.json;
+                    if (!active?.task_id || !content.task_id || active.task_id === content.task_id) this.activeResponses.delete(id);
                 }
             } catch {}
 

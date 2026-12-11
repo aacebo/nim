@@ -11,7 +11,7 @@ impl ToolProvider for McpToolProvider {
         name: &'a str,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<bool>> + Send + 'a>> {
         Box::pin(async move {
-            let Some((provider, name)) = name.split_once(".") else {
+            let Some((provider, name)) = name.split_once("_") else {
                 return Err(nim_error::Diagnostic::message("invalid tool name"));
             };
 
@@ -35,7 +35,7 @@ impl ToolProvider for McpToolProvider {
 
                 for tool in client_tools {
                     tools.push(nim_chat::Tool {
-                        name: format!("{name}.{}", tool.name),
+                        name: format!("{name}_{}", tool.name),
                         description: tool.description.clone().map(|v| v.to_string()),
                         params: tool
                             .input_schema
@@ -56,7 +56,7 @@ impl ToolProvider for McpToolProvider {
         call: nim_chat::ToolCall,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<nim_chat::ChatMessageContent>> + Send + 'a>> {
         Box::pin(async move {
-            let Some((provider, name)) = call.name.split_once(".") else {
+            let Some((provider, name)) = call.name.split_once("_") else {
                 return Err(nim_error::Diagnostic::message("invalid tool name"));
             };
 

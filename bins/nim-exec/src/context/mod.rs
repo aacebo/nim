@@ -65,9 +65,9 @@ impl Context {
                         args: vec![
                             "-y".into(),
                             "@modelcontextprotocol/server-filesystem@latest".into(),
-                            format!("~/Desktop"),
-                            format!("~/Downloads"),
-                            format!("~/Documents"),
+                            "~/Desktop".into(),
+                            "~/Downloads".into(),
+                            "~/Documents".into(),
                         ],
                         env: Default::default(),
                     },
@@ -95,7 +95,7 @@ impl std::ops::Deref for Context {
 }
 
 async fn on_tool_call(ctx: nim::runtime::ChatContext, call: nim::chat::ToolCall) -> nim::error::Result<()> {
-    let response = ctx.services().messages().find_by_id(*ctx.message_id()).await?;
+    let request = ctx.services().messages().find_by_id(*ctx.message_id()).await?;
     let event = ctx
         .services()
         .tasks()
@@ -104,9 +104,9 @@ async fn on_tool_call(ctx: nim::runtime::ChatContext, call: nim::chat::ToolCall)
             "nim.message.response.tool.started",
             nim::state::TaskContent::Json {
                 json: serde_json::json!({
-                    "chat_id": response.chat_id,
-                    "request_id": response.reply_to_id,
-                    "response_id": response.id,
+                    "chat_id": request.chat_id,
+                    "request_id": request.id,
+                    "task_id": ctx.task_id(),
                     "call": call,
                 }),
             },
@@ -122,7 +122,7 @@ async fn on_tool_response(
     call: nim::chat::ToolCall,
     result: nim::error::Result<nim::chat::ChatMessageContent>,
 ) -> nim::error::Result<()> {
-    let response = ctx.services().messages().find_by_id(*ctx.message_id()).await?;
+    let request = ctx.services().messages().find_by_id(*ctx.message_id()).await?;
     let (name, output, reason) = match result {
         Ok(output) => ("nim.message.response.tool.completed", Some(output), None),
         Err(error) => ("nim.message.response.tool.failed", None, Some(error.to_string())),
@@ -136,9 +136,9 @@ async fn on_tool_response(
             name,
             nim::state::TaskContent::Json {
                 json: serde_json::json!({
-                    "chat_id": response.chat_id,
-                    "request_id": response.reply_to_id,
-                    "response_id": response.id,
+                    "chat_id": request.chat_id,
+                    "request_id": request.id,
+                    "task_id": ctx.task_id(),
                     "call": call,
                     "output": output,
                     "reason": reason,

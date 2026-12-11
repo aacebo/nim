@@ -166,24 +166,25 @@ impl std::fmt::Display for Diagnostic {
 
         render(f, self, "", &cause_style, &reset)?;
 
+        let captured = self._backtrace.status() == std::backtrace::BacktraceStatus::Captured;
+        let branch = if captured { "╭─" } else { "╰─" };
+
         writeln!(
             f,
-            "{location_style}╭─[{}:{}:{}]{reset}",
+            "{location_style}{branch}[{}:{}:{}]{reset}",
             self._location.file(),
             self._location.line(),
             self._location.column(),
         )?;
 
-        writeln!(f, "│")?;
+        if captured {
+            writeln!(f, "│")?;
 
-        if self._backtrace.status() == std::backtrace::BacktraceStatus::Captured {
             writeln!(f, "╰─ stack trace:")?;
 
             for line in self._backtrace.to_string().lines() {
                 writeln!(f, "  {trace_style}{line}{reset}")?;
             }
-        } else {
-            writeln!(f, "╰─")?;
         }
 
         Ok(())

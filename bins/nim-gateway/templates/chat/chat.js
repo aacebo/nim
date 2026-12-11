@@ -65,6 +65,8 @@ customElements.define("nim-chat", class extends HTMLElement {
         let awaitingResponse = false;
         let activity;
         let activityTimer;
+        let responseFailure;
+        let activeTaskId;
         let pendingMessageEvents = [];
         const streamingResponses = new Map();
         const completedResponses = new Set();
@@ -354,7 +356,7 @@ customElements.define("nim-chat", class extends HTMLElement {
         }
 
         function mergeMessageTask(messageId, task) {
-            for (const event of task?.events || []) mergeToolEvent(event);
+            for (const event of task?.events || []) mergeToolEvent(event, messageId);
 
             if (typeof messageId !== "string" || typeof task?.id !== "string" || typeof task.updated_at !== "string") return false;
 
@@ -383,16 +385,16 @@ customElements.define("nim-chat", class extends HTMLElement {
             return true;
         }
 
-        function mergeToolEvent(event) {
+        function mergeToolEvent(event, messageId) {
             const value = event?.content?.json;
             const call = value?.call;
-            if (value?.chat_id !== chatId || !value.response_id || !call?.id || !call?.name) return false;
+            if (value?.chat_id !== chatId || !(value.task_id || value.response_id) || !call?.id || !call?.name) return false;
 
             const status = event.name.endsWith(".completed") ? "complete" : event.name.endsWith(".failed") ? "error" : "started";
             const output = value.output === null || value.output === undefined ? null : typeof value.output === "string"
                 ? { type: "text", text: value.output } : Array.isArray(value.output)
                     ? value.output : { type: "json", json: value.output };
-            return mergeMessageTask(value.response_id, {
+            return mergeMessageTask(messageId || value.task_id || value.response_id, {
                 id: `${event.task_id}:${call.id}`, external_id: call.id, name: `tool.${call.name}`,
                 status, output, reason: value.reason, call, created_at: event.created_at, updated_at: event.created_at,
             });
@@ -428,8 +430,9 @@ customElements.define("nim-chat", class extends HTMLElement {
             const messages = new Map(chatMessages);
 
             for (const [id, stream] of streamingResponses) {
-                const message = messages.get(id);
-                if (!message || stream.invalid) continue;
+                if (stream.invalid) continue;
+                const message = { id, chat_id: chatId, reply_to_id: stream.requestId, created_at: stream.createdAt,
+                    version: 0, content: { role: "agent", content: null }, artifacts: [] };
                 const content = [];
                 let tool = null;
 
@@ -449,6 +452,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             }
             transcript.render({
                 open: isChatOpen(), chatMessages: messages, messageTasks, historyLoading, historyError, activity, sendWidgetMessage,
+                responseFailure, retryResponse,
             });
         }
 
@@ -534,6 +538,8 @@ customElements.define("nim-chat", class extends HTMLElement {
                 }
 
                 if (signal?.subject?.startsWith("nim.message.response.tool.")) {
+                    const value = signal.content?.content?.json;
+                    if (value?.task_id && (completedResponses.has(value.task_id) || activeTaskId && value.task_id !== activeTaskId)) return;
                     if (mergeToolEvent(signal.content)) renderChatTranscript();
                     return;
                 }
@@ -573,35 +579,42 @@ customElements.define("nim-chat", class extends HTMLElement {
                 }
             }
 
-            if (started && message?.chat_id === chatId && message.reply_to_id && !awaitingResponse) {
-                setAwaitingResponse(true);
-                activity.messageId = message.reply_to_id;
+            if (started && message?.chat_id === chatId && message.request_id) {
+                if (completedResponses.has(message.task_id)) return;
+                if (!awaitingResponse) setAwaitingResponse(true);
+                if (activity?.messageId && activity.messageId !== message.request_id) return;
+                activity.messageId = message.request_id;
+                activeTaskId = message.task_id;
                 renderChatTranscript();
             }
 
             if (["nim.message.interpretation.failed", "nim.message.response.failed"].includes(subject)
                 && message?.chat_id === chatId && activity?.messageId === message?.id) {
+                if (payload?.task_id && (completedResponses.has(payload.task_id) || activeTaskId && payload.task_id !== activeTaskId)) return;
                 for (const [id, stream] of streamingResponses) {
                     if (stream.requestId === message.id) streamingResponses.delete(id);
                 }
+                if (payload?.task_id) completedResponses.add(payload.task_id);
+                activeTaskId = undefined;
                 setAwaitingResponse(false, true);
-                setChatError("Unable to generate a response.");
+                responseFailure = { requestId: message.id, reason: payload?.reason || "Unable to generate a response.", retrying: false };
+                renderChatTranscript();
             }
 
             if (subject === "nim.message.response.delta" && message?.chat_id === chatId) {
-                if (completedResponses.has(message.response_id)) return;
-                const response = chatMessages.get(message.response_id);
+                if (completedResponses.has(message.task_id)) return;
+                if (activeTaskId && message.task_id !== activeTaskId) return;
 
-                if (!awaitingResponse && response?.content?.role === "agent" && !response.content.content) {
+                if (!awaitingResponse) {
                     setAwaitingResponse(true);
                     activity.messageId = message.request_id;
                 }
 
-                let stream = streamingResponses.get(message.response_id);
+                let stream = streamingResponses.get(message.task_id);
 
                 if (!stream) {
-                    stream = { requestId: message.request_id, sequence: 0, rounds: new Map(), invalid: false };
-                    streamingResponses.set(message.response_id, stream);
+                    stream = { requestId: message.request_id, createdAt: new Date().toISOString(), sequence: 0, rounds: new Map(), invalid: false };
+                    streamingResponses.set(message.task_id, stream);
                 }
 
                 if (Number.isInteger(message.sequence) && message.sequence <= stream.sequence) return;
@@ -633,8 +646,11 @@ customElements.define("nim-chat", class extends HTMLElement {
             }
 
             if (completed && message?.id) {
-                streamingResponses.delete(message.id);
-                completedResponses.add(message.id);
+                if (message.task_id && (completedResponses.has(message.task_id) || activeTaskId && message.task_id !== activeTaskId)) return;
+                streamingResponses.delete(message.task_id);
+                if (message.task_id) completedResponses.add(message.task_id);
+                activeTaskId = undefined;
+                responseFailure = undefined;
             }
 
             const matchesActivity = completed && message?.chat_id === chatId
@@ -651,6 +667,23 @@ customElements.define("nim-chat", class extends HTMLElement {
                 void loadChatList();
                 void refreshActivityHistory();
             } else if (changed) {
+                renderChatTranscript();
+            }
+        }
+
+        async function retryResponse(requestId) {
+            if (awaitingResponse || !responseFailure || responseFailure.requestId !== requestId) return;
+            responseFailure = { ...responseFailure, retrying: true };
+            setAwaitingResponse(true);
+            activity.messageId = requestId;
+            renderChatTranscript();
+
+            try {
+                const response = await fetch(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(requestId)}/retry`, { method: "POST" });
+                if (!response.ok) throw new Error("Unable to retry this response.");
+            } catch (error) {
+                setAwaitingResponse(false, true);
+                responseFailure = { requestId, reason: error.message, retrying: false };
                 renderChatTranscript();
             }
         }
@@ -886,6 +919,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             }
 
             setChatError("");
+            responseFailure = undefined;
             const restoreFocus = document.activeElement === chatSend;
             chatInput.readOnly = true;
             chatSend.disabled = true;

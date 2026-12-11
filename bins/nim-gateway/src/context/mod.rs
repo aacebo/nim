@@ -164,6 +164,7 @@ impl Context {
                             "nim.message.evaluation.failed".into(),
                             // Response
                             "nim.message.response.started".into(),
+                            "nim.message.response.retry".into(),
                             "nim.message.response.delta".into(),
                             "nim.message.response.completed".into(),
                             "nim.message.response.failed".into(),

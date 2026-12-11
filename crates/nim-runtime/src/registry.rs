@@ -5,7 +5,7 @@ use std::{
 
 use nim_ai::{Model, ModelId};
 
-use crate::{Adapter, AdapterErased, Tool, ToolErased};
+use crate::{Adapter, AdapterErased, Context, ToolProvider};
 
 #[doc(hidden)]
 #[derive(Default)]
@@ -36,59 +36,59 @@ impl ModelRegistry {
 #[doc(hidden)]
 #[derive(Default)]
 pub struct ToolRegistry {
-    entries: RwLock<HashMap<&'static str, Arc<dyn ToolErased>>>,
+    entries: RwLock<HashMap<&'static str, Arc<dyn ToolProvider>>>,
 }
 
 impl ToolRegistry {
-    pub fn register<T: Tool + 'static>(&mut self, adapter: T) -> nim_error::Result<()> {
+    pub fn register<T: ToolProvider + 'static>(&mut self, name: &'static str, provider: T) -> nim_error::Result<()> {
         let Ok(mut entries) = self.entries.write() else {
             return Err(nim_error::Diagnostic::message(
-                "could not aquire write lock for tool registry",
+                "could not aquire write lock for tool provider registry",
             ));
         };
 
-        if entries.contains_key(adapter.name()) {
+        if entries.contains_key(name) {
             return Err(nim_error::Diagnostic::message(format!(
-                "tool with name `{}` already registered",
-                adapter.name()
+                "tool provider with name `{}` already registered",
+                name
             )));
         }
 
-        entries.insert(adapter.name(), Arc::new(adapter));
+        entries.insert(name, Arc::new(provider));
         Ok(())
     }
 
-    pub fn list(&self) -> nim_error::Result<Vec<nim_chat::Tool>> {
-        let Ok(entries) = self.entries.read() else {
-            return Err(nim_error::Diagnostic::message(
-                "could not aquire write lock for tool registry",
-            ));
-        };
+    pub fn list(&self, ctx: &Context) -> impl Future<Output = nim_error::Result<Vec<nim_chat::Tool>>> {
+        let entries = self.entries.read().map(|v| v.clone()).unwrap_or_default();
 
-        Ok(entries
-            .clone()
-            .into_iter()
-            .map(|(name, tool)| nim_chat::Tool {
-                name: name.to_string(),
-                description: Some(tool.description()),
-                params: match tool.parameters() {
-                    serde_json::Value::Object(v) => v,
-                    _ => serde_json::Map::new(),
-                },
-            })
-            .collect())
+        Box::pin(async move {
+            let mut tools = Vec::new();
+
+            for provider in entries.values() {
+                let provider_tools = provider.list(ctx).await?;
+                tools.extend(provider_tools);
+            }
+
+            Ok(tools)
+        })
     }
 
-    pub fn get(&self, name: &str) -> nim_error::Result<Arc<dyn ToolErased>> {
-        let entries = self
-            .entries
-            .read()
-            .map_err(|_| nim_error::Diagnostic::message("could not acquire read lock for tool registry"))?;
+    pub fn get(&self, ctx: &Context, name: &str) -> impl Future<Output = nim_error::Result<Arc<dyn ToolProvider>>> {
+        let entries = self.entries.read().map(|v| v.clone()).unwrap_or_default();
 
-        entries
-            .get(name)
-            .cloned()
-            .ok_or_else(|| nim_error::Diagnostic::message(format!("tool with name `{name}` not registered")))
+        Box::pin(async move {
+            for provider in entries.values() {
+                if let Ok(exists) = provider.exists(ctx, name).await
+                    && exists
+                {
+                    return Ok(provider.clone());
+                }
+            }
+
+            Err(nim_error::Diagnostic::message(format!(
+                "no provider match found for tool with name `{name}`"
+            )))
+        })
     }
 }
 

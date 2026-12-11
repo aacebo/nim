@@ -26,15 +26,19 @@ impl ChatContext {
         &self.message_id
     }
 
-    pub async fn call(&self, tool_call: &ToolCall) -> nim_error::Result<ChatMessageContent> {
-        self.notify_tool_call(tool_call).await?;
+    pub async fn call(&self, call: &ToolCall) -> nim_error::Result<ChatMessageContent> {
+        self.notify_tool_call(call).await?;
 
-        let out = match self.tools.get(&tool_call.name) {
-            Ok(tool) => tool.call(self, serde_json::Value::Object(tool_call.args.clone())).await,
-            Err(error) => Err(error),
+        let provider = match self.tools.get(self, &call.name).await {
+            Err(err) => {
+                self.notify_tool_response(call, &Err(err.clone())).await?;
+                return Err(err);
+            }
+            Ok(provider) => provider,
         };
 
-        self.notify_tool_response(tool_call, &out).await?;
+        let out = provider.call(self, call.clone()).await;
+        self.notify_tool_response(call, &out).await?;
         out
     }
 }

@@ -133,7 +133,7 @@ async fn process_response(
     let mut chat = nim::chat::Chat {
         messages: history,
         documents,
-        tools: ctx.runtime().tools()?,
+        tools: ctx.runtime().tools().await?,
         thinking,
         ..Default::default()
     };

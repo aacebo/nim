@@ -30,6 +30,7 @@ nim-models = { workspace = true }
 nim-search = { workspace = true }
 nim-mcp = { workspace = true }
 
+base64 = { workspace = true }
 chrono = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }

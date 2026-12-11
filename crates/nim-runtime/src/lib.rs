@@ -43,8 +43,8 @@ impl Runtime {
         Routines::new(Context::from_runtime(self))
     }
 
-    pub fn tools(&self) -> nim_error::Result<Vec<nim_chat::Tool>> {
-        self.tools.list()
+    pub async fn tools(&self) -> nim_error::Result<Vec<nim_chat::Tool>> {
+        self.tools.list(&self.context()).await
     }
 
     pub fn context(&self) -> Context {
@@ -75,8 +75,8 @@ impl Builder {
         }
     }
 
-    pub fn tool<T: Tool + 'static>(mut self, tool: T) -> nim_error::Result<Self> {
-        self.tools.register(tool)?;
+    pub fn tools<T: ToolProvider + 'static>(mut self, name: &'static str, provider: T) -> nim_error::Result<Self> {
+        self.tools.register(name, provider)?;
         Ok(self)
     }
 
@@ -111,7 +111,8 @@ impl Builder {
     }
 
     pub fn builtin(mut self) -> nim_error::Result<Self> {
-        self.tools.register(tools::WebSearch)?;
+        self.tools.register("web", tools::WebToolProvider)?;
+        self.tools.register("mcp", tools::McpToolProvider)?;
         Ok(self.search(nim_search::SearXNG::new("http://localhost:8080")?))
     }
 

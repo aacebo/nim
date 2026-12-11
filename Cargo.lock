@@ -2995,6 +2995,7 @@ dependencies = [
 name = "nim-runtime"
 version = "0.0.0"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
  "mime",
  "mime_guess",

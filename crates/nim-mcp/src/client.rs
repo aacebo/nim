@@ -29,6 +29,11 @@ pub struct McpClientRegistry {
 }
 
 impl McpClientRegistry {
+    pub fn names(&self) -> nim_error::Result<Vec<String>> {
+        let entries = self.entries.read().map_err(nim_error::Diagnostic::message)?;
+        Ok(entries.keys().cloned().collect())
+    }
+
     pub fn get(&self, name: &str) -> nim_error::Result<Arc<McpClient>> {
         let entries = self.entries.read().map_err(nim_error::Diagnostic::message)?;
         entries

@@ -187,7 +187,7 @@ fn parse_agent_message_with_name(p: &mut Parser<'_>, name: Option<String>) -> ni
         text.push(scanner.take_char().expect("scanner is not at eof"));
     }
 
-    let content = (!text.is_empty())
+    let content = (!text.trim().is_empty())
         .then(|| ChatMessageContent::parse(&mut Parser::from_src(&text)))
         .transpose()?;
 

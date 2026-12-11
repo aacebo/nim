@@ -9,6 +9,8 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
     let result = process_response(&ctx, &signal, &mut task).await;
 
     if let Err(error) = &result {
+        tracing::error!(%error, "message response failed");
+
         if let Some((task_id, started_at, response_id)) = task {
             ctx.services()
                 .tasks()
@@ -47,7 +49,7 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
         }
     }
 
-    result
+    Ok(())
 }
 
 async fn process_response(
@@ -142,7 +144,9 @@ async fn process_response(
         "You are a neural intelligence mesh named `nim`.".into(),
         format!("Today's current date/time is `{}`.", chrono::Utc::now()),
         "Always reference Documents (aka Artifacts) provided by the user.".into(),
-        "Always make sure to use the tools provided to provide the most accurate response.".into(),
+        "Use the provided tools when needed to provide an accurate response.".into(),
+        "When using a path supplied by the user, copy it exactly into tool arguments without guessing or changing it.".into(),
+        "When listing available tools, use their exact names from the provided tool definitions and do not omit any.".into(),
     ];
 
     let task = ctx

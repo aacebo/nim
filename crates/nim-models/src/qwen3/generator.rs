@@ -430,6 +430,13 @@ impl Qwen3Generator {
 
                         if let Some(repeated) = repetition::repeated(&answer) {
                             stop_reason = Some(StopReason::Repetition);
+
+                            let text = tokenizer.decode(&output, false).map_err(nim_error::Diagnostic::message)?;
+
+                            if has_tool_call(&text) {
+                                tracing::warn!(output = %text, "Qwen3 tool call stopped due to repetition");
+                            }
+
                             output.truncate(output.len() - repeated);
                             answer.truncate(answer.len() - repeated);
                             tracing::debug!(tokens = answer.len(), reason = "repetition", "Qwen3 answer stopped");
@@ -464,6 +471,7 @@ impl Qwen3Generator {
             let answer_text = tokenizer.decode(&answer, false).map_err(nim_error::Diagnostic::message)?;
 
             if has_tool_call(&answer_text) && !matches!(stop_reason, Some(StopReason::EndToken)) {
+                tracing::warn!(?stop_reason, output = %text, "Qwen3 stopped before completing a tool call");
                 invalid_tool = true;
                 return Ok(None);
             }
@@ -474,7 +482,8 @@ impl Qwen3Generator {
 
             let message = match nim_chat::format::chatml::parse_agent_message(&mut Parser::from_src(&text)) {
                 Ok(message) => message,
-                Err(_) if has_tool_call(&answer_text) => {
+                Err(error) if has_tool_call(&answer_text) => {
+                    tracing::warn!(%error, output = %text, "Qwen3 tool call could not be parsed");
                     invalid_tool = true;
                     return Ok(None);
                 }
@@ -482,6 +491,7 @@ impl Qwen3Generator {
             };
 
             if has_tool_call(&answer_text) && message.tool_calls.is_empty() {
+                tracing::warn!(output = %text, "Qwen3 output contained no parsed tool calls");
                 invalid_tool = true;
                 return Ok(None);
             }

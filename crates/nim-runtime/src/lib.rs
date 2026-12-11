@@ -2,18 +2,18 @@ mod adapter;
 mod contexts;
 mod pipelines;
 mod registry;
-mod render;
 mod routines;
 mod tool;
 pub mod tools;
+mod transform;
 
 pub use adapter::*;
 pub use contexts::*;
 pub use pipelines::*;
 pub use registry::*;
-pub use render::{render_document, render_message, render_message_text};
 pub use routines::*;
 pub use tool::*;
+pub use transform::*;
 
 #[cfg(feature = "audio")]
 pub use pipelines::{AudioCaptionsOptions, AudioClassifyOptions, AudioSynthesizeOptions, AudioTranscribeOptions};

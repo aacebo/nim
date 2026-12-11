@@ -39,10 +39,3 @@ Add platt scaling weights to models in database and read/write to them.
 
 Add a new logs view that is a live trace/log stream that can be used to
 trace actions to linked stored data.
-
-## AI
-
-- add streaming support.
-- add event dispatch to context.
-- add ability to specify DataSource to use for all retrival of model files.
-- pass `Context<'_>` through all layers of AI crates.

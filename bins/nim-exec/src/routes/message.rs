@@ -1,5 +1,5 @@
 use futures_util::StreamExt;
-use nim::{signals::Signal, state::Message};
+use nim::{runtime::Transform, signals::Signal, state::Message};
 
 use crate::SignalContext;
 
@@ -69,17 +69,21 @@ async fn process_response(
 
     messages.sort_by_key(|value| (value.created_at, value.id));
     messages.push(message.clone());
+
     let mut history = Vec::with_capacity(messages.len());
     let mut documents = Vec::new();
 
     for item in &messages {
-        history.push(nim::runtime::render_message(&ctx.services(), item).await?);
-        documents.extend(item.artifacts.iter().map(nim::runtime::render_document));
+        history.push(item.transform(&ctx.runtime().context()).await?);
+
+        for artifact in &item.artifacts {
+            documents.push(artifact.transform(&ctx.runtime().context()).await?);
+        }
     }
 
     let mut request = format!(
         "Current request: {}",
-        nim::runtime::render_message_text(&ctx.services(), &message).await?
+        Transform::<String>::transform(&message, &ctx.runtime().context()).await?
     );
 
     for previous in messages
@@ -92,7 +96,7 @@ async fn process_response(
         })
         .take(2)
     {
-        let previous = nim::runtime::render_message_text(&ctx.services(), previous).await?;
+        let previous: String = previous.transform(&ctx.runtime().context()).await?;
 
         request.push_str("\nPrevious message: ");
         request.push_str(&previous);

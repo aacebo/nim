@@ -323,12 +323,12 @@ impl Render for ChatMessageContentPart {
     }
 }
 
+fn render_json_tag<T: serde::Serialize>(f: &mut crate::render::Formatter, tag: Tag, value: &T) -> nim_error::Result<()> {
+    render_tag(f, tag, serde_json::to_string(value)?)
+}
+
 fn render_tag(f: &mut crate::render::Formatter, tag: Tag, value: impl std::fmt::Display) -> nim_error::Result<()> {
     f.write(tag.open()).map_err(nim_error::IntoDiagnostic::into_diagnostic)?;
     f.write(value).map_err(nim_error::IntoDiagnostic::into_diagnostic)?;
     f.write(tag.close()).map_err(nim_error::IntoDiagnostic::into_diagnostic)
-}
-
-fn render_json_tag<T: serde::Serialize>(f: &mut crate::render::Formatter, tag: Tag, value: &T) -> nim_error::Result<()> {
-    render_tag(f, tag, serde_json::to_string(value)?)
 }

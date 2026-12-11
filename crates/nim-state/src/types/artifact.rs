@@ -115,6 +115,22 @@ impl ArtifactContent {
             Self::Resource { url, .. } => Some(url),
         }
     }
+
+    pub fn size(&self) -> Option<u64> {
+        match self {
+            Self::Text { text } => Some(text.len() as u64),
+            Self::File { size, .. } => Some(*size),
+            Self::Resource { size, .. } => *size,
+        }
+    }
+
+    pub fn media_type(&self) -> Option<&str> {
+        match self {
+            Self::Text { .. } => Some("text/plain"),
+            Self::File { media_type, .. } => media_type.as_deref(),
+            Self::Resource { media_type, .. } => media_type.as_deref(),
+        }
+    }
 }
 
 impl std::fmt::Display for ArtifactContent {

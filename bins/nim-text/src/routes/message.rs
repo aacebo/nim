@@ -1,12 +1,12 @@
 use heck::ToSnakeCase;
-use nim::{signals::Signal, state::Message};
+use nim::{runtime::Transform, signals::Signal, state::Message};
 
 use crate::SignalContext;
 
 #[tracing::instrument(skip(ctx, signal))]
 pub async fn on_created(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Result<()> {
     let message = signal.content;
-    let content = nim::runtime::render_message_text(&ctx.services(), &message).await?;
+    let content: String = message.transform(&ctx.runtime().context()).await?;
     let artifacts = ctx
         .runtime()
         .pipelines()

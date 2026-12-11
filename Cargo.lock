@@ -2817,6 +2817,7 @@ dependencies = [
  "nim-chat",
  "nim-error",
  "nim-io",
+ "nim-mcp",
  "nim-models",
  "nim-runtime",
  "nim-signals",

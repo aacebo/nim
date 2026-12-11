@@ -10,6 +10,9 @@ pub use nim_ai as ai;
 pub use nim_io as io;
 
 #[cfg(feature = "ai")]
+pub use nim_mcp as mcp;
+
+#[cfg(feature = "ai")]
 pub use nim_models as models;
 
 #[cfg(feature = "ai")]

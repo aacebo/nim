@@ -58,6 +58,21 @@ impl Context {
                         .on_tool_call(on_tool_call)
                         .on_tool_response(on_tool_response),
                 )?
+                .mcp(vec![(
+                    "filesystem".into(),
+                    nim::mcp::McpServerConfig::Stdio {
+                        command: "npx".into(),
+                        args: vec![
+                            "-y".into(),
+                            "@modelcontextprotocol/server-filesystem@latest".into(),
+                            format!("~/Desktop"),
+                            format!("~/Downloads"),
+                            format!("~/Documents"),
+                        ],
+                        env: Default::default(),
+                    },
+                )])
+                .await?
                 .try_build()?,
         );
 

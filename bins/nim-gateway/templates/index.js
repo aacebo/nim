@@ -155,14 +155,15 @@ const viewAssets = {
         js: ["https://unpkg.com/marked@15.0.7/marked.min.js", "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js", "message/json-tree.js?v=1", "artifact/artifact.js?v=12"],
     },
     chat: {
-        css: ["message/json-tree.css?v=1", "chat/transcript/transcript.css?v=68", "chat/chat.css?v=53", "widget/widget.css"],
+        css: ["message/json-tree.css?v=1", "chat/transcript/transcript.css?v=68", "chat/chat.css?v=54", "widget/widget.css"],
         js: [
             "https://unpkg.com/marked@15.0.7/marked.min.js",
             "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js",
             "message/json-tree.js?v=1",
             "widget/widget.js?v=1",
             "chat/transcript/transcript.js?v=53",
-            "chat/chat.js?v=88",
+            "chat/composer.js?v=1",
+            "chat/chat.js?v=89",
         ],
     },
     memory: {

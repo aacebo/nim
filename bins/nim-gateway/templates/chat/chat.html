@@ -29,9 +29,10 @@
                         <span class="chat-attachment-handle" aria-hidden="true"></span>
                         <ul id="chat-attachments" aria-label="Attachments"></ul>
                     </div>
-                    <span class="chat-input-field">
+                    <div class="chat-input-field">
                         <textarea id="chat-input" aria-label="Message" placeholder="Ask me anything…" rows="1" x-model="draft" @input="clearChatError()"></textarea>
-                    </span>
+                        <div id="chat-rich-input" hidden></div>
+                    </div>
                     <footer class="chat-composer-footer">
                         <div class="chat-composer-options">
                             <button id="chat-back" type="button" aria-label="Back" title="Back" @click="backToHub()">
@@ -40,6 +41,7 @@
                             <button id="chat-attach" type="button" aria-label="Attach audio, images, or text files" title="Attach files" @click="$refs.chatFiles.click()">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 12 7-7a4 4 0 0 1 6 6l-9 9a6 6 0 0 1-9-9l9-9"/></svg>
                             </button>
+                            <button id="chat-format-toggle" type="button" aria-label="Show raw Markdown" aria-pressed="false" title="Show raw Markdown" hidden>&lt;/&gt;</button>
                         </div>
                         <div class="chat-composer-send-actions">
                             <span class="chat-context" aria-label="Context window: 50% used">

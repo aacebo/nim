@@ -250,6 +250,31 @@
 #chat-input:focus-visible {
     outline: none;
 }
+#chat-rich-input[hidden], #chat-input[hidden], #action-panel #chat-format-toggle[hidden] {
+    display: none;
+}
+#chat-rich-input {
+    display: block;
+    min-width: 0;
+}
+#chat-rich-input .tiptap {
+    box-sizing: border-box;
+    min-height: 42px;
+    max-height: 144px;
+    overflow-y: auto;
+    outline: none;
+    color: #f3f5f6;
+    font: 15px/22px system-ui, sans-serif;
+    overflow-wrap: anywhere;
+}
+#chat-rich-input .tiptap p { margin: 0; }
+#chat-rich-input .tiptap p.is-editor-empty:first-child::before { float: left; height: 0; color: #a4a8ae; content: attr(data-placeholder); pointer-events: none; }
+#chat-rich-input .tiptap :is(ul, ol) { margin: 0; padding-left: 1.5em; }
+#chat-rich-input .tiptap blockquote { margin: 0; padding-left: 10px; border-left: 3px solid #727b87; }
+#chat-rich-input .tiptap code { padding: 2px 4px; border-radius: 3px; background: rgb(255 255 255 / 10%); font: 0.9em ui-monospace, monospace; }
+#chat-rich-input .tiptap pre { margin: 4px 0; padding: 8px; overflow-x: auto; border-radius: 6px; background: rgb(0 0 0 / 25%); }
+#chat-rich-input .tiptap pre code { padding: 0; background: none; }
+#chat-rich-input .tiptap a { color: #9fcaff; text-decoration: underline; }
 .chat-composer-footer,
 .chat-composer-options,
 .chat-composer-send-actions,

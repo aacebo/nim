@@ -475,7 +475,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         return { details, button };
     }
 
-    toolSteps(tasks, steps = [], thinking = [], updates = [], streamTool = null, key = "") {
+    toolSteps(tasks, steps = [], thinking = [], updates = [], streamTool = null, key = "", rounds = null) {
         const list = document.createElement("div");
         const seenThinking = new Set();
         const seenTasks = new Set();
@@ -579,26 +579,11 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             list.append(row);
         };
 
-        for (const step of steps) {
-            if (step?.role !== "agent") continue;
-
-            for (const part of Array.isArray(step.content) ? step.content : []) {
-                if (part?.type === "thinking") appendThinking(part.thinking);
-            }
-
-            for (const call of step.tool_calls || []) appendTask(tasks.find((task) => task.external_id === call.id));
-        }
-
-        for (const text of thinking) appendThinking(text);
-        for (const update of updates) appendThinking(update.text);
-        for (const task of tasks) appendTask(task);
-
-        if (streamTool !== null) {
+        const appendStreamTool = (streamTool, toolKey) => {
             const row = document.createElement("details");
             const summary = document.createElement("summary");
             const panel = document.createElement("div");
             const content = document.createElement("div");
-            const toolKey = `stream:${key}`;
             row.className = "chat-tool-step";
             row.dataset.taskId = toolKey;
             row.open = this.expandedTools.has(toolKey);
@@ -626,14 +611,43 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 if (open) requestAnimationFrame(() => panel.querySelectorAll(".chat-tool-content").forEach((item) => item.measure()));
             });
             list.append(row);
+        };
+
+        for (const step of steps) {
+            if (step?.role !== "agent") continue;
+
+            for (const part of Array.isArray(step.content) ? step.content : []) {
+                if (part?.type === "thinking") appendThinking(part.thinking);
+            }
+
+            for (const call of step.tool_calls || []) appendTask(tasks.find((task) => task.external_id === call.id));
         }
+
+        if (rounds) {
+            for (const round of rounds) {
+                appendThinking(round.thinking);
+
+                for (const call of round.calls || []) {
+                    calls.set(call.id, call);
+                    appendTask(tasks.find((task) => task.external_id === call.id));
+                }
+
+                if (round.tool !== null && round.tool !== undefined) appendStreamTool(round.tool, `stream:${key}:${round.number}`);
+            }
+        } else {
+            for (const text of thinking) appendThinking(text);
+        }
+
+        for (const update of updates) appendThinking(update.text);
+        for (const task of tasks) appendTask(task);
+        if (!rounds && streamTool !== null) appendStreamTool(streamTool, `stream:${key}`);
 
         return list;
     }
 
-    activityView(key, activity, tasks = [], steps = [], thinking = [], streamTool = null) {
+    activityView(key, activity, tasks = [], steps = [], thinking = [], streamTool = null, rounds = null) {
         const updates = activity?.updates || [];
-        const entries = this.toolSteps(tasks, steps, thinking, updates, streamTool, key);
+        const entries = this.toolSteps(tasks, steps, thinking, updates, streamTool, key, rounds);
         const active = activity?.active;
         const label = active ? "Working" : activity?.elapsed ? `Worked for ${activity.elapsed}`
             : activity?.incomplete ? "Incomplete" : "Completed";
@@ -1021,7 +1035,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                     && step.content.some((part) => part?.type === "thinking" && part.thinking));
 
                 if (run || taskSteps.length || reasoning.length || hasHistory || message.stream_tool !== undefined) {
-                    body.append(this.activityView(message.reply_to_id || message.id, status, taskSteps, history, reasoning, message.stream_tool));
+                    body.append(this.activityView(message.reply_to_id || message.id, status, taskSteps, history, reasoning, message.stream_tool, message.stream_rounds));
                 }
             }
             if (!isUser && !messageContent && !(activity?.active && activity.messageId === message.reply_to_id)) {

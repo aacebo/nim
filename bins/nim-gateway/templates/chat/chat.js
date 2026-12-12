@@ -5,6 +5,8 @@ customElements.define("nim-chat", class extends HTMLElement {
         const actionView = actionPanel.closest(".action-view");
         const chatForm = host.querySelector("#chat-form");
         const chatInput = host.querySelector("#chat-input");
+        const chatRichInput = host.querySelector("#chat-rich-input");
+        const chatFormatToggle = host.querySelector("#chat-format-toggle");
         const chatSend = host.querySelector("#chat-send");
         const chatAttach = host.querySelector("#chat-attach");
         const chatFiles = host.querySelector("#chat-files");
@@ -17,6 +19,7 @@ customElements.define("nim-chat", class extends HTMLElement {
         const chatNew = host.querySelector("#chat-new");
         const pendingAttachments = [];
         const pendingArtifactEvents = new Map();
+        let chatEditor;
         // Leave room for multipart headers within the gateway's 10 MiB request limit.
         const maxAttachmentSize = 10 * 1024 * 1024 - 64 * 1024;
         const textExtensions = /\.(txt|md|csv|json|log|ya?ml)$/i;
@@ -223,29 +226,32 @@ customElements.define("nim-chat", class extends HTMLElement {
         requestAnimationFrame(updateTranscriptInset);
 
         function resizeChatInput() {
+            if (chatInput.hidden) return;
             chatInput.style.height = "auto";
             chatInput.style.height = `${Math.min(chatInput.scrollHeight, 144)}px`;
             chatInput.style.overflowY = chatInput.scrollHeight > 144 ? "auto" : "hidden";
         }
 
         chatInput.addEventListener("input", resizeChatInput, { signal });
-        chatInput.addEventListener("paste", (event) => {
-            if (chatInput.readOnly || !event.clipboardData) return;
+        function pasteChatInput(event) {
+            if (chatInput.readOnly || !event.clipboardData) return false;
             const clipboard = event.clipboardData;
             const files = [...clipboard.items].filter((item) => item.kind === "file").map((item) => item.getAsFile()).filter(Boolean);
 
             if (files.length) {
+                event.preventDefault();
                 handleChatFiles(files);
-                return;
+                return true;
             }
 
             if (clipboard.files.length) {
+                event.preventDefault();
                 handleChatFiles(clipboard.files);
-                return;
+                return true;
             }
 
             const html = clipboard.getData("text/html");
-            if (!html) return;
+            if (!html) return false;
             const documentView = new DOMParser().parseFromString(html, "text/html");
             const urls = [...new Set([...documentView.querySelectorAll("img[src]")].map((image) => image.getAttribute("src")))];
 
@@ -259,12 +265,34 @@ customElements.define("nim-chat", class extends HTMLElement {
             }
 
             renderAttachments();
-        }, { signal });
+            return false;
+        }
+
+        chatInput.addEventListener("paste", pasteChatInput, { signal });
         chatInput.addEventListener("keydown", (event) => {
+            if (chatEditor && (event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "f") {
+                event.preventDefault();
+                chatFormatToggle.click();
+                return;
+            }
+
             if (event.isComposing || event.key !== "Enter" || event.shiftKey) return;
             event.preventDefault();
             void submitChatMessage();
         }, { signal });
+
+        if (chatRichInput && chatFormatToggle) void window.createChatComposer({ element: chatRichInput, input: chatInput,
+            toggle: chatFormatToggle, signal, submit: submitChatMessage, paste: pasteChatInput, resize: resizeChatInput }).then((editor) => {
+            if (!editor || signal.aborted) return;
+            const focused = document.activeElement === chatInput;
+            chatEditor = editor;
+            editor.setEditable(!chatInput.readOnly, false);
+            chatInput.hidden = true;
+            chatRichInput.hidden = false;
+            chatFormatToggle.hidden = false;
+            if (focused) editor.commands.focus("end");
+            updateTranscriptInset();
+        }).catch(() => { chatRichInput.replaceChildren(); });
 
         async function openMessageView(id, trigger) {
             const response = await fetch(`/web/views/messages/${encodeURIComponent(id)}`);
@@ -343,10 +371,11 @@ customElements.define("nim-chat", class extends HTMLElement {
                     let attempts = 0;
                     const focus = () => {
                         if (!isChatOpen() || attempts++ >= 60) return;
-                        if (chatForm.hidden || actionPanel.inert || getComputedStyle(chatInput).visibility !== "visible") {
+                        const input = chatInput.hidden ? chatEditor.view.dom : chatInput;
+                        if (chatForm.hidden || actionPanel.inert || getComputedStyle(input).visibility !== "visible") {
                             requestAnimationFrame(focus);
                         } else {
-                            chatInput.focus({ preventScroll: true });
+                            input.focus({ preventScroll: true });
                         }
                     };
                     requestAnimationFrame(focus);
@@ -435,14 +464,18 @@ customElements.define("nim-chat", class extends HTMLElement {
                     version: 0, content: { role: "agent", content: null }, artifacts: [] };
                 const content = [];
                 let tool = null;
+                const rounds = [];
 
-                for (const round of stream.rounds.values()) {
+                for (const [number, round] of [...stream.rounds.entries()].sort(([a], [b]) => a - b)) {
                     if (round.thinking) content.push({ type: "thinking", thinking: round.thinking });
                     if (round.tool !== null && round.tool !== undefined) tool = round.tool;
                     if (round.text) content.push({ type: "text", text: round.text });
+                    rounds.push({ ...round, number });
                 }
 
-                if (content.length || tool !== null) messages.set(id, { ...message, stream_tool: tool, content: { ...message.content, content } });
+                if (content.length || tool !== null || rounds.some((round) => round.calls?.length)) {
+                    messages.set(id, { ...message, stream_tool: tool, stream_rounds: rounds, content: { ...message.content, content } });
+                }
             }
 
             const hasArtifacts = [...chatMessages.values()]
@@ -635,6 +668,11 @@ customElements.define("nim-chat", class extends HTMLElement {
                             text: parts.find((part) => part.type === "text")?.text || "",
                             tool: parts.find((part) => part.type === "tool_call_delta")?.arguments ?? null,
                         });
+                    } else if (message.event?.type === "complete") {
+                        const round = stream.rounds.get(message.round) || { thinking: "", text: "", tool: null };
+                        round.calls = message.event.response?.body?.tool_calls || [];
+                        round.tool = null;
+                        stream.rounds.set(message.round, round);
                     }
                 }
 
@@ -914,7 +952,7 @@ customElements.define("nim-chat", class extends HTMLElement {
 
             if (!widget && !text) {
                 setChatError("Enter a message.");
-                chatInput.focus();
+                (chatInput.hidden ? chatEditor.view.dom : chatInput).focus();
                 return;
             }
 
@@ -922,6 +960,8 @@ customElements.define("nim-chat", class extends HTMLElement {
             responseFailure = undefined;
             const restoreFocus = document.activeElement === chatSend;
             chatInput.readOnly = true;
+            chatEditor?.setEditable(false, false);
+            if (chatFormatToggle) chatFormatToggle.disabled = true;
             chatSend.disabled = true;
             chatAttach.disabled = true;
             chatFiles.disabled = true;
@@ -950,6 +990,7 @@ customElements.define("nim-chat", class extends HTMLElement {
                 const firstMessage = !chatId;
                 chatId = message.chat_id;
                 if (!widget) {
+                    chatEditor?.commands.clearContent();
                     state.draft = "";
                     requestAnimationFrame(resizeChatInput);
                     for (const attachment of pendingAttachments) {
@@ -981,12 +1022,14 @@ customElements.define("nim-chat", class extends HTMLElement {
                 if (widget) throw error;
             } finally {
                 chatInput.readOnly = false;
+                chatEditor?.setEditable(true, false);
+                if (chatFormatToggle) chatFormatToggle.disabled = false;
                 chatAttach.disabled = false;
                 chatFiles.disabled = false;
                 renderAttachments();
 
                 if (restoreFocus && isChatOpen() && document.activeElement === document.body) {
-                    chatInput.focus();
+                    (chatInput.hidden ? chatEditor.view.dom : chatInput).focus();
                 }
             }
         }

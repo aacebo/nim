@@ -1,3 +1,123 @@
+window.nimContext = (() => {
+    const events = new EventTarget();
+    const preference = "nim.location.enabled";
+    let enabled = false;
+    let location;
+    let watch;
+    let generation = 0;
+    let permission;
+    let pendingError;
+
+    function remember(value) {
+        try { localStorage.setItem(preference, String(value)); } catch {}
+    }
+
+    function notify(error) {
+        if (error) pendingError = error;
+        events.dispatchEvent(new CustomEvent("change", { detail: { enabled, active: !!location, error } }));
+    }
+
+    function disable(error, persist = true) {
+        generation++;
+        if (watch !== undefined) navigator.geolocation?.clearWatch(watch);
+        watch = undefined;
+        enabled = false;
+        location = undefined;
+        if (persist) remember(false);
+        notify(error);
+    }
+
+    function enable() {
+        if (enabled) return;
+        if (!navigator.geolocation) {
+            disable("Location is unavailable in this browser.");
+            return;
+        }
+
+        enabled = true;
+        remember(true);
+        const current = ++generation;
+        notify();
+
+        try {
+            watch = navigator.geolocation.watchPosition((position) => {
+                if (!enabled || current !== generation) return;
+                const coords = position.coords;
+                location = {
+                    coords: {
+                        latitude: coords.latitude,
+                        longitude: coords.longitude,
+                        accuracy: coords.accuracy,
+                        altitude: coords.altitude ?? null,
+                        altitude_accuracy: coords.altitudeAccuracy ?? null,
+                        heading: coords.heading ?? null,
+                        speed: coords.speed ?? null,
+                        floor_level: coords.floorLevel ?? null,
+                    },
+                    timestamp: new Date(position.timestamp).toISOString(),
+                };
+                notify();
+            }, () => {
+                if (enabled && current === generation) disable("Unable to access your location.");
+            });
+        } catch {
+            disable("Unable to access your location.");
+        }
+    }
+
+    async function restore() {
+        const current = generation;
+        let remembered = false;
+        try { remembered = localStorage.getItem(preference) === "true"; } catch {}
+        if (!navigator.permissions?.query) return;
+
+        try {
+            const status = await navigator.permissions.query({ name: "geolocation" });
+            if (permission) permission.removeEventListener("change", permissionChanged);
+            permission = status;
+            permission.addEventListener("change", permissionChanged);
+            if (current !== generation) return;
+            if (remembered && permission.state === "granted" && !enabled) enable();
+            else if (remembered && permission.state !== "granted") disable("Location permission is not granted.");
+        } catch {}
+    }
+
+    function permissionChanged() {
+        if (enabled && (permission.state === "denied" || location && permission.state !== "granted")) {
+            disable("Location permission was denied.");
+        }
+    }
+
+    window.addEventListener("pagehide", () => {
+        disable(undefined, false);
+        permission?.removeEventListener("change", permissionChanged);
+        permission = undefined;
+    });
+    window.addEventListener("pageshow", (event) => { if (event.persisted) void restore(); });
+    void restore();
+
+    return {
+        events,
+        get enabled() { return enabled; },
+        get active() { return !!location; },
+        takeError() { const error = pendingError; pendingError = undefined; return error; },
+        toggle() { if (enabled) disable(); else enable(); },
+        fetch(input, options = {}) {
+            const url = new URL(input instanceof Request ? input.url : input, window.location.href);
+            if (url.origin !== window.location.origin) return fetch(input, options);
+            const headers = new Headers(options.headers ?? (input instanceof Request ? input.headers : undefined));
+            if (navigator.language) headers.set("x-language", navigator.language);
+            try {
+                const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+                if (timezone) headers.set("x-timezone", timezone);
+            } catch {}
+            if (enabled && location) headers.set("x-location", JSON.stringify(location));
+            else headers.delete("x-location");
+            return fetch(input, { ...options, headers });
+        },
+    };
+})();
+
 const socketUrl = new URL("/web/connect", window.location.href);
 socketUrl.protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
 class NimSocket extends EventTarget {
@@ -152,23 +272,23 @@ socket.addEventListener("message", (event) => {
 const viewAssets = {
     artifact: {
         css: ["message/json-tree.css?v=1", "message/message.css?v=56", "artifact/artifact.css?v=15"],
-        js: ["https://unpkg.com/marked@15.0.7/marked.min.js", "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js", "message/json-tree.js?v=1", "message/events.js?v=1", "artifact/artifact.js?v=13"],
+        js: ["https://unpkg.com/marked@15.0.7/marked.min.js", "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js", "message/json-tree.js?v=1", "message/events.js?v=1", "artifact/artifact.js?v=14"],
     },
     chat: {
-        css: ["message/json-tree.css?v=1", "chat/transcript/transcript.css?v=74", "chat/chat.css?v=54", "widget/widget.css"],
+        css: ["message/json-tree.css?v=1", "chat/transcript/transcript.css?v=74", "chat/chat.css?v=55", "widget/widget.css"],
         js: [
             "https://unpkg.com/marked@15.0.7/marked.min.js",
             "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js",
             "message/json-tree.js?v=1",
-            "widget/widget.js?v=1",
+            "widget/widget.js?v=2",
             "chat/transcript/transcript.js?v=60",
             "chat/composer.js?v=1",
-            "chat/chat.js?v=94",
+            "chat/chat.js?v=95",
         ],
     },
     memory: {
         css: ["memory/timeline/timeline.css", "memory/graph/graph.css?v=3", "memory/details/details.css?v=2", "memory/memory.css?v=4"],
-        js: ["https://unpkg.com/marked@15.0.7/marked.min.js", "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js", "memory/timeline/timeline.js", "memory/graph/graph.js", "memory/details/details.js?v=3", "memory/memory.js?v=11"],
+        js: ["https://unpkg.com/marked@15.0.7/marked.min.js", "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js", "memory/timeline/timeline.js", "memory/graph/graph.js", "memory/details/details.js?v=3", "memory/memory.js?v=12"],
     },
     "dev-tools": { css: ["dev-tools/dev-tools.css?v=9"], js: ["dev-tools/dev-tools.js?v=9"] },
 };
@@ -347,7 +467,7 @@ customElements.define("nim-command-palette", class extends HTMLElement {
             this.controller = controller;
             this.timer = setTimeout(async () => {
                 try {
-                    const response = await fetch(`/search?${new URLSearchParams({ q: query, limit: "20" })}`, { signal: controller.signal });
+                    const response = await window.nimContext.fetch(`/search?${new URLSearchParams({ q: query, limit: "20" })}`, { signal: controller.signal });
                     if (!response.ok) throw new Error("Search failed");
                     const results = await response.json();
                     if (controller.signal.aborted) return;
@@ -507,7 +627,7 @@ document.addEventListener("alpine:init", () => {
             if (selected === "settings") return;
             if (selected === "chat") {
                 try {
-                    const response = await fetch("/chats?limit=5");
+                    const response = await window.nimContext.fetch("/chats?limit=5");
                     const page = response.ok ? await response.json() : null;
                     const chat = page?.data?.[0];
                     if (typeof chat?.id === "string" && chat.id) {

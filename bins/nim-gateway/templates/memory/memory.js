@@ -1264,7 +1264,7 @@ customElements.define("nim-memory", class extends HTMLElement {
                 const cursors = new Set();
 
                 while (true) {
-                    const response = await fetch(`/memories?${query}`);
+                    const response = await window.nimContext.fetch(`/memories?${query}`);
 
                     if (!response.ok) {
                         throw new Error("Memory request failed");

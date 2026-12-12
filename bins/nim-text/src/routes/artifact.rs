@@ -78,6 +78,14 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
             sources.push(nim::state::Source::Region(nim::state::Region::Text));
         }
 
+        let mut context = v.context;
+
+        for attr in &artifact.context {
+            if !context.contains(attr) {
+                context.push(attr.clone());
+            }
+        }
+
         let memory = ctx
             .services()
             .memories()
@@ -85,6 +93,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
                 v.id,
                 nim::state::MemoryUpdate {
                     sources: Some(&sources),
+                    context: Some(&context),
                     ..Default::default()
                 },
             )
@@ -99,6 +108,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
             .create(nim::state::MemoryCreate {
                 ty: nim::state::MemoryType::Working,
                 sources: &[nim::state::Source::Region(nim::state::Region::Text)],
+                context: &artifact.context,
                 ..Default::default()
             })
             .await?;

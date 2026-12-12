@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS artifacts (
     type            TEXT            NOT NULL,
     name            TEXT            NOT NULL,
     content         JSONB           NOT NULL,
+    context         JSONB           NOT NULL,
     summary         TEXT,
     embedding       VECTOR(768),
     confidence      REAL            NOT NULL DEFAULT 0.0,

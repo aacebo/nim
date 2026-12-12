@@ -6,7 +6,7 @@ pub struct MemoryRow {
     #[serde(rename = "type")]
     pub ty: String,
     pub sources: sqlx::types::JsonValue,
-    pub contexts: sqlx::types::JsonValue,
+    pub context: sqlx::types::JsonValue,
     pub artifacts: sqlx::types::JsonValue,
     pub summary: Option<String>,
     #[serde(skip)]

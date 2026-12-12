@@ -1,5 +1,6 @@
 use crate::{
-    AnnotationContent, AnnotationId, AnnotationPartial, ArtifactPartial, ChatId, Embedding, Span, TaskId, TaskPartial, Version,
+    AnnotationContent, AnnotationId, AnnotationPartial, ArtifactPartial, ChatId, ContextAttribute, Embedding, Span, TaskId,
+    TaskPartial, Version,
 };
 use nim_chat::ChatMessage;
 
@@ -10,6 +11,7 @@ pub struct Message {
     pub reply_to_id: Option<MessageId>,
     pub version: Version,
     pub content: ChatMessage,
+    pub context: Vec<ContextAttribute>,
     pub summary: Option<String>,
     #[serde(skip)]
     pub embedding: Option<Embedding>,
@@ -100,6 +102,7 @@ impl TryFrom<nim_store::MessageRow> for Message {
             reply_to_id: value.reply_to_id.map(Into::into),
             version: value.version.into(),
             content: serde_json::from_value(value.content)?,
+            context: serde_json::from_value(value.context)?,
             summary: value.summary,
             embedding: value.embedding.map(Into::into),
             confidence: value.confidence,

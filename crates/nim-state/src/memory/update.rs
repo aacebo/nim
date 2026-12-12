@@ -1,8 +1,9 @@
-use crate::{Embedding, Memory, MemoryId, MemoryService, Source};
+use crate::{ContextAttribute, Embedding, Memory, MemoryId, MemoryService, Source};
 
 #[derive(Debug, Default)]
 pub struct MemoryUpdate<'a> {
     pub sources: Option<&'a [Source]>,
+    pub context: Option<&'a [ContextAttribute]>,
     pub summary: Option<String>,
     pub embedding: Option<Embedding>,
     pub salience: Option<f32>,
@@ -19,6 +20,10 @@ impl<'a> MemoryService<'a> {
 
         if let Some(v) = value.sources {
             row.sources = serde_json::to_value(v)?;
+        }
+
+        if let Some(v) = value.context {
+            row.context = serde_json::to_value(v)?;
         }
 
         if let Some(v) = value.summary {

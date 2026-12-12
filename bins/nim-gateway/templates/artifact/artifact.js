@@ -40,7 +40,7 @@
     };
     const contentUrl = (artifact) => `/artifacts/${encodeURIComponent(artifact.id)}/content`;
     const blob = (artifact) => {
-        return fetch(contentUrl(artifact)).then(async (response) => {
+        return window.nimContext.fetch(contentUrl(artifact)).then(async (response) => {
             if (!response.ok) throw new Error(`Artifact content request failed (HTTP ${response.status}).`);
             const data = await response.blob();
             if (!data.size) throw new Error("The content endpoint returned an empty file.");

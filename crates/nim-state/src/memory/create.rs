@@ -1,12 +1,12 @@
 use nim_store::MemoryRow;
 
-use crate::{Context, Embedding, Memory, MemoryService, MemoryType, Source};
+use crate::{ContextAttribute, Embedding, Memory, MemoryService, MemoryType, Source};
 
 #[derive(Debug)]
 pub struct MemoryCreate<'a> {
     pub ty: MemoryType,
     pub sources: &'a [Source],
-    pub contexts: &'a [Context],
+    pub context: &'a [ContextAttribute],
     pub summary: Option<String>,
     pub embedding: Option<Embedding>,
     pub confidence: f32,
@@ -17,7 +17,7 @@ impl<'a> Default for MemoryCreate<'a> {
         Self {
             ty: MemoryType::Working,
             sources: Default::default(),
-            contexts: Default::default(),
+            context: Default::default(),
             summary: None,
             embedding: None,
             confidence: 0.0,
@@ -37,7 +37,7 @@ impl<'a> MemoryService<'a> {
                 version: 0,
                 ty: value.ty.to_string(),
                 sources: serde_json::to_value(value.sources)?,
-                contexts: serde_json::to_value(value.contexts)?,
+                context: serde_json::to_value(value.context)?,
                 artifacts: Default::default(),
                 summary: value.summary,
                 embedding: value.embedding.map(Into::into),

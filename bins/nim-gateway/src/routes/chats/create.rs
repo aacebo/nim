@@ -26,6 +26,7 @@ pub async fn route(ctx: HttpContext, body: extract::Json<Body>) -> nim::error::R
                 extra: Default::default(),
             }
             .into(),
+            context: ctx.attributes().to_vec(),
             artifacts: body.artifacts.clone(),
         })
         .await?;

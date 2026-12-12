@@ -1,4 +1,4 @@
-use crate::{AnnotationContent, AnnotationId, AnnotationPartial, Embedding, Span, TaskId, Version};
+use crate::{AnnotationContent, AnnotationId, AnnotationPartial, ContextAttribute, Embedding, Span, TaskId, Version};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Artifact {
@@ -7,6 +7,7 @@ pub struct Artifact {
     pub name: String,
     #[serde(flatten)]
     pub content: ArtifactContent,
+    pub context: Vec<ContextAttribute>,
     pub summary: Option<String>,
     #[serde(skip)]
     pub embedding: Option<Embedding>,
@@ -27,6 +28,7 @@ impl TryFrom<nim_store::ArtifactRow> for Artifact {
             version: value.version.into(),
             name: value.name,
             content: serde_json::from_value(value.content)?,
+            context: serde_json::from_value(value.context)?,
             summary: value.summary,
             embedding: value.embedding.map(Into::into),
             confidence: value.confidence,

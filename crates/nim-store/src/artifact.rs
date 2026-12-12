@@ -19,6 +19,7 @@ impl<'a> ArtifactStorage<'a> {
                 version,
                 name,
                 content,
+                context,
                 summary,
                 embedding,
                 confidence,
@@ -62,6 +63,7 @@ impl<'a> ArtifactStorage<'a> {
                 artifacts.version,
                 artifacts.name,
                 artifacts.content,
+                artifacts.context,
                 artifacts.summary,
                 artifacts.embedding,
                 artifacts.confidence,
@@ -116,6 +118,7 @@ impl<'a> ArtifactStorage<'a> {
                 artifacts.version,
                 artifacts.name,
                 artifacts.content,
+                artifacts.context,
                 artifacts.summary,
                 artifacts.embedding,
                 artifacts.confidence,
@@ -156,6 +159,7 @@ impl<'a> ArtifactStorage<'a> {
                 artifacts.version,
                 artifacts.name,
                 artifacts.content,
+                artifacts.context,
                 artifacts.summary,
                 artifacts.embedding,
                 artifacts.confidence,
@@ -196,6 +200,7 @@ impl<'a> ArtifactStorage<'a> {
                 type,
                 name,
                 content,
+                context,
                 summary,
                 embedding,
                 confidence,
@@ -210,6 +215,7 @@ impl<'a> ArtifactStorage<'a> {
                 $3::jsonb ->> 'type',
                 $2,
                 $3,
+                $12,
                 $4,
                 $5,
                 $6,
@@ -225,6 +231,7 @@ impl<'a> ArtifactStorage<'a> {
                 version,
                 name,
                 content,
+                context,
                 summary,
                 embedding,
                 confidence,
@@ -245,6 +252,7 @@ impl<'a> ArtifactStorage<'a> {
         .bind(value.created_at)
         .bind(value.updated_at)
         .bind(value.version)
+        .bind(value.context)
         .fetch_one(self.pool)
         .await
     }
@@ -272,6 +280,7 @@ impl<'a> ArtifactStorage<'a> {
                 version,
                 name,
                 content,
+                context,
                 summary,
                 embedding,
                 confidence,

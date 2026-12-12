@@ -1,4 +1,4 @@
-use crate::{ArtifactId, ArtifactPartial, ChatId, Context, Embedding, RecallId, Source, Version};
+use crate::{ArtifactId, ArtifactPartial, ChatId, ContextAttribute, Embedding, RecallId, Source, Version};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Memory {
@@ -19,8 +19,8 @@ pub struct Memory {
     /// semantic/episodic links
     pub relations: Vec<MemoryId>,
 
-    /// the contexts this memory was created from.
-    pub contexts: Vec<Context>,
+    /// the context this memory was created from.
+    pub context: Vec<ContextAttribute>,
 
     /// summary of memory content
     pub summary: Option<String>,
@@ -70,7 +70,7 @@ impl TryFrom<nim_store::MemoryRow> for Memory {
             sources: serde_json::from_value(value.sources)?,
             artifacts: serde_json::from_value(value.artifacts)?,
             relations: Default::default(),
-            contexts: serde_json::from_value(value.contexts)?,
+            context: serde_json::from_value(value.context)?,
             summary: value.summary,
             embedding: value.embedding.map(Into::into),
             salience: value.salience,

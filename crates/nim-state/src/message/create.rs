@@ -1,13 +1,14 @@
 use nim_chat::ChatMessage;
 use nim_store::MessageRow;
 
-use crate::{ArtifactId, ChatId, Message, MessageId, MessageService};
+use crate::{ArtifactId, ChatId, ContextAttribute, Message, MessageId, MessageService};
 
 #[derive(Debug)]
 pub struct MessageCreate {
     pub chat_id: ChatId,
     pub reply_to_id: Option<MessageId>,
     pub content: ChatMessage,
+    pub context: Vec<ContextAttribute>,
     pub artifacts: Vec<ArtifactId>,
 }
 
@@ -24,6 +25,7 @@ impl<'a> MessageService<'a> {
                 reply_to_id: value.reply_to_id.map(Into::into),
                 version: 0,
                 content: serde_json::to_value(&value.content)?,
+                context: serde_json::to_value(value.context)?,
                 annotations: Default::default(),
                 artifacts: Default::default(),
                 tasks: Default::default(),

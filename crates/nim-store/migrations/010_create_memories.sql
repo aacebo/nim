@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS memories (
     version         INT             NOT NULL DEFAULT 0,
     type            TEXT            NOT NULL,
     sources         JSONB           NOT NULL,
-    contexts        JSONB           NOT NULL,
+    context         JSONB           NOT NULL,
     summary         TEXT,
     embedding       VECTOR(768),
     salience        REAL            NOT NULL DEFAULT 0.0,

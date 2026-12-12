@@ -20,6 +20,7 @@ impl<'a> MessageStorage<'a> {
                 reply_to_id,
                 version,
                 content,
+                context,
                 COALESCE(message_annotation_partials.annotations, ARRAY[]::jsonb[]) AS annotations,
                 COALESCE((
                     SELECT jsonb_agg(
@@ -104,6 +105,7 @@ impl<'a> MessageStorage<'a> {
                 reply_to_id,
                 version,
                 content,
+                context,
                 COALESCE(message_annotation_partials.annotations, ARRAY[]::jsonb[]) AS annotations,
                 COALESCE((
                     SELECT jsonb_agg(
@@ -202,6 +204,7 @@ impl<'a> MessageStorage<'a> {
                 reply_to_id,
                 version,
                 content,
+                context,
                 COALESCE(message_annotation_partials.annotations, ARRAY[]::jsonb[]) AS annotations,
                 COALESCE((
                     SELECT jsonb_agg(
@@ -294,6 +297,7 @@ impl<'a> MessageStorage<'a> {
                 reply_to_id,
                 version,
                 content,
+                context,
                 COALESCE(message_annotation_partials.annotations, ARRAY[]::jsonb[]) AS annotations,
                 COALESCE((
                     SELECT jsonb_agg(
@@ -398,6 +402,7 @@ impl<'a> MessageStorage<'a> {
                 reply_to_id,
                 version,
                 content,
+                context,
                 COALESCE(message_annotation_partials.annotations, ARRAY[]::jsonb[]) AS annotations,
                 COALESCE((
                     SELECT jsonb_agg(
@@ -496,6 +501,7 @@ impl<'a> MessageStorage<'a> {
                 reply_to_id,
                 version,
                 content,
+                context,
                 summary,
                 embedding,
                 confidence,
@@ -510,6 +516,7 @@ impl<'a> MessageStorage<'a> {
                 $3,
                 $4,
                 $5,
+                $13,
                 $6,
                 $7,
                 $8,
@@ -524,6 +531,7 @@ impl<'a> MessageStorage<'a> {
                 reply_to_id,
                 version,
                 content,
+                context,
                 ARRAY[]::jsonb[] AS annotations,
                 '[]'::jsonb AS artifacts,
                 ARRAY[]::jsonb[] AS tasks,
@@ -548,6 +556,7 @@ impl<'a> MessageStorage<'a> {
         .bind(value.updated_at)
         .bind(value.salience)
         .bind(value.strength)
+        .bind(value.context)
         .fetch_one(self.pool)
         .await
     }
@@ -573,6 +582,7 @@ impl<'a> MessageStorage<'a> {
                 reply_to_id,
                 version,
                 content,
+                context,
                 ARRAY[]::jsonb[] AS annotations,
                 '[]'::jsonb AS artifacts,
                 ARRAY[]::jsonb[] AS tasks,

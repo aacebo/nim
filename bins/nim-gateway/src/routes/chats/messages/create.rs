@@ -48,6 +48,7 @@ pub async fn route(
                 extra: Default::default(),
             }
             .into(),
+            context: ctx.attributes().to_vec(),
             artifacts: body.artifacts.clone(),
         })
         .await?;

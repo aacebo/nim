@@ -51,6 +51,7 @@ pub async fn route(ctx: HttpContext, body: extract::Json<Body>) -> nim::error::R
         .create(nim::state::ArtifactCreate {
             name,
             content,
+            context: ctx.attributes().to_vec(),
             summary: None,
             embedding: None,
             confidence: None,

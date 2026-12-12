@@ -20,7 +20,7 @@ impl<'a> MemoryStorage<'a> {
                 version,
                 type,
                 sources,
-                contexts,
+                context,
                 COALESCE((
                     SELECT jsonb_agg(
                         jsonb_build_object(
@@ -78,7 +78,7 @@ impl<'a> MemoryStorage<'a> {
                 version,
                 type,
                 sources,
-                contexts,
+                context,
                 COALESCE((
                     SELECT jsonb_agg(
                         jsonb_build_object(
@@ -123,7 +123,7 @@ impl<'a> MemoryStorage<'a> {
                 memories.version,
                 memories.type,
                 memories.sources,
-                memories.contexts,
+                memories.context,
                 COALESCE((
                     SELECT jsonb_agg(
                         jsonb_build_object(
@@ -170,7 +170,7 @@ impl<'a> MemoryStorage<'a> {
                 memories.version,
                 memories.type,
                 memories.sources,
-                memories.contexts,
+                memories.context,
                 COALESCE((
                     SELECT jsonb_agg(
                         jsonb_build_object(
@@ -217,7 +217,7 @@ impl<'a> MemoryStorage<'a> {
                 memories.version,
                 memories.type,
                 memories.sources,
-                memories.contexts,
+                memories.context,
                 COALESCE((
                     SELECT jsonb_agg(
                         jsonb_build_object(
@@ -264,7 +264,7 @@ impl<'a> MemoryStorage<'a> {
                 version,
                 type,
                 sources,
-                contexts,
+                context,
                 summary,
                 embedding,
                 salience,
@@ -296,7 +296,7 @@ impl<'a> MemoryStorage<'a> {
                 version,
                 type,
                 sources,
-                contexts,
+                context,
                 '[]'::jsonb AS artifacts,
                 summary,
                 embedding,
@@ -313,7 +313,7 @@ impl<'a> MemoryStorage<'a> {
         .bind(value.version)
         .bind(value.ty)
         .bind(value.sources)
-        .bind(value.contexts)
+        .bind(value.context)
         .bind(value.summary)
         .bind(value.embedding)
         .bind(value.salience)
@@ -336,7 +336,7 @@ impl<'a> MemoryStorage<'a> {
                 version = version + 1,
                 type = $2,
                 sources = $3,
-                contexts = $4,
+                context = $4,
                 summary = $5,
                 embedding = $6,
                 salience = GREATEST(salience, $7),
@@ -351,7 +351,7 @@ impl<'a> MemoryStorage<'a> {
                 version,
                 type,
                 sources,
-                contexts,
+                context,
                 '[]'::jsonb AS artifacts,
                 summary,
                 embedding,
@@ -367,7 +367,7 @@ impl<'a> MemoryStorage<'a> {
         .bind(value.id)
         .bind(value.ty)
         .bind(value.sources)
-        .bind(value.contexts)
+        .bind(value.context)
         .bind(value.summary)
         .bind(value.embedding)
         .bind(value.salience)

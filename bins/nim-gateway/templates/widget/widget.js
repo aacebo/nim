@@ -264,7 +264,7 @@ customElements.define("nim-widget", class extends HTMLElement {
                     const method = action.method || "GET";
                     const headers = new Headers(action.headers || {});
                     if (action.body != null && !headers.has("content-type")) headers.set("Content-Type", "application/json");
-                    const response = await fetch(this.url(action.url), {
+                    const response = await window.nimContext.fetch(this.url(action.url), {
                         method,
                         headers,
                         ...(action.body == null ? {} : { body: JSON.stringify(action.body) }),

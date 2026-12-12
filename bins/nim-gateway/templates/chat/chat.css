@@ -317,6 +317,7 @@
 }
 #chat-back svg,
 #chat-attach svg,
+#chat-location svg,
 #chat-send svg {
     fill: none;
     stroke: currentColor;
@@ -328,6 +329,16 @@
     width: 14px;
     height: 14px;
 }
+#chat-location svg {
+    width: 16px;
+    height: 16px;
+}
+#chat-location.is-active .chat-location-off {
+    display: none;
+}
+#action-panel #chat-location.is-active {
+    color: #75b3ff;
+}
 #chat-back svg {
     width: 16px;
     height: 16px;
@@ -336,7 +347,7 @@
     width: 15px;
     height: 15px;
 }
-#action-panel :is(#chat-back, #chat-attach) {
+#action-panel :is(#chat-back, #chat-attach, #chat-location) {
     min-width: 32px;
     min-height: 32px;
     padding-inline: 6px;

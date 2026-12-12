@@ -411,6 +411,7 @@ async fn process_response(
                     chat_id: message.chat_id,
                     reply_to_id: Some(message.id),
                     content,
+                    context: Default::default(),
                     artifacts: Default::default(),
                 })
                 .await?,

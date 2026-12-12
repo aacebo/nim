@@ -9,6 +9,7 @@ customElements.define("nim-chat", class extends HTMLElement {
         const chatFormatToggle = host.querySelector("#chat-format-toggle");
         const chatSend = host.querySelector("#chat-send");
         const chatAttach = host.querySelector("#chat-attach");
+        const chatLocation = host.querySelector("#chat-location");
         const chatFiles = host.querySelector("#chat-files");
         const chatAttachments = host.querySelector("#chat-attachments");
         const chatAttachmentDrawer = host.querySelector("#chat-attachment-drawer");
@@ -228,7 +229,7 @@ customElements.define("nim-chat", class extends HTMLElement {
 
         async function loadChatList() {
             const query = new URLSearchParams({ limit: "50" });
-            const response = await fetch(`/chats?${query}`, { cache: "no-store" });
+            const response = await window.nimContext.fetch(`/chats?${query}`, { cache: "no-store" });
             if (!response.ok) return;
             const page = await response.json();
             chatList = page.data;
@@ -370,6 +371,21 @@ customElements.define("nim-chat", class extends HTMLElement {
                 }, 300);
             }, 2200);
         }
+
+        function updateLocation() {
+            const active = window.nimContext.active;
+            const enabled = window.nimContext.enabled;
+            chatLocation.setAttribute("aria-pressed", String(active));
+            chatLocation.setAttribute("aria-label", enabled ? "Disable location" : "Enable location");
+            chatLocation.title = enabled ? active ? "Disable location" : "Waiting for location" : "Enable location";
+            chatLocation.classList.toggle("is-active", active);
+            const error = window.nimContext.takeError();
+            if (error) setChatError(error);
+        }
+
+        chatLocation.addEventListener("click", () => window.nimContext.toggle(), { signal });
+        window.nimContext.events.addEventListener("change", updateLocation, { signal });
+        updateLocation();
 
         function formatElapsed(startedAt) {
             const seconds = Math.max(1, Math.floor((Date.now() - startedAt) / 1000));
@@ -585,7 +601,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             try {
                 const query = new URLSearchParams({ limit: historyLimit });
                 if (historyCursor) query.set("cursor", historyCursor);
-                const response = await fetch(`/chats/${encodeURIComponent(chatId)}/messages?${query}`);
+                const response = await window.nimContext.fetch(`/chats/${encodeURIComponent(chatId)}/messages?${query}`);
                 if (!response.ok) throw new Error("Chat history request failed");
                 const page = await response.json();
                 for (const message of page.data) mergeChatMessage(message);
@@ -639,7 +655,7 @@ customElements.define("nim-chat", class extends HTMLElement {
 
             try {
                 const query = new URLSearchParams({ limit: historyLimit });
-                const response = await fetch(`/chats/${encodeURIComponent(chatId)}/messages?${query}`);
+                const response = await window.nimContext.fetch(`/chats/${encodeURIComponent(chatId)}/messages?${query}`);
                 if (!response.ok) return;
                 const page = await response.json();
                 let changed = false;
@@ -844,7 +860,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             renderChatTranscript();
 
             try {
-                const response = await fetch(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(requestId)}/retry`, { method: "POST" });
+                const response = await window.nimContext.fetch(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(requestId)}/retry`, { method: "POST" });
                 if (!response.ok) throw new Error("Unable to retry this response.");
             } catch (error) {
                 setAwaitingResponse(false, true);
@@ -985,7 +1001,7 @@ customElements.define("nim-chat", class extends HTMLElement {
                 if (!socket.connected) throw new Error("Connection unavailable. Retry this attachment.");
                 if (attachment.url && /^https?:/i.test(attachment.url)) {
                     if (!attachment.resourceId) {
-                        const response = await fetch("/artifacts", {
+                        const response = await window.nimContext.fetch("/artifacts", {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
                             body: JSON.stringify({ name: attachment.file.name, url: attachment.url, media_type: "image/*" }),
@@ -996,7 +1012,7 @@ customElements.define("nim-chat", class extends HTMLElement {
                         if (!artifact?.id) throw new Error("Invalid upload response.");
                         attachment.resourceId = artifact.id;
                     }
-                    const response = await fetch(`/artifacts/${encodeURIComponent(attachment.resourceId)}/content`, {
+                    const response = await window.nimContext.fetch(`/artifacts/${encodeURIComponent(attachment.resourceId)}/content`, {
                         signal: attachment.controller.signal,
                     });
                     if (!response.ok) throw new Error(`Image retrieval failed (${response.status}).`);
@@ -1031,7 +1047,7 @@ customElements.define("nim-chat", class extends HTMLElement {
                     : attachment.file;
                 const body = new FormData();
                 body.append("files", file);
-                const response = await fetch("/artifacts", { method: "POST", body, signal: attachment.controller.signal });
+                const response = await window.nimContext.fetch("/artifacts", { method: "POST", body, signal: attachment.controller.signal });
                 if (!response.ok) {
                     const detail = (await response.text()).replace(/\s+/g, " ").trim().slice(0, 200);
                     throw new Error(detail || `Upload failed (${response.status}).`);
@@ -1098,7 +1114,7 @@ customElements.define("nim-chat", class extends HTMLElement {
                 const artifacts = widget ? [] : pendingAttachments.map(({ artifactId }) => artifactId);
                 const path = chatId ? `/chats/${encodeURIComponent(chatId)}/messages` : "/chats/messages";
                 setAwaitingResponse(true);
-                const response = await fetch(path, {
+                const response = await window.nimContext.fetch(path, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ content: text, artifacts, ...(widget?.replyTo ? { reply_to_id: widget.replyTo } : {}) }),

@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS messages (
     reply_to_id     UUID            REFERENCES messages(id) ON DELETE CASCADE,
     version         INT             NOT NULL,
     content         JSONB           NOT NULL,
+    context         JSONB           NOT NULL,
     summary         TEXT,
     embedding       VECTOR(768),
     confidence      REAL            NOT NULL DEFAULT 0.0,

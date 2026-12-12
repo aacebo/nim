@@ -78,6 +78,7 @@ pub async fn route(
                     size,
                     media_type: mime_type.clone().map(|v| v.to_string()),
                 },
+                context: ctx.attributes().to_vec(),
                 summary: None,
                 embedding: None,
                 confidence: None,

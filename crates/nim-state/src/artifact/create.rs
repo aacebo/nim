@@ -1,11 +1,12 @@
 use nim_store::ArtifactRow;
 
-use crate::{Artifact, ArtifactContent, ArtifactService, Embedding};
+use crate::{Artifact, ArtifactContent, ArtifactService, ContextAttribute, Embedding};
 
 #[derive(Debug)]
 pub struct ArtifactCreate {
     pub name: String,
     pub content: ArtifactContent,
+    pub context: Vec<ContextAttribute>,
     pub summary: Option<String>,
     pub embedding: Option<Embedding>,
     pub confidence: Option<f32>,
@@ -25,6 +26,7 @@ impl<'a> ArtifactService<'a> {
                 version: 0,
                 name: value.name,
                 content: serde_json::to_value(value.content)?,
+                context: serde_json::to_value(value.context)?,
                 summary: value.summary,
                 embedding: value.embedding.map(Into::into),
                 confidence: value.confidence.unwrap_or_default(),

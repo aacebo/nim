@@ -41,6 +41,9 @@
                             <button id="chat-attach" type="button" aria-label="Attach audio, images, or text files" title="Attach files" @click="$refs.chatFiles.click()">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 12 7-7a4 4 0 0 1 6 6l-9 9a6 6 0 0 1-9-9l9-9"/></svg>
                             </button>
+                            <button id="chat-location" type="button" aria-label="Enable location" aria-pressed="false" title="Enable location">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/><path class="chat-location-off" d="M3 3l18 18"/></svg>
+                            </button>
                             <button id="chat-format-toggle" type="button" aria-label="Show raw Markdown" aria-pressed="false" title="Show raw Markdown" hidden>&lt;/&gt;</button>
                         </div>
                         <div class="chat-composer-send-actions">

@@ -535,10 +535,9 @@ customElements.define("nim-chat", class extends HTMLElement {
                     rounds.push({ ...round, number });
                 }
 
-                if (content.some((part) => part.type === "text" && part.text.trim())) stream.hasBody = true;
                 if (content.length || tool !== null || rounds.some((round) => round.calls?.length)) stream.visible = true;
                 if (stream.visible) {
-                    messages.set(id, { ...message, stream_tool: tool, stream_rounds: rounds, stream_awaiting_body: !stream.hasBody,
+                    messages.set(id, { ...message, stream_tool: tool, stream_rounds: rounds,
                         content: { ...message.content, content } });
                 }
             }

@@ -156,8 +156,19 @@ async fn process_response(
         .pipelines()
         .text()
         .complete(nim::runtime::TextCompleteOptions {
-            model: "Qwen/Qwen2.5-3B-Instruct-GGUF".parse()?,
-            instructions: Some(vec!["Predict the minimum reasoning effort Qwen3-8B needs to answer the current request reliably. Reply with exactly one word: small, medium, large, or xlarge. Small means a direct answer or a straightforward single action. Medium means a small number of reasoning or comparison steps. Large means difficult multi-step reasoning, debugging, or design. Xlarge means exceptionally complex work involving extensive investigation or multiple interacting constraints. Tool use or a long input alone does not mean large or xlarge effort. Use previous messages only to interpret the current request, especially follow-up requests; do not classify the previous answer. Examples: 'What is 2 plus 3?' is small. 'Compare two databases for a small project' is medium. 'Explain a concurrency race and propose a fix' is large. 'Investigate a distributed system failure, compare competing causes, implement a fix, and validate recovery' is xlarge.".into()]),
+            model: "Qwen/Qwen2.5-1.5B-Instruct-GGUF".parse()?,
+            instructions: Some(vec![
+                "Predict the minimum reasoning effort needed to answer the following request reliably.".into(),
+                "Reply with exactly one word: small, medium, large, or xlarge.\n".into(),
+                "# `small`".into(),
+                "Minimal reasoning and analysis. Suitable for straightforward questions, simple instructions, and well-defined tasks.\n".into(),
+                "# `medium`".into(),
+                "Limited reasoning and analysis. Suitable for routine tasks requiring basic interpretation, contextual understanding, or a few logical steps.\n".into(),
+                "# `large`".into(),
+                "Extensive reasoning and analysis. Suitable for complex problems requiring careful planning, evaluation of alternatives, and validation of conclusions.\n".into(),
+                "# `xlarge`".into(),
+                "Maximum reasoning and analytical effort. Suitable for highly complex or ambiguous problems requiring deep investigation, multi-step reasoning, and thorough verification.".into(),
+            ]),
             chat: nim::chat::Chat {
                 messages: vec![nim::chat::ChatUserMessage {
                     name: None,
@@ -216,8 +227,8 @@ async fn process_response(
         tools: ctx.runtime().tools().await?,
         max_thinking_tokens: match effort {
             nim::state::EffortLabel::Small => None,
-            nim::state::EffortLabel::Medium => Some(250),
-            nim::state::EffortLabel::Large => Some(1000),
+            nim::state::EffortLabel::Medium => None,
+            nim::state::EffortLabel::Large => Some(500),
             nim::state::EffortLabel::XLarge => Some(1500),
             _ => return Err(nim::error::Diagnostic::message("unsupported effort type")),
         },
@@ -240,7 +251,7 @@ async fn process_response(
         "- Do not claim a tool succeeded unless its result confirms success.".into(),
     ];
 
-    let model_id: nim::ai::ModelId = "Qwen/Qwen3-8B-GGUF".parse()?;
+    let model_id: nim::ai::ModelId = "Qwen/Qwen3-4B-GGUF".parse()?;
     let context = ctx.runtime().context().load(&model_id).await?.into_chat(task.id, message.id);
     let mut parts = Vec::new();
     let mut tool_history = Vec::new();

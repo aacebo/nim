@@ -42,10 +42,12 @@ impl Qwen3Runtime {
     }
 
     fn forward(&mut self, input: &Tensor, offset: usize) -> nim_error::Result<Tensor> {
-        let logits = match self {
-            Self::Safetensors(model) => model.forward(input, offset)?,
-            Self::Quantized(model) => model.forward(input, offset)?,
-        };
+        let logits = crate::qwen::forward(input, offset, |input, offset| {
+            Ok(match self {
+                Self::Safetensors(model) => model.forward(input, offset)?,
+                Self::Quantized(model) => model.forward(input, offset)?,
+            })
+        })?;
 
         Ok(logits.flatten_all()?.to_dtype(DType::F32)?)
     }

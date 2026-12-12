@@ -2,7 +2,32 @@ mod sampler;
 
 pub use sampler::*;
 
-pub(crate) fn snapshot(raw: &str) -> nim_chat::ChatMessageContentEvent {
+pub fn forward(
+    input: &candle_core::Tensor,
+    offset: usize,
+    mut forward: impl FnMut(&candle_core::Tensor, usize) -> nim_error::Result<candle_core::Tensor>,
+) -> nim_error::Result<candle_core::Tensor> {
+    const PREFILL_CHUNK: usize = 512;
+    const PREFILL_THRESHOLD: usize = 2048;
+
+    let length = input.dim(1)?;
+
+    if !input.device().is_metal() || length < PREFILL_THRESHOLD {
+        return forward(input, offset);
+    }
+
+    let mut position = 0;
+
+    while length - position > PREFILL_CHUNK {
+        let chunk = input.narrow(1, position, PREFILL_CHUNK)?;
+        forward(&chunk, offset + position)?;
+        position += PREFILL_CHUNK;
+    }
+
+    forward(&input.narrow(1, position, length - position)?, offset + position)
+}
+
+pub fn snapshot(raw: &str) -> nim_chat::ChatMessageContentEvent {
     let mut raw = raw.trim_end_matches('\u{fffd}');
     let mut thinking = "";
 

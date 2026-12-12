@@ -308,18 +308,45 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
 
         const template = document.createElement("template");
         template.innerHTML = this.renderMarkdown(source.slice(state.prefix.length));
+        for (const link of template.content.querySelectorAll("a")) {
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+        }
         const previous = [];
         for (let child = state.boundary.nextSibling; child; child = child.nextSibling) previous.push(child);
+        const preserveAppend = (old, child, changes) => {
+            if (old.isEqualNode(child)) return true;
+            if (old.nodeType === Node.TEXT_NODE && child.nodeType === Node.TEXT_NODE && child.data.startsWith(old.data)) {
+                changes.push(() => old.appendData(child.data.slice(old.data.length)));
+                return true;
+            }
+            if (old.nodeType !== Node.ELEMENT_NODE || child.nodeType !== Node.ELEMENT_NODE
+                || !old.cloneNode(false).isEqualNode(child.cloneNode(false))) return false;
+
+            if (child.childNodes.length === 1 && child.firstChild.nodeType === Node.TEXT_NODE
+                && [...old.childNodes].every((node) => node.nodeType === Node.TEXT_NODE
+                    || node.nodeType === Node.ELEMENT_NODE && node.classList.contains("chat-stream-change") && node.children.length === 0)
+                && child.textContent.startsWith(old.textContent)) {
+                changes.push(() => old.append(document.createTextNode(child.textContent.slice(old.textContent.length))));
+                return true;
+            }
+
+            const oldChildren = [...old.childNodes];
+            const newChildren = [...child.childNodes];
+            if (oldChildren.length > newChildren.length) return false;
+            for (let index = 0; index < oldChildren.length; index++) {
+                if (!preserveAppend(oldChildren[index], newChildren[index], changes)) return false;
+            }
+            if (newChildren.length > oldChildren.length) changes.push(() => old.append(...newChildren.slice(oldChildren.length)));
+            return true;
+        };
         const children = [...template.content.childNodes].map((child, index) => {
             const old = previous[index];
             if (!old) return child;
             if (old.isEqualNode(child)) return old;
-            if (old.nodeType === Node.ELEMENT_NODE && old.tagName === "P" && child.nodeType === Node.ELEMENT_NODE
-                && child.tagName === "P" && child.childNodes.length === 1 && child.firstChild.nodeType === Node.TEXT_NODE
-                && [...old.childNodes].every((node) => node.nodeType === Node.TEXT_NODE
-                    || node.nodeType === Node.ELEMENT_NODE && node.classList.contains("chat-stream-change") && node.children.length === 0)
-                && child.textContent.startsWith(old.textContent)) {
-                old.append(document.createTextNode(child.textContent.slice(old.textContent.length)));
+            const changes = [];
+            if (appended && preserveAppend(old, child, changes)) {
+                for (const change of changes) change();
                 return old;
             }
             if (old.nodeType !== Node.ELEMENT_NODE || !old.querySelector(".chat-stream-change")) return child;
@@ -1024,29 +1051,10 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         return container;
     }
 
-    generationLoader() {
-        const loader = document.createElement("div");
-        const grid = document.createElement("div");
-        loader.className = "chat-generation-loader";
-        loader.setAttribute("role", "status");
-        loader.setAttribute("aria-label", "Generating");
-        grid.className = "chat-generation-grid";
-        grid.setAttribute("aria-hidden", "true");
-
-        for (let index = 0; index < 117; index++) {
-            const dot = document.createElement("span");
-            dot.style.setProperty("--phase", index % 13 + Math.floor(index / 13) * 0.55);
-            grid.append(dot);
-        }
-
-        loader.append(grid);
-        return loader;
-    }
-
     activityRow(activity) {
         const row = document.createElement("li");
         row.className = "chat-activity";
-        row.append(activity?.active ? this.generationLoader() : this.activityView(activity.messageId, activity));
+        row.append(this.activityView(activity?.messageId, activity));
 
         return row;
     }
@@ -1140,8 +1148,6 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 const newBubble = row.querySelector(".chat-message-body > .chat-message-bubble");
                 const oldText = oldBubble?.querySelector(":scope > .chat-message-text");
                 const newText = newBubble?.querySelector(":scope > .chat-message-text");
-                const oldLoader = previous.row.querySelector(".chat-message-body > .chat-generation-loader");
-                const newLoader = row.querySelector(".chat-message-body > .chat-generation-loader");
                 const reuseBubble = oldText && newText?.streamingSource !== undefined;
 
                 if (reuseBubble) this.renderStreamingMarkdown(oldText, newText.streamingSource);
@@ -1166,7 +1172,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                     else if (newLatest) oldActivity.append(newLatest);
 
                     const children = [...newBody.children].map((child) => child === newActivity ? oldActivity
-                        : child === newBubble && reuseBubble ? oldBubble : child === newLoader && oldLoader ? oldLoader : child);
+                        : child === newBubble && reuseBubble ? oldBubble : child);
                     for (let index = 0; index < children.length; index++) {
                         if (oldBody.children[index] !== children[index]) oldBody.insertBefore(children[index], oldBody.children[index] || null);
                     }
@@ -1178,7 +1184,6 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                     row = previous.row;
                 } else {
                     if (reuseBubble) newBubble.replaceWith(oldBubble);
-                    if (oldLoader && newLoader) newLoader.replaceWith(oldLoader);
                 }
             }
 
@@ -1417,8 +1422,6 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 text.textContent = "Response incomplete.";
                 bubble.append(text);
             }
-
-            if (streaming && message.stream_awaiting_body && run?.active) body.append(this.generationLoader());
 
             if (bubble.childNodes.length) {
                 body.append(bubble);

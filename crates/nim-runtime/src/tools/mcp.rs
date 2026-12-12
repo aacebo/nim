@@ -11,7 +11,7 @@ impl ToolProvider for McpToolProvider {
         name: &'a str,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<bool>> + Send + 'a>> {
         Box::pin(async move {
-            if name == "tool_search" {
+            if name == "search_tool" {
                 return Ok(true);
             }
 
@@ -28,9 +28,12 @@ impl ToolProvider for McpToolProvider {
 
     fn list<'a>(
         &'a self,
-        _ctx: &'a Context,
+        ctx: &'a Context,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<nim_chat::Tool>>> + Send + 'a>> {
-        Box::pin(async move { Ok(vec![ToolErased::to_chat_tool(&McpSearchTool)?]) })
+        Box::pin(async move {
+            let search = McpSearchTool::new(ctx.mcp().names()?);
+            Ok(vec![ToolErased::to_chat_tool(&search)?])
+        })
     }
 
     fn call<'a>(
@@ -39,117 +42,56 @@ impl ToolProvider for McpToolProvider {
         call: nim_chat::ToolCall,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<nim_chat::ChatMessageContent>> + Send + 'a>> {
         Box::pin(async move {
-            if &call.name == "tool_search" {
-                return ToolErased::call(&McpSearchTool, ctx, serde_json::Value::Object(call.args)).await;
-            }
+            match call.name.as_str() {
+                "search_tool" => Ok(ToolErased::call(
+                    &McpSearchTool::new(ctx.mcp().names()?),
+                    ctx,
+                    serde_json::from_value(serde_json::Value::Object(call.args))?,
+                )
+                .await?),
+                other if let Some((provider, name)) = other.split_once("_") => {
+                    let provider = McpProviderTool {
+                        namespace: provider.to_string(),
+                        provider: ctx.mcp().get(provider)?,
+                    };
 
-            let Some((provider, name)) = call.name.split_once("_") else {
-                return Err(nim_error::Diagnostic::message("invalid tool name"));
-            };
-
-            let client = ctx.mcp().get(provider)?;
-            let out = client
-                .call_tool_once(nim_mcp::rmcp::model::CallToolRequestParams::new(name.to_string()).with_arguments(call.args))
-                .await?;
-
-            let mut content = nim_chat::ChatMessageContent::Parts(Vec::new());
-            let nim_mcp::rmcp::model::CallToolResponse::Complete(out) = out else {
-                return Err(nim_error::Diagnostic::message(format!(
-                    "mcp tool call to `{}` could not be completed",
-                    call.name,
-                )));
-            };
-
-            if let Some(is_error) = out.is_error
-                && is_error
-            {
-                let message = out
-                    .content
-                    .iter()
-                    .filter_map(|block| match block {
-                        nim_mcp::rmcp::model::ContentBlock::Text(value) => Some(value.text.as_str()),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
-
-                return Err(nim_error::Diagnostic::message(format!(
-                    "mcp tool call to `{}` could not be completed: {}",
-                    call.name, message,
-                )));
-            }
-
-            if let Some(json) = &out.structured_content {
-                content.push(nim_chat::ChatMessageContentPart::Json { json: json.clone() });
-            }
-
-            for block in out.content {
-                content.push(match block {
-                    nim_mcp::rmcp::model::ContentBlock::Text(v) => nim_chat::ChatMessageContentPart::Text { text: v.text },
-                    nim_mcp::rmcp::model::ContentBlock::Image(v) => nim_chat::ChatMessageContentPart::Image {
-                        media: nim_chat::Media::Data {
-                            name: None,
-                            data: base64::engine::general_purpose::STANDARD.decode(v.data)?,
-                            mime_type: v.mime_type,
-                            summary: None,
+                    Ok(Tool::call(
+                        &provider,
+                        ctx,
+                        nim_chat::ToolCall {
+                            id: call.id,
+                            name: name.to_string(),
+                            args: call.args,
                         },
-                    },
-                    nim_mcp::rmcp::model::ContentBlock::Audio(v) => nim_chat::ChatMessageContentPart::Audio {
-                        media: nim_chat::Media::Data {
-                            name: None,
-                            data: base64::engine::general_purpose::STANDARD.decode(v.data)?,
-                            mime_type: v.mime_type,
-                            summary: None,
-                        },
-                    },
-                    nim_mcp::rmcp::model::ContentBlock::Resource(v) => match v.resource.clone() {
-                        nim_mcp::rmcp::model::ResourceContents::TextResourceContents { text, .. } => {
-                            nim_chat::ChatMessageContentPart::Text { text }
-                        }
-                        nim_mcp::rmcp::model::ResourceContents::BlobResourceContents { mime_type, blob, .. } => {
-                            match mime_type.as_ref() {
-                                Some(mime_type) if mime_type.starts_with("image") => nim_chat::ChatMessageContentPart::Image {
-                                    media: nim_chat::Media::Data {
-                                        name: None,
-                                        mime_type: mime_type.clone(),
-                                        data: base64::engine::general_purpose::STANDARD.decode(blob)?,
-                                        summary: None,
-                                    },
-                                },
-                                Some(mime_type) if mime_type.starts_with("audio") => nim_chat::ChatMessageContentPart::Audio {
-                                    media: nim_chat::Media::Data {
-                                        name: None,
-                                        mime_type: mime_type.clone(),
-                                        data: base64::engine::general_purpose::STANDARD.decode(blob)?,
-                                        summary: None,
-                                    },
-                                },
-                                _ => nim_chat::ChatMessageContentPart::Text { text: blob },
-                            }
-                        }
-                        _ => {
-                            return Err(nim_error::Diagnostic::message(
-                                "tool returned unsupported block resource content type",
-                            ));
-                        }
-                    },
-                    _ => return Err(nim_error::Diagnostic::message("tool returned unsupported block content type")),
-                });
+                    )
+                    .await?)
+                }
+                other => Err(nim_error::Diagnostic::message(format!(
+                    "attempted call to unsupported tool `{other}`"
+                ))),
             }
-
-            Ok(content)
         })
     }
 }
 
-pub struct McpSearchTool;
+pub struct McpSearchTool {
+    namespaces: Vec<String>,
+}
+
+impl McpSearchTool {
+    pub fn new(namespaces: impl IntoIterator<Item = String>) -> Self {
+        Self {
+            namespaces: namespaces.into_iter().collect(),
+        }
+    }
+}
 
 impl Tool for McpSearchTool {
     type Error = nim_error::Diagnostic;
     type Args = ToolQuery;
 
-    fn name(&self) -> &'static str {
-        "tool_search"
+    fn name(&self) -> &str {
+        "search_tool"
     }
 
     fn description(&self) -> String {
@@ -157,14 +99,40 @@ impl Tool for McpSearchTool {
     }
 
     fn parameters(&self) -> serde_json::Value {
-        schemars::generate::SchemaSettings::default()
-            .with(|settings| {
-                settings.inline_subschemas = true;
-                settings.meta_schema = None;
-            })
-            .into_generator()
-            .into_root_schema_for::<Self::Args>()
-            .to_value()
+        schemars::json_schema!({
+            "type": "object",
+            "description": "a tool search query",
+            "properties": {
+                "text": {
+                    "type": "string",
+                    "description": "the text to search tools using",
+                    "examples": [
+                        "Search emails by sender or subject",
+                        "Create a GitHub pull request",
+                        "Retrieve current weather conditions",
+                        "Execute SQL queries against a database",
+                        "Read the contents of a local file",
+                        "Find available calendar events",
+                        "Search the web for information",
+                        "Send a message to a Slack channel",
+                        "Generate an image from a text description",
+                        "Retrieve historical stock prices",
+                    ]
+                },
+                "namespace": {
+                    "type": "string",
+                    "enum": &self.namespaces,
+                    "description": "the tool group name",
+                },
+                "limit": {
+                    "type": "integer",
+                    "min": 1,
+                    "description": "the maximum number of results to return",
+                }
+            },
+            "required": ["text"],
+        })
+        .to_value()
     }
 
     async fn call(&self, ctx: &Context, q: Self::Args) -> Result<nim_chat::ChatMessageContent, Self::Error> {
@@ -248,6 +216,133 @@ impl Tool for McpSearchTool {
                 json: serde_json::to_value(&matches)?,
             },
         ]))
+    }
+}
+
+pub struct McpProviderTool {
+    namespace: String,
+    provider: std::sync::Arc<nim_mcp::McpClient>,
+}
+
+impl Tool for McpProviderTool {
+    type Error = nim_error::Diagnostic;
+    type Args = nim_chat::ToolCall;
+
+    fn name(&self) -> &str {
+        &self.namespace
+    }
+
+    fn description(&self) -> String {
+        if let Some(instructions) = &self.provider.info().instructions {
+            return instructions.clone();
+        }
+
+        format!("use to call tools in the `{}` namespace.", self.namespace)
+    }
+
+    fn parameters(&self) -> serde_json::Value {
+        schemars::generate::SchemaSettings::default()
+            .with(|settings| {
+                settings.inline_subschemas = true;
+                settings.meta_schema = None;
+            })
+            .into_generator()
+            .into_root_schema_for::<Self::Args>()
+            .to_value()
+    }
+
+    async fn call(&self, _ctx: &Context, call: Self::Args) -> Result<nim_chat::ChatMessageContent, Self::Error> {
+        let out = self
+            .provider
+            .call_tool_once(nim_mcp::rmcp::model::CallToolRequestParams::new(call.name.clone()).with_arguments(call.args))
+            .await?;
+
+        let mut content = nim_chat::ChatMessageContent::Parts(Vec::new());
+        let nim_mcp::rmcp::model::CallToolResponse::Complete(out) = out else {
+            return Err(nim_error::Diagnostic::message(format!(
+                "mcp tool call to `{}` could not be completed",
+                call.name,
+            )));
+        };
+
+        if let Some(is_error) = out.is_error
+            && is_error
+        {
+            let message = out
+                .content
+                .iter()
+                .filter_map(|block| match block {
+                    nim_mcp::rmcp::model::ContentBlock::Text(value) => Some(value.text.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+
+            return Err(nim_error::Diagnostic::message(format!(
+                "mcp tool call to `{}` could not be completed: {}",
+                call.name, message,
+            )));
+        }
+
+        if let Some(json) = &out.structured_content {
+            content.push(nim_chat::ChatMessageContentPart::Json { json: json.clone() });
+        }
+
+        for block in out.content {
+            content.push(match block {
+                nim_mcp::rmcp::model::ContentBlock::Text(v) => nim_chat::ChatMessageContentPart::Text { text: v.text },
+                nim_mcp::rmcp::model::ContentBlock::Image(v) => nim_chat::ChatMessageContentPart::Image {
+                    media: nim_chat::Media::Data {
+                        name: None,
+                        data: base64::engine::general_purpose::STANDARD.decode(v.data)?,
+                        mime_type: v.mime_type,
+                        summary: None,
+                    },
+                },
+                nim_mcp::rmcp::model::ContentBlock::Audio(v) => nim_chat::ChatMessageContentPart::Audio {
+                    media: nim_chat::Media::Data {
+                        name: None,
+                        data: base64::engine::general_purpose::STANDARD.decode(v.data)?,
+                        mime_type: v.mime_type,
+                        summary: None,
+                    },
+                },
+                nim_mcp::rmcp::model::ContentBlock::Resource(v) => match v.resource.clone() {
+                    nim_mcp::rmcp::model::ResourceContents::TextResourceContents { text, .. } => {
+                        nim_chat::ChatMessageContentPart::Text { text }
+                    }
+                    nim_mcp::rmcp::model::ResourceContents::BlobResourceContents { mime_type, blob, .. } => {
+                        match mime_type.as_ref() {
+                            Some(mime_type) if mime_type.starts_with("image") => nim_chat::ChatMessageContentPart::Image {
+                                media: nim_chat::Media::Data {
+                                    name: None,
+                                    mime_type: mime_type.clone(),
+                                    data: base64::engine::general_purpose::STANDARD.decode(blob)?,
+                                    summary: None,
+                                },
+                            },
+                            Some(mime_type) if mime_type.starts_with("audio") => nim_chat::ChatMessageContentPart::Audio {
+                                media: nim_chat::Media::Data {
+                                    name: None,
+                                    mime_type: mime_type.clone(),
+                                    data: base64::engine::general_purpose::STANDARD.decode(blob)?,
+                                    summary: None,
+                                },
+                            },
+                            _ => nim_chat::ChatMessageContentPart::Text { text: blob },
+                        }
+                    }
+                    _ => {
+                        return Err(nim_error::Diagnostic::message(
+                            "tool returned unsupported block resource content type",
+                        ));
+                    }
+                },
+                _ => return Err(nim_error::Diagnostic::message("tool returned unsupported block content type")),
+            });
+        }
+
+        Ok(content)
     }
 }
 

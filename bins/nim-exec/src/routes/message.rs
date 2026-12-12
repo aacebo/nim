@@ -189,16 +189,21 @@ async fn process_response(
 
     let instructions = vec![
         "You are a neural intelligence mesh named `nim`.".into(),
-        format!("Today's current date/time is `{}`.", chrono::Utc::now()),
-        "Always reference Documents (aka Artifacts) provided by the user.".into(),
-        "Use the provided tools when needed to provide an accurate response.".into(),
-        "Always wrap tool calls in <tool_call>{...}</tool_call>.".into(),
-        "Always use the `tool_search` tool when in need of a tool that is not already present, without asking the user for permission.".into(),
-        "When using a path supplied by the user, copy it exactly into tool arguments without guessing or changing it.".into(),
-        "When listing available tools, use their exact names from the provided tool definitions and do not omit any.".into(),
+        format!("Today's current date/time is `{}`.\n", chrono::Utc::now()),
+        // Media
+        "# High Priority Media Rules".into(),
+        "- Always reference Documents (aka Artifacts) provided by the user.\n".into(),
+        // Tools
+        "# High Priority Tool Rules".into(),
+        "- A small set of tools are loaded by default, others are available via `search_tool` tool.".into(),
+        "- Never ask the user for permission to use a tool.".into(),
+        "- Copy user-provided paths exactly, including every slash, space, character, and capitalization".into(),
+        "- Always wrap tool calls in <tool_call>{...}</tool_call>.".into(),
+        "- If a path is unclear, ask the user instead of guessing".into(),
+        "- Do not claim a tool succeeded unless its result confirms success.".into(),
     ];
 
-    let model_id: nim::ai::ModelId = "Qwen/Qwen3-1.7B-GGUF".parse()?;
+    let model_id: nim::ai::ModelId = "Qwen/Qwen3-8B-GGUF".parse()?;
     let context = ctx.runtime().context().load(&model_id).await?.into_chat(task.id, message.id);
     let mut parts = Vec::new();
     let mut tool_history = Vec::new();

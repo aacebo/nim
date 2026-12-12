@@ -45,7 +45,7 @@ impl Tool for WebSearchTool {
     type Error = nim_error::Diagnostic;
     type Args = nim_search::Query;
 
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "web_search"
     }
 

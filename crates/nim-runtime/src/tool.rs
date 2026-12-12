@@ -58,7 +58,7 @@ pub trait Tool: Send + Sync {
     type Error: nim_error::IntoDiagnostic;
     type Args: for<'a> serde::Deserialize<'a> + Send;
 
-    fn name(&self) -> &'static str;
+    fn name(&self) -> &str;
     fn description(&self) -> String;
     fn parameters(&self) -> serde_json::Value;
     fn call(
@@ -71,7 +71,7 @@ pub trait Tool: Send + Sync {
 #[doc(hidden)]
 #[allow(unused)]
 pub trait ToolErased: Send + Sync {
-    fn name(&self) -> &'static str;
+    fn name(&self) -> &str;
     fn description(&self) -> String;
     fn parameters(&self) -> serde_json::Value;
     fn call<'a>(
@@ -93,7 +93,7 @@ pub trait ToolErased: Send + Sync {
 }
 
 impl<T: Tool> ToolErased for T {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         Tool::name(self)
     }
 

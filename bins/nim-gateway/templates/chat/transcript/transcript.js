@@ -475,11 +475,13 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         return { details, button };
     }
 
-    toolSteps(tasks, steps = [], thinking = [], updates = [], streamTool = null, key = "", rounds = null) {
+    toolSteps(tasks, steps = [], thinking = [], updates = [], streamTool = null, key = "", rounds = null, previousSteps = null) {
         const list = document.createElement("div");
         const seenThinking = new Set();
         const seenTasks = new Set();
         const calls = new Map();
+        const previousTasks = new Map([...(previousSteps?.children || [])].filter((node) => node.dataset.taskId)
+            .map((node) => [node.dataset.taskId, node]));
         list.className = "chat-tool-steps";
 
         for (const step of steps) {
@@ -509,6 +511,17 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 : Array.isArray(task.output) ? task.output : [task.output];
             const hasInput = call?.args && Object.keys(call.args).length > 0;
             const expandable = hasInput || output.length > 0 || task.status === "error" && task.reason;
+            const signature = JSON.stringify([task.status, call, output, task.reason]);
+            const previous = previousTasks.get(task.id);
+
+            if (previous?.toolSignature === signature) {
+                const placeholder = document.createElement(previous.tagName);
+                placeholder.dataset.taskId = task.id;
+                placeholder.toolSignature = signature;
+                list.append(placeholder);
+                return;
+            }
+
             const row = document.createElement(expandable ? "details" : "div");
             const header = document.createElement(expandable ? "summary" : "div");
             const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -516,6 +529,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             const name = task.name.slice("tool.".length);
             row.className = "chat-tool-step";
             row.dataset.taskId = task.id;
+            row.toolSignature = signature;
             header.className = "chat-tool-step-header";
             icon.setAttribute("viewBox", "0 0 24 24");
             icon.setAttribute("aria-hidden", "true");
@@ -580,12 +594,23 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         };
 
         const appendStreamTool = (streamTool, toolKey) => {
+            const previous = previousTasks.get(toolKey);
+
+            if (previous?.toolSignature === streamTool) {
+                const placeholder = document.createElement(previous.tagName);
+                placeholder.dataset.taskId = toolKey;
+                placeholder.toolSignature = streamTool;
+                list.append(placeholder);
+                return;
+            }
+
             const row = document.createElement("details");
             const summary = document.createElement("summary");
             const panel = document.createElement("div");
             const content = document.createElement("div");
             row.className = "chat-tool-step";
             row.dataset.taskId = toolKey;
+            row.toolSignature = streamTool;
             row.open = this.expandedTools.has(toolKey);
             summary.className = "chat-tool-step-header";
             summary.textContent = "Preparing tool call";
@@ -645,9 +670,46 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         return list;
     }
 
-    activityView(key, activity, tasks = [], steps = [], thinking = [], streamTool = null, rounds = null) {
+    updateToolSteps(current, next) {
+        const tasks = new Map([...current.children].filter((node) => node.dataset.taskId).map((node) => [node.dataset.taskId, node]));
+        const children = [...next.children].map((node) => {
+            const previous = tasks.get(node.dataset.taskId);
+            if (!previous || previous.tagName !== node.tagName) return node;
+
+            if (previous.toolSignature !== node.toolSignature) {
+                const header = previous.firstElementChild;
+                const newHeader = node.firstElementChild;
+                if (!header.isEqualNode(newHeader)) header.replaceChildren(...newHeader.childNodes);
+                const panel = previous.querySelector(":scope > .chat-activity-panel");
+                const newPanel = node.querySelector(":scope > .chat-activity-panel");
+                if (panel && newPanel) panel.replaceChildren(...newPanel.childNodes);
+                previous.toolSignature = node.toolSignature;
+            }
+
+            return previous;
+        });
+
+        for (let index = 0; index < children.length; index++) {
+            const child = children[index];
+            const previous = current.children[index];
+            if (child === previous) continue;
+
+            if (previous && !previous.dataset.taskId && !child.dataset.taskId) {
+                if (previous.isEqualNode(child)) children[index] = previous;
+                else previous.replaceWith(child);
+            } else {
+                current.insertBefore(child, previous || null);
+            }
+        }
+
+        for (const child of [...current.children]) {
+            if (!children.includes(child)) child.remove();
+        }
+    }
+
+    activityView(key, activity, tasks = [], steps = [], thinking = [], streamTool = null, rounds = null, previousSteps = null) {
         const updates = activity?.updates || [];
-        const entries = this.toolSteps(tasks, steps, thinking, updates, streamTool, key, rounds);
+        const entries = this.toolSteps(tasks, steps, thinking, updates, streamTool, key, rounds, previousSteps);
         const active = activity?.active;
         const label = active ? "Working" : activity?.elapsed ? `Worked for ${activity.elapsed}`
             : activity?.incomplete ? "Incomplete" : "Completed";
@@ -792,7 +854,10 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                     const oldLabel = oldDetails.querySelector(":scope > summary > span");
                     const newLabel = newDetails.querySelector(":scope > summary > span");
                     if (oldLabel.textContent !== newLabel.textContent) oldLabel.textContent = newLabel.textContent;
-                    oldPanel.replaceChildren(...newPanel.childNodes);
+                    const oldSteps = oldPanel.querySelector(":scope > .chat-tool-steps");
+                    const newSteps = newPanel.querySelector(":scope > .chat-tool-steps");
+                    if (oldSteps && newSteps) this.updateToolSteps(oldSteps, newSteps);
+                    else oldPanel.replaceChildren(...newPanel.childNodes);
                     const oldLatest = oldActivity.querySelector(":scope > .chat-activity-latest");
                     const newLatest = newActivity.querySelector(":scope > .chat-activity-latest");
                     if (oldLatest && newLatest) oldLatest.textContent = newLatest.textContent;
@@ -1035,7 +1100,11 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                     && step.content.some((part) => part?.type === "thinking" && part.thinking));
 
                 if (run || taskSteps.length || reasoning.length || hasHistory || message.stream_tool !== undefined) {
-                    body.append(this.activityView(message.reply_to_id || message.id, status, taskSteps, history, reasoning, message.stream_tool, message.stream_rounds));
+                    const activityId = message.reply_to_id || message.id;
+                    const previousDetails = previous?.row.querySelector(".chat-run-activity > details");
+                    const previousSteps = previousDetails?.dataset.activityId === activityId
+                        ? previousDetails.querySelector(":scope > .chat-activity-panel > .chat-tool-steps") : null;
+                    body.append(this.activityView(activityId, status, taskSteps, history, reasoning, message.stream_tool, message.stream_rounds, previousSteps));
                 }
             }
             if (!isUser && !messageContent && !(activity?.active && activity.messageId === message.reply_to_id)) {

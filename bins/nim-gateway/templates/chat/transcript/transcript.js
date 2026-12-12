@@ -11,6 +11,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         this.programmaticScroll = null;
         this.restoringScroll = false;
         this.userScrolled = false;
+        this.userScrolledUp = false;
         this.disclosures = new Set();
         this.pendingRender = null;
         this.rows = new Map();
@@ -28,15 +29,18 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             const scroll = event.target;
             if (!scroll.classList.contains("chat-scroll") || this.querySelector("#chat-transcript").hidden) return;
 
-            this.scrollPosition = scroll.scrollTop;
-            const programmatic = this.programmaticScroll !== null && Math.abs(scroll.scrollTop - this.programmaticScroll) < 1;
+            const position = scroll.scrollTop;
+            const programmatic = this.programmaticScroll !== null && Math.abs(position - this.programmaticScroll) < 1;
             this.programmaticScroll = null;
 
-            if (!programmatic && !this.restoringScroll) {
+            if (!programmatic) {
                 this.userScrolled = true;
+                this.userScrolledUp ||= position < this.scrollPosition;
             }
 
-            if (!programmatic && !this.restoringScroll && !this.disclosures.size) {
+            this.scrollPosition = position;
+
+            if (!programmatic && !this.disclosures.size) {
                 this.scrollAnchor = null;
             }
             this.scheduleScroll();
@@ -189,8 +193,9 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             const maxScroll = Math.max(0, scroll.scrollHeight - scroll.clientHeight);
             const currentScroll = scroll.scrollTop;
             if (this.userScrolled) {
-                this.pinnedToBottom = maxScroll - currentScroll <= 32;
+                this.pinnedToBottom = !this.userScrolledUp && maxScroll - currentScroll <= 32;
                 this.userScrolled = false;
+                this.userScrolledUp = false;
             }
 
             let position = null;
@@ -205,7 +210,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             }
 
             for (const [item, hidden] of measurements) item.applyMeasurement(hidden);
-            if (position !== null) {
+            if (position !== null && Math.abs(position - currentScroll) >= 1) {
                 this.programmaticScroll = position;
                 scroll.scrollTop = position;
             }

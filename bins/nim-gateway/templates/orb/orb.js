@@ -383,7 +383,7 @@ customElements.define("nim-orb", class extends HTMLElement {
                 const delta = Math.min(now - previous, 50) / 1000;
                 activity += ((isReasoning() ? 1 : 0) - activity) * (1 - Math.exp(-delta / 1.6));
                 const motionRate = 1 + (isChat() ? idleMotionRate - 1 : 0) * (1 - activity);
-                time += delta * motionRate;
+                time += delta * (isChat() ? idleMotionRate : 1);
                 particleTime += delta * (motionRate + 11 * activity);
                 activeTime = isChat() ? activeTime + delta * activity : 0;
             }

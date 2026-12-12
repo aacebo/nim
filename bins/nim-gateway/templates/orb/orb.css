@@ -53,6 +53,7 @@ html.chat-route .orb-scene::before,
 }
 #orb {
     display: block;
+    position: relative;
     width: 100%;
     aspect-ratio: 1;
     transition: transform 2160ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -78,6 +79,32 @@ html.chat-route .orb-scene::before,
 #orb-trigger {
     position: relative;
     transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1), width 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+#orb-trigger::before {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgb(64 139 255 / 48%) 0%, rgb(34 100 210 / 24%) 25%, transparent 64%);
+    opacity: 0;
+    transform: scale(0.9);
+    transition: opacity 900ms ease;
+    animation: orb-heartbeat 2s ease-in-out infinite paused;
+    content: "";
+    pointer-events: none;
+}
+.orb-scene[data-reasoning="true"] #orb-trigger::before {
+    opacity: 1;
+    animation-play-state: running;
+}
+@keyframes orb-heartbeat {
+    0%, 100% { transform: scale(0.9); }
+    15% { transform: scale(1.05); }
+    28% { transform: scale(0.94); }
+    42% { transform: scale(1.02); }
+    60% { transform: scale(0.9); }
+}
+@media (prefers-reduced-motion: reduce) {
+    #orb-trigger::before { animation: none; }
 }
 .orb-scene[data-reasoning="true"] #orb {
     transform: scale(1.1);

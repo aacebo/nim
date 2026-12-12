@@ -165,13 +165,22 @@ customElements.define("nim-message", class extends HTMLElement {
         const summary = document.createElement("section");
         summary.className = "message-summary";
         const title = document.createElement("h4");
+        const badges = document.createElement("div");
+        badges.className = "message-summary-badges";
         title.textContent = "Summary";
-        summaryHeader.append(title);
+        const effort = this.message.content?.role === "user" ? this.message.content.effort : null;
+        if (["low", "medium", "high"].includes(effort)) {
+            const badge = document.createElement("strong");
+            badge.className = "message-summary-effort";
+            badge.textContent = `${effort} effort`;
+            badges.append(badge);
+        }
         if (this.message.confidence > 0) {
             const confidence = document.createElement("strong");
             confidence.textContent = `${this.percent(this.message.confidence)} confidence`;
-            summaryHeader.append(confidence);
+            badges.append(confidence);
         }
+        summaryHeader.append(title, badges);
         summary.innerHTML = renderSummaryMarkdown(this.message.summary || "No summary available.");
         const metadata = document.createElement("dl");
         metadata.className = "message-metadata";
@@ -338,40 +347,7 @@ customElements.define("nim-message", class extends HTMLElement {
                 eventList.append(empty);
             }
 
-            for (const event of events) {
-                const row = document.createElement("details");
-                const header = document.createElement("summary");
-                const name = document.createElement("span");
-                const timestamp = document.createElement("time");
-                const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-                const output = document.createElement("div");
-                row.className = "message-task-row";
-                name.className = "message-task-name";
-                name.textContent = event.name;
-                timestamp.className = "message-task-status";
-                timestamp.textContent = this.formatDate(event.created_at);
-                chevron.classList.add("message-task-chevron");
-                chevron.setAttribute("viewBox", "0 0 24 24");
-                chevron.setAttribute("aria-hidden", "true");
-                chevron.innerHTML = '<path d="m9 6 6 6-6 6"></path>';
-                header.append(name, timestamp, chevron);
-                output.className = "message-task-output";
-
-                if (event.content?.type === "json") {
-                    const tree = document.createElement("div");
-                    tree.className = "message-json-tree";
-                    tree.tabIndex = 0;
-                    tree.append(window.nimJsonTree.root(event.content.json));
-                    output.append(tree);
-                } else {
-                    const text = document.createElement("pre");
-                    text.textContent = event.content?.text || "";
-                    output.append(text);
-                }
-
-                row.append(header, output);
-                eventList.append(row);
-            }
+            eventList.append(window.nimEventList(events, (value) => this.formatDate(value)));
 
             group.append(groupHeader, eventList);
             list.append(group);

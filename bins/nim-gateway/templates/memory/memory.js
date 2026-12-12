@@ -1352,6 +1352,15 @@ customElements.define("nim-memory", class extends HTMLElement {
             mergeMemory,
             handleSignal,
             setTopology,
+            async reveal(id) {
+                if (!memoryByApiId.has(id)) await loadMemories();
+                const memory = memoryByApiId.get(id);
+                if (!memory) return false;
+                setTopology("timeline");
+                centerTimeline(memory.id);
+                showDetails(memory.id, timelineButtons.get(memory.id));
+                return true;
+            },
             expandSelected() {
                 expandGraph(selectedId);
             },

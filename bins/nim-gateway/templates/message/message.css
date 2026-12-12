@@ -66,7 +66,9 @@
 .message-summary-header, .message-section-header, .message-json > div:first-child { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .message-summary-header { margin: 3px 0 11px; }
 .message-summary-header h4, .message-section h4, .message-json h4 { font-size: 14px; letter-spacing: -0.2px; }
+.message-summary-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .message-summary-header strong { padding: 4px 6px; border-radius: 999px; background: #285135; color: #00d462; font: 500 9px ui-monospace, monospace; letter-spacing: 0.25px; }
+.message-summary-header strong.message-summary-effort { background: #173455; color: #8cc6ff; }
 .message-summary { padding: 14px; border: 1px solid #1d1d1d; border-radius: 10px; background: #0f0f0f; }
 .message-summary { color: #eeeeee; font-size: 12px; line-height: 1.42; overflow-wrap: anywhere; }
 .message-summary > :first-child { margin-top: 0; }
@@ -123,6 +125,8 @@
 .message-task-chevron { display: block; width: 16px; height: 16px; flex: 0 0 16px; fill: none; stroke: #aaa; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .message-task-row[open] > summary > .message-task-chevron { transform: rotate(90deg); }
 .message-task-row > summary:focus-visible { outline: 2px solid #aaa !important; outline-offset: -2px; }
+.message-task-stack-icon { position: relative; width: 13px; height: 13px; flex: 0 0 13px; border: 1px solid #aaa; border-radius: 3px; }
+.message-task-stack-icon::before { position: absolute; inset: 2px -3px -3px 2px; z-index: -1; border: 1px solid #777; border-radius: 3px; content: ""; }
 .message-task-icon { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border: 1px solid #3a3a3a; border-radius: 9px; background: #171717; color: #dedede; }
 .message-task-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .message-task-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }

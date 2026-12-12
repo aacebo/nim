@@ -79,8 +79,10 @@ impl Qwen2Generator {
         let temperature = chat.temperature.unwrap_or(0.7);
         let top_p = chat.top_p.unwrap_or(0.8);
 
-        if chat.thinking {
-            let instruction = "Before your answer, reason through the request inside <think> and </think> tags. Then provide your answer after the closing tag.";
+        if let Some(max_thinking_tokens) = chat.max_thinking_tokens {
+            let instruction = format!(
+                "Before your answer, reason through the request inside <think> and </think> tags using at most {max_thinking_tokens} tokens. Then provide your answer after the closing tag."
+            );
 
             if let Some(ChatMessage::System(message)) = chat
                 .messages
@@ -94,7 +96,7 @@ impl Qwen2Generator {
                     ChatSystemMessage {
                         role: ChatMessageRole::System,
                         name: None,
-                        content: ChatMessageContent::String(instruction.into()),
+                        content: ChatMessageContent::String(instruction),
                         extra: Default::default(),
                     }
                     .into(),

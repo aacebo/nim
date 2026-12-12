@@ -192,15 +192,6 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
                     groups: vec![
                         nim::runtime::LabelGroup {
                             labels: Some(vec![
-                                nim::state::ComplexityLabel::Low.as_classify_label().to_string(),
-                                nim::state::ComplexityLabel::High.as_classify_label().to_string(),
-                            ]),
-                            min_score: 0.7,
-                            hypothesis: Some(nim::state::ComplexityLabel::hypothesis().to_string()),
-                            ..Default::default()
-                        },
-                        nim::runtime::LabelGroup {
-                            labels: Some(vec![
                                 nim::state::DimensionLabel::Spatial.as_classify_label().to_string(),
                                 nim::state::DimensionLabel::Temporal.as_classify_label().to_string(),
                             ]),

@@ -348,12 +348,22 @@ nim-chat-transcript {
 .chat-activity-commentary { color: #ededed; font-size: 14px; line-height: 20px; }
 .chat-activity-commentary > :first-child { margin-top: 0; }
 .chat-activity-commentary > :last-child { margin-bottom: 0; }
+.chat-thinking-section { min-width: 0; }
+.chat-thinking-section.is-overflowing { cursor: pointer; }
+.chat-thinking-section > .chat-activity-commentary { max-height: 160px; overflow: hidden; }
+.chat-thinking-section.is-overflowing > .chat-activity-commentary:not(.is-expanded) { -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent 100%); mask-image: linear-gradient(to bottom, #000 45%, transparent 100%); }
+.chat-thinking-section > .chat-activity-commentary.is-expanded { max-height: none; }
+.chat-thinking-expand { margin-top: 5px; padding: 2px 0; border: 0; background: transparent; color: #a3a3a3; opacity: 0.7; font: inherit; cursor: pointer; transition: opacity 200ms ease, color 200ms ease; }
+.chat-thinking-expand[hidden] { display: none; }
+.chat-thinking-section:hover .chat-thinking-expand, .chat-thinking-expand:focus-visible { color: #ededed; opacity: 1; }
+.chat-thinking-expand:focus-visible { outline: 2px solid #aaa !important; outline-offset: 3px; }
 .chat-tool-step { min-width: 0; color: #a3a3a3; }
 .chat-tool-step-header { display: flex; align-items: center; gap: 8px; min-height: 20px; line-height: 20px; }
 .chat-tool-step > summary { transform-origin: left; transition: color 200ms, scale 200ms; }
 .chat-tool-step > summary:active { scale: 0.98; }
 .chat-tool-step-header svg { width: 16px; height: 16px; flex: 0 0 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .chat-tool-step-header strong { font-weight: 600; }
+.chat-tool-duration { color: #858585; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .chat-tool-step-content { display: grid; gap: 6px; margin: 8px 0 0 24px; font-size: 12px; }
 .chat-tool-step-content pre { max-width: 100%; margin: 0; padding: 10px 12px; overflow: auto; border-radius: 8px; background: #1a1a1a; color: #dedede; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-tool-content { min-width: 0; }
@@ -378,6 +388,7 @@ nim-chat-transcript {
 @media (prefers-reduced-motion: reduce) {
     .chat-run-activity details > summary, .chat-activity-chevron { transition: none; }
     .chat-tool-expand svg { transition: none; }
+    .chat-thinking-expand { transition: none; }
     .chat-run-activity.is-active .chat-activity-label > span, .chat-response-retrying span { background: none; color: inherit; animation: none; }
     .chat-response-retrying svg { animation: none; }
 }

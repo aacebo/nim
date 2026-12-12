@@ -20,7 +20,6 @@ use crate::qwen::QwenSampler;
 use super::{repetition, tool_constraint::ToolConstraint};
 
 const MIN_THINKING_TOKENS: usize = 16;
-const MAX_THINKING_TOKENS: usize = 1536;
 const ANSWER_RESERVE: usize = 1024;
 const DEFAULT_OUTPUT_TOKENS: usize = 4096;
 
@@ -136,12 +135,12 @@ impl Qwen3Generator {
 
                     retried_tool = true;
                 }
-                Ok(None) if !invalid_tool && chat.thinking && !retried_thinking => {
+                Ok(None) if !invalid_tool && chat.max_thinking_tokens.is_some() && !retried_thinking => {
                     if let Some(emit) = &mut emit {
                         emit(nim_chat::ChatMessageContentEvent::Reset)?;
                     }
 
-                    chat.thinking = false;
+                    chat.max_thinking_tokens = None;
                     retried_thinking = true;
                 }
                 Ok(None) => {
@@ -174,13 +173,18 @@ impl Qwen3Generator {
     ) -> nim_error::Result<(nim_error::Result<Option<ChatAgentMessage>>, Option<StopReason>, Usage, bool)> {
         let tokenizer = model.tokenizer()?;
         let mut chat = chat.clone();
-        let temperature = chat.temperature.unwrap_or(if chat.thinking { 0.6 } else { 0.7 });
-        let top_p = chat.top_p.unwrap_or(if chat.thinking { 0.95 } else { 0.8 });
+        let temperature = chat
+            .temperature
+            .unwrap_or(if chat.max_thinking_tokens.is_some() { 0.6 } else { 0.7 });
+        let top_p = chat
+            .top_p
+            .unwrap_or(if chat.max_thinking_tokens.is_some() { 0.95 } else { 0.8 });
         let respond = chat
             .messages
             .last()
             .is_none_or(|message| !matches!(message, ChatMessage::Agent(_)));
-        let thinking = chat.thinking && respond;
+        let thinking_budget = chat.max_thinking_tokens.filter(|_| respond);
+        let thinking = thinking_budget.is_some();
         let last = chat.messages.len().saturating_sub(1);
 
         for (index, message) in chat.messages.iter_mut().enumerate() {
@@ -242,7 +246,7 @@ impl Qwen3Generator {
             ));
         }
 
-        let (thinking_limit, can_guide) = if thinking {
+        let (thinking_limit, can_guide) = if let Some(max_thinking_tokens) = thinking_budget {
             if max_tokens < MIN_THINKING_TOKENS + 4 {
                 return Err(nim_error::Diagnostic::message(
                     "Qwen3 output limit leaves no room for thinking and an answer",
@@ -254,7 +258,7 @@ impl Qwen3Generator {
             let can_guide = available >= MIN_THINKING_TOKENS + guidance.len();
             let limit = available - if can_guide { guidance.len() } else { 1 };
 
-            (limit.min(MAX_THINKING_TOKENS), can_guide)
+            (limit.min(max_thinking_tokens), can_guide)
         } else {
             (0, false)
         };

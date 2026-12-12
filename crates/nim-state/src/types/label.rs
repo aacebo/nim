@@ -2,7 +2,7 @@
 #[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
 pub enum Label {
-    Complexity(ComplexityLabel),
+    Effort(EffortLabel),
     Dimension(DimensionLabel),
     Emotion(EmotionLabel),
     Entity(EntityLabel),
@@ -11,7 +11,7 @@ pub enum Label {
 
 impl Label {
     pub fn try_from_classify_label(label: impl AsRef<str>) -> nim_error::Result<Self> {
-        ComplexityLabel::try_from_classify_label(label.as_ref())
+        EffortLabel::try_from_classify_label(label.as_ref())
             .map(Into::into)
             .or_else(|_| DimensionLabel::try_from_classify_label(label.as_ref()).map(Into::into))
             .or_else(|_| EmotionLabel::try_from_classify_label(label.as_ref()).map(Into::into))
@@ -21,7 +21,7 @@ impl Label {
 
     pub fn as_classify_label(&self) -> &'static str {
         match self {
-            Self::Complexity(v) => v.as_classify_label(),
+            Self::Effort(v) => v.as_classify_label(),
             Self::Dimension(v) => v.as_classify_label(),
             Self::Emotion(v) => v.as_classify_label(),
             Self::Entity(v) => v.as_classify_label(),
@@ -31,7 +31,7 @@ impl Label {
 
     pub fn intensity(&self) -> f32 {
         match self {
-            Self::Complexity(label) => label.intensity(),
+            Self::Effort(label) => label.intensity(),
             Self::Dimension(label) => label.intensity(),
             Self::Emotion(label) => label.intensity(),
             Self::Entity(label) => label.intensity(),
@@ -41,7 +41,7 @@ impl Label {
 
     pub fn label_multiplier(&self) -> f32 {
         match self {
-            Self::Complexity(label) => 0.4 * label.label_multiplier(),
+            Self::Effort(label) => 0.4 * label.label_multiplier(),
             Self::Dimension(label) => 0.2 * label.label_multiplier(),
             Self::Emotion(label) => 0.8 * label.label_multiplier(),
             Self::Entity(label) => 0.3 * label.label_multiplier(),
@@ -50,9 +50,9 @@ impl Label {
     }
 }
 
-impl From<ComplexityLabel> for Label {
-    fn from(value: ComplexityLabel) -> Self {
-        Self::Complexity(value)
+impl From<EffortLabel> for Label {
+    fn from(value: EffortLabel) -> Self {
+        Self::Effort(value)
     }
 }
 
@@ -86,7 +86,7 @@ impl std::str::FromStr for Label {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         let label = serde_json::Value::String(value.into());
 
-        serde_json::from_value::<ComplexityLabel>(label.clone())
+        serde_json::from_value::<EffortLabel>(label.clone())
             .map(Into::into)
             .or_else(|_| serde_json::from_value::<DimensionLabel>(label.clone()).map(Into::into))
             .or_else(|_| serde_json::from_value::<EmotionLabel>(label.clone()).map(Into::into))
@@ -99,7 +99,7 @@ impl std::str::FromStr for Label {
 impl std::fmt::Display for Label {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Complexity(v) => write!(f, "{v}"),
+            Self::Effort(v) => write!(f, "{v}"),
             Self::Dimension(v) => write!(f, "{v}"),
             Self::Emotion(v) => write!(f, "{v}"),
             Self::Entity(v) => write!(f, "{v}"),
@@ -168,36 +168,36 @@ impl std::fmt::Display for EmotionLabel {
 
 #[non_exhaustive]
 #[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum ComplexityLabel {
-    #[serde(rename = "simple")]
+pub enum EffortLabel {
+    #[serde(rename = "low")]
     Low,
 
-    #[serde(rename = "non-trivial")]
+    #[serde(rename = "medium")]
     Medium,
 
-    #[serde(rename = "complex")]
+    #[serde(rename = "high")]
     High,
 }
 
-impl ComplexityLabel {
+impl EffortLabel {
     pub fn hypothesis() -> &'static str {
-        "The complexity of this text is {}."
+        "The user's request requires {}."
     }
 
     pub fn try_from_classify_label(label: impl AsRef<str>) -> nim_error::Result<Self> {
         match label.as_ref() {
-            "simple and easy to understand" => Ok(Self::Low),
-            "not simple or complex" => Ok(Self::Medium),
-            "highly complex and difficult to understand" => Ok(Self::High),
+            "a simple response with little reasoning" => Ok(Self::Low),
+            "a response with some reasoning and a few steps" => Ok(Self::Medium),
+            "a complex response with extensive reasoning and many steps" => Ok(Self::High),
             v => Err(nim_error::Diagnostic::message(format!("provided label `{v}` is invalid"))),
         }
     }
 
     pub fn as_classify_label(&self) -> &'static str {
         match self {
-            Self::Low => "simple and easy to understand",
-            Self::Medium => "not simple or complex",
-            Self::High => "highly complex and difficult to understand",
+            Self::Low => "a simple response with little reasoning",
+            Self::Medium => "a response with some reasoning and a few steps",
+            Self::High => "a complex response with extensive reasoning and many steps",
         }
     }
 
@@ -218,12 +218,12 @@ impl ComplexityLabel {
     }
 }
 
-impl std::fmt::Display for ComplexityLabel {
+impl std::fmt::Display for EffortLabel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Low => write!(f, "simple"),
-            Self::Medium => write!(f, "non-trivial"),
-            Self::High => write!(f, "complex"),
+            Self::Low => write!(f, "low"),
+            Self::Medium => write!(f, "medium"),
+            Self::High => write!(f, "high"),
         }
     }
 }

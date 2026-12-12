@@ -161,11 +161,11 @@ async fn process_response(
                 model: "valhalla/distilbart-mnli-12-3".parse()?,
                 groups: vec![nim::runtime::LabelGroup {
                     labels: Some(vec![
-                        nim::state::ComplexityLabel::Low.as_classify_label().into(),
-                        nim::state::ComplexityLabel::Medium.as_classify_label().into(),
-                        nim::state::ComplexityLabel::High.as_classify_label().into(),
+                        nim::state::EffortLabel::Low.as_classify_label().into(),
+                        nim::state::EffortLabel::Medium.as_classify_label().into(),
+                        nim::state::EffortLabel::High.as_classify_label().into(),
                     ]),
-                    hypothesis: Some(nim::state::ComplexityLabel::hypothesis().to_string()),
+                    hypothesis: Some(nim::state::EffortLabel::hypothesis().to_string()),
                     min_score: 0.0,
                     limit: Some(1),
                     ..Default::default()
@@ -174,16 +174,40 @@ async fn process_response(
             },
         )
         .await?;
-    let complexity = classifications
+    let effort = classifications
         .first()
         .and_then(|values| values.iter().max_by(|a, b| a.score.total_cmp(&b.score)))
-        .ok_or_else(|| nim::error::Diagnostic::message("request complexity classification returned no result"))?;
-    let thinking = nim::state::ComplexityLabel::try_from_classify_label(&complexity.label)? != nim::state::ComplexityLabel::Low;
+        .ok_or_else(|| nim::error::Diagnostic::message("request effort classification returned no result"))?;
+    let effort = nim::state::EffortLabel::try_from_classify_label(&effort.label)?;
+    let mut content = ctx.services().messages().find_by_id(message.id).await?.content;
+
+    if let nim::chat::ChatMessage::User(user) = &mut content {
+        user.extra.insert("effort".into(), serde_json::to_value(effort)?);
+        ctx.services()
+            .messages()
+            .update(
+                message.id,
+                nim::state::MessageUpdate {
+                    content: Some(content),
+                    ..Default::default()
+                },
+            )
+            .await?;
+    }
+
+    let updated = ctx.services().messages().find_by_id(message.id).await?;
+    ctx.signals().publish("nim.message.updated", updated).await?;
+
     let mut chat = nim::chat::Chat {
         messages: history,
         documents,
         tools: ctx.runtime().tools().await?,
-        thinking,
+        max_thinking_tokens: match effort {
+            nim::state::EffortLabel::Low => None,
+            nim::state::EffortLabel::Medium => Some(500),
+            nim::state::EffortLabel::High => Some(1536),
+            _ => return Err(nim::error::Diagnostic::message("unsupported effort type")),
+        },
         ..Default::default()
     };
 
@@ -196,7 +220,7 @@ async fn process_response(
         // Tools
         "# High Priority Tool Rules".into(),
         "- A small set of tools are loaded by default, others are available via `search_tool` tool.".into(),
-        "- Never ask the user for permission to use a tool.".into(),
+        "- **Never ask the user for permission to use a tool**!".into(),
         "- Copy user-provided paths exactly, including every slash, space, character, and capitalization".into(),
         "- Always wrap tool calls in <tool_call>{...}</tool_call>.".into(),
         "- If a path is unclear, ask the user instead of guessing".into(),

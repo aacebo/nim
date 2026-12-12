@@ -71,6 +71,8 @@ customElements.define("nim-chat", class extends HTMLElement {
         let historyLoaded = false;
         let historyLoading = false;
         let historyError = false;
+        let searchMessageId = new URLSearchParams(window.location.search).get("message");
+        const searchCursors = new Set();
         let chatErrorTimer;
         let awaitingResponse = false;
         let activity;
@@ -341,7 +343,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             document.getElementById("message-template")?.remove();
             document.querySelector("nim-message")?.remove();
             document.body.append(template);
-            await Promise.all([loadAsset("message/message.css?v=54", "css"), loadAsset("message/message.js?v=40", "js")]);
+            await Promise.all([loadAsset("message/message.css?v=56", "css"), loadAsset("message/events.js?v=1", "js"), loadAsset("message/message.js?v=42", "js")]);
             const view = document.createElement("nim-message");
             document.body.append(view);
             view.open(trigger);
@@ -433,20 +435,27 @@ customElements.define("nim-chat", class extends HTMLElement {
             const previous = tasks.get(task.id);
 
             if (previous) {
+                let startChanged = false;
+                if (task.started_at && (!previous.started_at || task.started_at < previous.started_at)) {
+                    previous.started_at = task.started_at;
+                    startChanged = true;
+                }
+
                 const previousTime = Date.parse(previous.updated_at);
                 const taskTime = Date.parse(task.updated_at);
                 const previousFraction = (previous.updated_at.match(/\.(\d+)/)?.[1] || "").padEnd(9, "0");
                 const taskFraction = (task.updated_at.match(/\.(\d+)/)?.[1] || "").padEnd(9, "0");
 
-                if (previousTime > taskTime || previousTime === taskTime && previousFraction > taskFraction) return false;
+                if (previousTime > taskTime || previousTime === taskTime && previousFraction > taskFraction) return startChanged;
 
                 if (previousTime === taskTime && previousFraction === taskFraction) {
-                    if (!task.external_id || previous.external_id) return false;
+                    if (!task.external_id || previous.external_id) return startChanged;
                     task = { ...previous, external_id: task.external_id };
                 }
             }
 
             if (previous?.external_id && !task.external_id) task = { ...task, external_id: previous.external_id };
+            if (previous?.started_at && !task.started_at) task = { ...task, started_at: previous.started_at };
 
             tasks.set(task.id, task);
             return true;
@@ -464,6 +473,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             return mergeMessageTask(messageId || value.task_id || value.response_id, {
                 id: `${event.task_id}:${call.id}`, external_id: call.id, name: `tool.${call.name}`,
                 status, output, reason: value.reason, call, created_at: event.created_at, updated_at: event.created_at,
+                ...(status === "started" ? { started_at: event.created_at } : { ended_at: event.created_at }),
             });
         }
 
@@ -556,6 +566,35 @@ customElements.define("nim-chat", class extends HTMLElement {
             } finally {
                 historyLoading = false;
                 renderChatTranscript();
+
+                if (searchMessageId) {
+                    const message = chatMessages.get(searchMessageId);
+
+                    if (message) {
+                        const id = searchMessageId;
+                        searchMessageId = null;
+                        window.history.replaceState({}, "", window.location.pathname);
+                        requestAnimationFrame(() => {
+                            const transcript = host.querySelector("nim-chat-transcript");
+                            const row = [...host.querySelectorAll("#chat-messages > [data-row-key]")]
+                                .find((item) => item.dataset.rowKey === `message:${id}`);
+
+                            if (row) {
+                                transcript.pinnedToBottom = false;
+                                transcript.scrollToBottom = false;
+                                row.scrollIntoView({ block: "center" });
+                            } else {
+                                void openMessageView(id, chatInput).catch(() => setChatError("Unable to open message."));
+                            }
+                        });
+                    } else if (historyCursor && !historyError && !searchCursors.has(historyCursor)) {
+                        searchCursors.add(historyCursor);
+                        void loadChatHistory();
+                    } else {
+                        searchMessageId = null;
+                        setChatError("Message not found.");
+                    }
+                }
             }
         }
 

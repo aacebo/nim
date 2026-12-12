@@ -16,6 +16,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         this.pendingRender = null;
         this.rows = new Map();
         this.expandedThinking = new Set();
+        this.expandedThinkingSections = new Set();
         this.expandedTools = new Set();
         this.expandedToolContent = new Set();
         this.expandedToolJson = new Map();
@@ -51,7 +52,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             const entry = entries.find((item) => item.target === transcript);
             if (entry && entry.contentRect.width !== this.transcriptWidth) {
                 this.transcriptWidth = entry.contentRect.width;
-                this.querySelectorAll(".chat-tool-content").forEach((item) => this.pendingMeasurements.add(item));
+                this.querySelectorAll(".chat-tool-content, .chat-thinking-section").forEach((item) => this.pendingMeasurements.add(item));
             }
 
             this.scheduleScroll();
@@ -501,8 +502,8 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         const calls = new Map();
         const previousTasks = new Map([...(previousSteps?.children || [])].filter((node) => node.dataset.taskId)
             .map((node) => [node.dataset.taskId, node]));
-        const previousThinking = new Map([...(previousSteps?.children || [])].filter((node) => node.thinkingText)
-            .map((node) => [node.thinkingText, node]));
+        const previousThinking = new Map([...(previousSteps?.children || [])].filter((node) => node.dataset.thinkingId)
+            .map((node) => [node.dataset.thinkingId, node]));
         list.className = "chat-tool-steps";
 
         for (const step of steps) {
@@ -512,18 +513,64 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         const appendThinking = (text) => {
             text = text?.replace(/<\/?(?:think|tool_response)>/g, "").trim();
             if (!text || seenThinking.has(text)) return;
+            const id = `${key}:${seenThinking.size}`;
             seenThinking.add(text);
             const reasoning = document.createElement("div");
-            reasoning.className = "chat-activity-commentary chat-message-text";
+            reasoning.className = "chat-thinking-section";
+            reasoning.dataset.thinkingId = id;
             reasoning.thinkingText = text;
-            if (previousThinking.has(text)) {
+            if (previousThinking.get(id)?.thinkingText === text) {
                 list.append(reasoning);
                 return;
             }
 
-            reasoning.innerHTML = this.renderMarkdown(text.replaceAll("<", "&lt;"));
+            const content = document.createElement("div");
+            const button = document.createElement("button");
+            const expanded = this.expandedThinkingSections.has(id);
+            content.id = `chat-thinking-${encodeURIComponent(id)}`;
+            content.className = "chat-activity-commentary chat-message-text";
+            content.innerHTML = this.renderMarkdown(text.replaceAll("<", "&lt;"));
+            content.classList.toggle("is-expanded", expanded);
+            button.type = "button";
+            button.className = "chat-thinking-expand";
+            button.hidden = true;
+            button.textContent = expanded ? "Show less" : "Show more";
+            button.setAttribute("aria-controls", content.id);
+            button.setAttribute("aria-expanded", String(expanded));
+            reasoning.append(content, button);
+            reasoning.measure = () => content.scrollHeight <= 160 && !this.expandedThinkingSections.has(id);
+            reasoning.applyMeasurement = (hidden) => {
+                button.hidden = hidden;
+                reasoning.classList.toggle("is-overflowing", !hidden);
+            };
+            this.queueToolMeasurement(reasoning);
+            reasoning.addEventListener("click", (event) => {
+                if (button.hidden) return;
+                const target = event.target.closest("a, button, input, select, textarea");
+                if (target && target !== button) return;
+                const selection = window.getSelection();
+                if (selection && !selection.isCollapsed && selection.containsNode(content, true)) return;
 
-            for (const link of reasoning.querySelectorAll("a")) {
+                const open = !this.expandedThinkingSections.has(id);
+                if (open) this.expandedThinkingSections.add(id);
+                else this.expandedThinkingSections.delete(id);
+                button.textContent = open ? "Show less" : "Show more";
+                button.setAttribute("aria-expanded", String(open));
+                const height = content.getBoundingClientRect().height;
+                for (const animation of content.getAnimations()) animation.cancel();
+                content.classList.toggle("is-expanded", open);
+
+                if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                    content.style.maxHeight = "none";
+                    const animation = content.animate([{ height: `${height}px` }, { height: `${open ? content.scrollHeight : Math.min(160, content.scrollHeight)}px` }],
+                        { duration: 200, easing: "cubic-bezier(0.32, 0.72, 0, 1)" });
+                    animation.onfinish = () => { content.style.maxHeight = ""; };
+                }
+
+                this.queueToolMeasurement(reasoning);
+            });
+
+            for (const link of content.querySelectorAll("a")) {
                 link.target = "_blank";
                 link.rel = "noopener noreferrer";
             }
@@ -538,7 +585,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 : Array.isArray(task.output) ? task.output : [task.output];
             const hasInput = call?.args && Object.keys(call.args).length > 0;
             const expandable = hasInput || output.length > 0 || task.status === "error" && task.reason;
-            const signature = JSON.stringify([task.status, call, output, task.reason]);
+            const signature = JSON.stringify([task.status, call, output, task.reason, task.started_at, task.ended_at]);
             const previous = previousTasks.get(task.id);
 
             if (previous?.toolSignature === signature) {
@@ -569,6 +616,19 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             title.textContent = name;
             label.append(title);
             header.append(icon, label);
+
+            if (task.status === "complete" && task.started_at && task.ended_at) {
+                const elapsed = Date.parse(task.ended_at) - Date.parse(task.started_at);
+
+                if (Number.isFinite(elapsed) && elapsed >= 0) {
+                    const duration = document.createElement("span");
+                    duration.className = "chat-tool-duration";
+                    duration.textContent = elapsed < 1000 ? `${Math.round(elapsed)}ms` : elapsed < 60000
+                        ? `${(elapsed / 1000).toFixed(1)}s` : `${Math.floor(elapsed / 60000)}m ${Math.floor(elapsed % 60000 / 1000)}s`;
+                    duration.setAttribute("aria-label", `Completed in ${duration.textContent}`);
+                    header.append(duration);
+                }
+            }
 
             if (expandable) {
                 const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -699,9 +759,20 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
 
     updateToolSteps(current, next) {
         const tasks = new Map([...current.children].filter((node) => node.dataset.taskId).map((node) => [node.dataset.taskId, node]));
-        const thinking = new Map([...current.children].filter((node) => node.thinkingText).map((node) => [node.thinkingText, node]));
+        const thinking = new Map([...current.children].filter((node) => node.dataset.thinkingId).map((node) => [node.dataset.thinkingId, node]));
         const children = [...next.children].map((node) => {
-            if (node.thinkingText && thinking.has(node.thinkingText)) return thinking.get(node.thinkingText);
+            const previousThinking = thinking.get(node.dataset.thinkingId);
+            if (previousThinking) {
+                if (previousThinking.thinkingText !== node.thinkingText) {
+                    const content = previousThinking.querySelector(".chat-activity-commentary");
+                    const newContent = node.querySelector(".chat-activity-commentary");
+                    content.replaceChildren(...newContent.childNodes);
+                    previousThinking.thinkingText = node.thinkingText;
+                    this.queueToolMeasurement(previousThinking);
+                }
+
+                return previousThinking;
+            }
             const previous = tasks.get(node.dataset.taskId);
             if (!previous || previous.tagName !== node.tagName) return node;
 
@@ -769,7 +840,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 if (open) this.expandedThinking.add(key);
                 else this.expandedThinking.delete(key);
                 this.animateDisclosure(details, panel, open);
-                if (open) panel.querySelectorAll(".chat-tool-content").forEach((item) => this.queueToolMeasurement(item));
+                if (open) panel.querySelectorAll(".chat-tool-content, .chat-thinking-section").forEach((item) => this.queueToolMeasurement(item));
             });
             details.append(summary, panel);
             container.append(details);

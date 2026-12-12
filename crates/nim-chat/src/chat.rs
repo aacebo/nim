@@ -7,10 +7,10 @@ pub struct Chat {
     pub messages: Vec<ChatMessage>,
     pub tools: Vec<Tool>,
     pub documents: Vec<Document>,
-    pub thinking: bool,
     pub vision: bool,
     pub audio: bool,
     pub max_tokens: Option<usize>,
+    pub max_thinking_tokens: Option<usize>,
     pub beams: Option<usize>,
     pub temperature: Option<f64>,
     pub top_p: Option<f64>,
@@ -24,6 +24,12 @@ impl Chat {
         if self.beams == Some(0) || self.max_tokens == Some(0) {
             return Err(nim_error::Diagnostic::message(
                 "beams and max_tokens must be greater than zero",
+            ));
+        }
+
+        if self.max_thinking_tokens == Some(0) {
+            return Err(nim_error::Diagnostic::message(
+                "max_thinking_tokens must be greater than zero",
             ));
         }
 

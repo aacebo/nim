@@ -65,6 +65,22 @@ nim-dev-tools {
     display: contents;
 }
 
+nim-command-palette { display: contents; }
+.command-palette { box-sizing: border-box; width: min(620px, calc(100vw - 32px)); max-height: min(70vh, 560px); margin: min(18vh, 140px) auto auto; padding: 4px; border: 1px solid rgb(20 81 180 / 65%); border-radius: 5px; background: rgb(0 0 0 / 92%); color: #e7eaf0; box-shadow: 0 16px 48px rgb(0 0 0 / 50%); font: 13px system-ui, sans-serif; }
+.command-palette::backdrop { background: rgb(0 0 0 / 35%); }
+.command-palette-input { position: relative; }
+.command-palette-input::before { position: absolute; z-index: 1; top: 50%; left: 9px; transform: translateY(-50%); color: rgb(20 81 180); font-size: 15px; font-weight: 700; content: ">"; pointer-events: none; }
+.command-palette input { box-sizing: border-box; width: 100%; padding: 7px 9px 7px 24px; border: 1px solid rgb(20 81 180); border-radius: 3px; outline: none; background: rgb(0 0 0 / 65%); color: inherit; font: inherit; }
+.command-palette-list { max-height: min(50vh, 400px); margin: 4px 0 0; padding: 0; overflow-y: auto; list-style: none; }
+.command-palette-option { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; padding: 6px 9px; border: 0; border-radius: 2px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.command-palette-option[aria-selected="true"], .command-palette-option:hover { background: rgb(20 81 180 / 50%); }
+.command-palette-option svg { width: 14px; height: 14px; flex: 0 0 14px; fill: none; stroke: #8e9aab; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.command-palette-option-content { min-width: 0; }
+.command-palette-option span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.command-palette-option small { display: block; margin-top: 2px; overflow: hidden; color: #bac4d1; text-overflow: ellipsis; white-space: nowrap; }
+.command-palette-status { margin: 0; padding: 7px 9px; color: #bac4d1; }
+.command-palette-status:empty { display: none; }
+
 .view-error {
     position: fixed;
     z-index: 10000;

@@ -151,34 +151,46 @@ async fn process_response(
         request.push_str(&previous);
     }
 
-    let classifications = ctx
+    let response = ctx
         .runtime()
         .pipelines()
         .text()
-        .classify(
-            &[request],
-            nim::runtime::TextClassifyOptions {
-                model: "valhalla/distilbart-mnli-12-3".parse()?,
-                groups: vec![nim::runtime::LabelGroup {
-                    labels: Some(vec![
-                        nim::state::EffortLabel::Low.as_classify_label().into(),
-                        nim::state::EffortLabel::Medium.as_classify_label().into(),
-                        nim::state::EffortLabel::High.as_classify_label().into(),
-                    ]),
-                    hypothesis: Some(nim::state::EffortLabel::hypothesis().to_string()),
-                    min_score: 0.0,
-                    limit: Some(1),
-                    ..Default::default()
-                }],
+        .complete(nim::runtime::TextCompleteOptions {
+            model: "Qwen/Qwen2.5-3B-Instruct-GGUF".parse()?,
+            instructions: Some(vec!["Predict the minimum reasoning effort Qwen3-8B needs to answer the current request reliably. Reply with exactly one word: small, medium, large, or xlarge. Small means a direct answer or a straightforward single action. Medium means a small number of reasoning or comparison steps. Large means difficult multi-step reasoning, debugging, or design. Xlarge means exceptionally complex work involving extensive investigation or multiple interacting constraints. Tool use or a long input alone does not mean large or xlarge effort. Use previous messages only to interpret the current request, especially follow-up requests; do not classify the previous answer. Examples: 'What is 2 plus 3?' is small. 'Compare two databases for a small project' is medium. 'Explain a concurrency race and propose a fix' is large. 'Investigate a distributed system failure, compare competing causes, implement a fix, and validate recovery' is xlarge.".into()]),
+            chat: nim::chat::Chat {
+                messages: vec![nim::chat::ChatUserMessage {
+                    name: None,
+                    content: nim::chat::ChatMessageContent::String(request),
+                    extra: Default::default(),
+                }
+                .into()],
+                max_tokens: Some(12),
+                temperature: Some(0.0),
+                top_p: Some(1.0),
                 ..Default::default()
             },
-        )
+        })
         .await?;
-    let effort = classifications
-        .first()
-        .and_then(|values| values.iter().max_by(|a, b| a.score.total_cmp(&b.score)))
-        .ok_or_else(|| nim::error::Diagnostic::message("request effort classification returned no result"))?;
-    let effort = nim::state::EffortLabel::try_from_classify_label(&effort.label)?;
+    let label = match response.body.content {
+        Some(nim::chat::ChatMessageContent::String(value)) => value,
+        Some(nim::chat::ChatMessageContent::Parts(parts)) => parts
+            .into_iter()
+            .filter_map(|part| match part {
+                nim::chat::ChatMessageContentPart::Text { text } => Some(text),
+                _ => None,
+            })
+            .collect(),
+        _ => String::new(),
+    };
+
+    let effort = match label.trim().to_ascii_lowercase().as_str() {
+        "medium" => nim::state::EffortLabel::Medium,
+        "large" => nim::state::EffortLabel::Large,
+        "xlarge" | "x-large" | "x_large" => nim::state::EffortLabel::XLarge,
+        _ => nim::state::EffortLabel::Small,
+    };
+
     let mut content = ctx.services().messages().find_by_id(message.id).await?.content;
 
     if let nim::chat::ChatMessage::User(user) = &mut content {
@@ -203,9 +215,10 @@ async fn process_response(
         documents,
         tools: ctx.runtime().tools().await?,
         max_thinking_tokens: match effort {
-            nim::state::EffortLabel::Low => None,
-            nim::state::EffortLabel::Medium => Some(500),
-            nim::state::EffortLabel::High => Some(1536),
+            nim::state::EffortLabel::Small => None,
+            nim::state::EffortLabel::Medium => Some(250),
+            nim::state::EffortLabel::Large => Some(1000),
+            nim::state::EffortLabel::XLarge => Some(1500),
             _ => return Err(nim::error::Diagnostic::message("unsupported effort type")),
         },
         ..Default::default()

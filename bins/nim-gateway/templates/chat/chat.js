@@ -84,6 +84,9 @@ customElements.define("nim-chat", class extends HTMLElement {
         const completedResponses = new Set();
         const incomingResponses = new Set();
         let streamFrame;
+        let streamTimer;
+        let streamPending = false;
+        let lastStreamRender = -Infinity;
         let orbCenterFrame;
         const drawerPreferenceKey = "nim.chat.drawer-open";
         const pushDrawer = matchMedia("(min-width: 701px) and (min-height: 421px)");
@@ -93,6 +96,7 @@ customElements.define("nim-chat", class extends HTMLElement {
         signal.addEventListener("abort", () => {
             clearInterval(activityTimer);
             clearTimeout(chatErrorTimer);
+            clearTimeout(streamTimer);
             cancelAnimationFrame(orbCenterFrame);
             cancelAnimationFrame(streamFrame);
             cancelAnimationFrame(chatListFrame);
@@ -503,6 +507,16 @@ customElements.define("nim-chat", class extends HTMLElement {
         }
 
         function renderChatTranscript() {
+            clearTimeout(streamTimer);
+            cancelAnimationFrame(streamFrame);
+            streamTimer = undefined;
+            streamFrame = undefined;
+
+            if (streamPending) {
+                streamPending = false;
+                lastStreamRender = performance.now();
+            }
+
             const transcript = host.querySelector("nim-chat-transcript");
             const messages = new Map(chatMessages);
 
@@ -539,6 +553,26 @@ customElements.define("nim-chat", class extends HTMLElement {
                 responseFailure, retryResponse,
             });
         }
+
+        function scheduleStreamRender() {
+            streamPending = true;
+            if (document.hidden || streamTimer || streamFrame) return;
+
+            const delay = Math.max(0, 50 - (performance.now() - lastStreamRender));
+            if (!delay) {
+                streamFrame = requestAnimationFrame(renderChatTranscript);
+                return;
+            }
+
+            streamTimer = setTimeout(() => {
+                streamTimer = undefined;
+                streamFrame = requestAnimationFrame(renderChatTranscript);
+            }, delay);
+        }
+
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden && streamPending) renderChatTranscript();
+        }, { signal });
 
         async function loadChatHistory() {
             if (!chatId || historyLoading || historyLoaded && !historyCursor) {
@@ -618,7 +652,10 @@ customElements.define("nim-chat", class extends HTMLElement {
         }
 
         socket.binaryType = "arraybuffer";
-        socket.addEventListener("open", () => { void loadChatHistory(); }, { signal });
+        socket.addEventListener("open", () => {
+            if (streamPending) renderChatTranscript();
+            void loadChatHistory();
+        }, { signal });
         socket.addEventListener("close", () => {
             streamingResponses.clear();
             renderChatTranscript();
@@ -728,9 +765,11 @@ customElements.define("nim-chat", class extends HTMLElement {
                 if (!stream) {
                     stream = { requestId: message.request_id, createdAt: new Date().toISOString(), sequence: 0, rounds: new Map(), invalid: false };
                     streamingResponses.set(message.task_id, stream);
+                    lastStreamRender = -Infinity;
                 }
 
                 if (Number.isInteger(message.sequence) && message.sequence <= stream.sequence) return;
+                if (stream.invalid) return;
 
                 if (!Number.isInteger(message.sequence) || message.sequence !== stream.sequence + 1) {
                     stream.invalid = true;
@@ -764,10 +803,11 @@ customElements.define("nim-chat", class extends HTMLElement {
                     }
                 }
 
-                if (!streamFrame) streamFrame = requestAnimationFrame(() => {
-                    streamFrame = 0;
+                if (stream.invalid || ["reset", "complete"].includes(message.event?.type)
+                    || message.event?.type === "append" && message.event.content?.type === "tool_call_start") {
+                    streamPending = true;
                     renderChatTranscript();
-                });
+                } else scheduleStreamRender();
                 return;
             }
 
@@ -792,7 +832,7 @@ customElements.define("nim-chat", class extends HTMLElement {
                 updateActiveChatPreview(message);
                 void loadChatList();
                 void refreshActivityHistory();
-            } else if (changed) {
+            } else if (changed || completed && message?.chat_id === chatId) {
                 renderChatTranscript();
             }
         }

@@ -169,7 +169,7 @@ customElements.define("nim-message", class extends HTMLElement {
         badges.className = "message-summary-badges";
         title.textContent = "Summary";
         const effort = this.message.content?.role === "user" ? this.message.content.effort : null;
-        if (["low", "medium", "high"].includes(effort)) {
+        if (["small", "medium", "large", "xlarge"].includes(effort)) {
             const badge = document.createElement("strong");
             badge.className = "message-summary-effort";
             badge.textContent = `${effort} effort`;

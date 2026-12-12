@@ -169,14 +169,17 @@ impl std::fmt::Display for EmotionLabel {
 #[non_exhaustive]
 #[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EffortLabel {
-    #[serde(rename = "low")]
-    Low,
+    #[serde(rename = "small")]
+    Small,
 
     #[serde(rename = "medium")]
     Medium,
 
-    #[serde(rename = "high")]
-    High,
+    #[serde(rename = "large")]
+    Large,
+
+    #[serde(rename = "xlarge")]
+    XLarge,
 }
 
 impl EffortLabel {
@@ -186,34 +189,38 @@ impl EffortLabel {
 
     pub fn try_from_classify_label(label: impl AsRef<str>) -> nim_error::Result<Self> {
         match label.as_ref() {
-            "a simple response with little reasoning" => Ok(Self::Low),
+            "a simple response with little reasoning" => Ok(Self::Small),
             "a response with some reasoning and a few steps" => Ok(Self::Medium),
-            "a complex response with extensive reasoning and many steps" => Ok(Self::High),
+            "a complex response with extensive reasoning and many steps" => Ok(Self::Large),
+            "an exceptionally complex response with extensive investigation and multiple constraints" => Ok(Self::XLarge),
             v => Err(nim_error::Diagnostic::message(format!("provided label `{v}` is invalid"))),
         }
     }
 
     pub fn as_classify_label(&self) -> &'static str {
         match self {
-            Self::Low => "a simple response with little reasoning",
+            Self::Small => "a simple response with little reasoning",
             Self::Medium => "a response with some reasoning and a few steps",
-            Self::High => "a complex response with extensive reasoning and many steps",
+            Self::Large => "a complex response with extensive reasoning and many steps",
+            Self::XLarge => "an exceptionally complex response with extensive investigation and multiple constraints",
         }
     }
 
     pub fn intensity(&self) -> f32 {
         match self {
-            Self::Low => 0.3,
-            Self::Medium => 0.6,
-            Self::High => 1.0,
+            Self::Small => 0.25,
+            Self::Medium => 0.5,
+            Self::Large => 0.75,
+            Self::XLarge => 1.0,
         }
     }
 
     pub fn label_multiplier(&self) -> f32 {
         match self {
-            Self::Low => 0.3,
-            Self::Medium => 0.6,
-            Self::High => 1.0,
+            Self::Small => 0.25,
+            Self::Medium => 0.5,
+            Self::Large => 0.75,
+            Self::XLarge => 1.0,
         }
     }
 }
@@ -221,9 +228,10 @@ impl EffortLabel {
 impl std::fmt::Display for EffortLabel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Low => write!(f, "low"),
+            Self::Small => write!(f, "small"),
             Self::Medium => write!(f, "medium"),
-            Self::High => write!(f, "high"),
+            Self::Large => write!(f, "large"),
+            Self::XLarge => write!(f, "xlarge"),
         }
     }
 }

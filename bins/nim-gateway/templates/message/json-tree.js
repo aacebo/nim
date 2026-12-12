@@ -2,45 +2,52 @@ window.nimJsonTree = {
     root(value, expanded, changed) {
         if (value === null || typeof value !== "object") return this.node("", value, [], expanded, changed);
 
+        return this.branch("", value, [], expanded ?? new Set(["[]"]), changed);
+    },
+
+    branch(key, value, path, expanded, changed) {
         const detail = document.createElement("details");
         const summary = document.createElement("summary");
         const children = document.createElement("div");
-        detail.open = expanded ? expanded.has("[]") : true;
-        summary.textContent = Array.isArray(value) ? `Array(${value.length})` : `{${Object.keys(value).length} properties}`;
+        const id = JSON.stringify(path);
+        detail.open = expanded.has(id);
+
+        if (path.length) {
+            const name = document.createElement("span");
+            const kind = document.createElement("span");
+            name.textContent = `${key}:`;
+            kind.textContent = Array.isArray(value) ? `Array(${value.length})` : `{${Object.keys(value).length} properties}`;
+            summary.append(name, kind);
+        } else {
+            summary.textContent = Array.isArray(value) ? `Array(${value.length})` : `{${Object.keys(value).length} properties}`;
+        }
+
         children.className = "message-json-children";
-        for (const [key, child] of Object.entries(value)) children.append(this.node(key, child, [key], expanded, changed));
-        if (expanded || changed) detail.addEventListener("toggle", () => {
-            if (detail.open) expanded?.add("[]");
-            else expanded?.delete("[]");
-            changed?.();
-        });
+        const render = (notify = true) => {
+            if (detail.open) {
+                expanded.add(id);
+                if (!children.hasChildNodes()) {
+                    for (const [childKey, child] of Object.entries(value)) {
+                        children.append(this.node(childKey, child, [...path, childKey], expanded, changed));
+                    }
+                }
+            } else {
+                expanded.delete(id);
+                children.replaceChildren();
+            }
+
+            if (notify) changed?.();
+        };
+
         detail.append(summary, children);
+        if (detail.open) render(false);
+        detail.addEventListener("toggle", () => render());
         return detail;
     },
 
     node(key, value, path, expanded, changed) {
         if (value !== null && typeof value === "object") {
-            const detail = document.createElement("details");
-            const summary = document.createElement("summary");
-            const name = document.createElement("span");
-            const kind = document.createElement("span");
-            const children = document.createElement("div");
-            const id = JSON.stringify(path);
-            detail.open = expanded?.has(id) || false;
-            name.textContent = `${key}:`;
-            kind.textContent = Array.isArray(value) ? `Array(${value.length})` : `{${Object.keys(value).length} properties}`;
-            summary.append(name, kind);
-            children.className = "message-json-children";
-            for (const [childKey, child] of Object.entries(value)) {
-                children.append(this.node(childKey, child, [...path, childKey], expanded, changed));
-            }
-            if (expanded || changed) detail.addEventListener("toggle", () => {
-                if (detail.open) expanded?.add(id);
-                else expanded?.delete(id);
-                changed?.();
-            });
-            detail.append(summary, children);
-            return detail;
+            return this.branch(key, value, path, expanded ?? new Set(), changed);
         }
 
         const line = document.createElement("div");

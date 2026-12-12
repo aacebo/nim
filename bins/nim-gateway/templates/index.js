@@ -127,8 +127,7 @@ socket.addEventListener("message", (event) => {
         const subject = typeof signal.subject === "string" ? signal.subject : "Event";
         const parts = subject.split(".").filter(Boolean);
         if (parts[0] === "nim") parts.shift();
-        const events = window.Alpine?.store?.("nim")?.events ?? devEvents;
-        events.unshift({
+        devEvents.unshift({
             key: nextDevEvent++,
             date: new Date().toISOString(),
             time: new Date().toLocaleTimeString(),
@@ -136,7 +135,8 @@ socket.addEventListener("message", (event) => {
             label: parts.map((part) => part.replaceAll("_", " ")).join(" / ") || "Event",
             content: signal.content ?? null,
         });
-        if (events.length > 100) events.pop();
+        if (devEvents.length > 1000) devEvents.pop();
+        document.dispatchEvent(new Event("nim-dev-events"));
         if (!signal.subject?.startsWith("nim.memory.")) return;
         if (!document.querySelector("nim-memory")?.controller) {
             pendingMemorySignals.push(signal);
@@ -254,7 +254,6 @@ function loadView(name, path = name) {
 }
 
 document.addEventListener("alpine:init", () => {
-    Alpine.store("nim", { events: devEvents });
     Alpine.data("nimApp", () => ({
         hud: "idle",
         memoryDisabled: true,

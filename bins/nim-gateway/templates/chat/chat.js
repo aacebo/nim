@@ -16,6 +16,13 @@ customElements.define("nim-chat", class extends HTMLElement {
         const chatDrawerToggle = host.querySelector("#chat-drawer-toggle");
         const chatDrawerScrim = host.querySelector("#chat-drawer-scrim");
         const chatHistory = host.querySelector("#chat-history");
+        let chatList = [];
+        let chatListFrame;
+        const chatListRows = new Map();
+        const chatListTop = document.createElement("li");
+        const chatListBottom = document.createElement("li");
+        chatListTop.setAttribute("aria-hidden", "true");
+        chatListBottom.setAttribute("aria-hidden", "true");
         const chatNew = host.querySelector("#chat-new");
         const pendingAttachments = [];
         const pendingArtifactEvents = new Map();
@@ -86,6 +93,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             clearTimeout(chatErrorTimer);
             cancelAnimationFrame(orbCenterFrame);
             cancelAnimationFrame(streamFrame);
+            cancelAnimationFrame(chatListFrame);
             orbResizeObserver.disconnect();
             for (const attachment of pendingAttachments) {
                 attachment.controller?.abort();
@@ -133,6 +141,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             chatDrawer.inert = !open;
             chatDrawerToggle.setAttribute("aria-expanded", String(open));
             chatDrawerToggle.setAttribute("aria-label", open ? "Close chat history" : "Open chat history");
+            if (open && !chatListFrame) chatListFrame = requestAnimationFrame(renderChatList);
             if (save) saveDrawerPreference(open);
         }
 
@@ -169,30 +178,55 @@ customElements.define("nim-chat", class extends HTMLElement {
         }
 
         function updateActiveChatPreview(message) {
+            const chat = chatList.find((item) => item.id === chatId);
+            if (chat) chat.last_message = { content: message.content };
             const link = chatHistory.querySelector('a[aria-current="page"]');
             if (link) link.textContent = messageLabel(message.content);
         }
 
-        function renderChatList(chats, append = false) {
-            const rows = chats.map((chat) => {
-                const item = document.createElement("li");
-                const link = document.createElement("a");
+        function renderChatList() {
+            chatListFrame = 0;
+            const rowHeight = 38;
+            const start = Math.max(0, Math.floor(chatHistory.scrollTop / rowHeight) - 5);
+            const end = Math.min(chatList.length, start + Math.ceil(chatHistory.clientHeight / rowHeight) + 10);
+            chatListTop.style.height = `${start * rowHeight}px`;
+            chatListBottom.style.height = `${(chatList.length - end) * rowHeight}px`;
+            const nextRows = new Map();
+            const rows = chatList.slice(start, end).map((chat) => {
+                const item = chatListRows.get(chat.id) || document.createElement("li");
+                const link = item.firstElementChild || document.createElement("a");
                 link.href = `/web/chat/${encodeURIComponent(chat.id)}`;
-                link.textContent = chatLabel(chat);
+                const label = chatLabel(chat);
+                if (link.textContent !== label) link.textContent = label;
                 if (chat.id === chatId) link.setAttribute("aria-current", "page");
-                item.append(link);
+                else link.removeAttribute("aria-current");
+                if (!link.parentElement) item.append(link);
+                nextRows.set(chat.id, item);
                 return item;
             });
-            if (append) chatHistory.append(...rows);
-            else chatHistory.replaceChildren(...rows);
+            const children = [chatListTop, ...rows, chatListBottom];
+            for (let index = 0; index < children.length; index++) {
+                if (chatHistory.children[index] !== children[index]) chatHistory.insertBefore(children[index], chatHistory.children[index] || null);
+            }
+            for (const child of [...chatHistory.children]) if (!children.includes(child)) child.remove();
+            chatListRows.clear();
+            for (const [id, row] of nextRows) chatListRows.set(id, row);
         }
+
+        chatHistory.addEventListener("scroll", () => {
+            if (!chatListFrame) chatListFrame = requestAnimationFrame(renderChatList);
+        }, { signal });
+        window.addEventListener("resize", () => {
+            if (!chatListFrame) chatListFrame = requestAnimationFrame(renderChatList);
+        }, { signal });
 
         async function loadChatList() {
             const query = new URLSearchParams({ limit: "50" });
             const response = await fetch(`/chats?${query}`, { cache: "no-store" });
             if (!response.ok) return;
             const page = await response.json();
-            renderChatList(page.data);
+            chatList = page.data;
+            renderChatList();
         }
 
         chatDrawerToggle.addEventListener("click", () => setDrawerOpen(!actionView.classList.contains("drawer-open")), { signal });
@@ -217,7 +251,11 @@ customElements.define("nim-chat", class extends HTMLElement {
 
             actionView?.style.setProperty("--chat-composer-height", `${Math.ceil(actionPanel.getBoundingClientRect().height)}px`);
 
-            if (atBottom) scroll.scrollTop = scroll.scrollHeight - scroll.clientHeight;
+            if (atBottom) {
+                const transcript = host.querySelector("nim-chat-transcript");
+                transcript.scrollToBottom = true;
+                transcript.scheduleScroll();
+            }
         }
 
         const composerObserver = new ResizeObserver(updateTranscriptInset);

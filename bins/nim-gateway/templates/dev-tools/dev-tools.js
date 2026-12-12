@@ -1,16 +1,16 @@
 customElements.define("nim-dev-tools", class extends HTMLElement {
-    renderEventDetails(container, value) {
+    renderEventDetails(container, value, expanded) {
         const entries = value !== null && typeof value === "object"
             ? Object.entries(value)
             : [["content", value]];
         if (entries.length) {
-            this.appendFields(container, entries);
+            this.appendFields(container, entries, expanded, []);
         } else {
             container.textContent = Array.isArray(value) ? "Empty array" : "Empty object";
         }
     }
 
-    appendFields(parent, entries) {
+    appendFields(parent, entries, expanded, path) {
         for (const [key, child] of entries) {
             const isContainer = child !== null && typeof child === "object";
             const row = document.createElement(isContainer ? "details" : "div");
@@ -23,14 +23,26 @@ customElements.define("nim-dev-tools", class extends HTMLElement {
             const display = document.createElement("span");
             display.className = "dev-tree-value";
             if (isContainer) {
+                const childPath = [...path, key];
+                const id = JSON.stringify(childPath);
                 const entries = Object.entries(child);
                 display.textContent = Array.isArray(child) ? `Array (${entries.length})` : `Object (${entries.length})`;
                 line.append(label, display);
                 row.append(line);
                 const children = document.createElement("div");
                 children.className = "dev-tree-children";
-                this.appendFields(children, entries);
                 row.append(children);
+                row.open = expanded.has(id);
+                if (row.open) this.appendFields(children, entries, expanded, childPath);
+                row.addEventListener("toggle", () => {
+                    if (row.open) {
+                        expanded.add(id);
+                        if (!children.hasChildNodes()) this.appendFields(children, entries, expanded, childPath);
+                    } else {
+                        expanded.delete(id);
+                        children.replaceChildren();
+                    }
+                });
             } else {
                 display.textContent = child === null ? "null" : String(child).replaceAll("\n", "\\n").replaceAll("\r", "\\r");
                 line.append(label, display);
@@ -48,6 +60,116 @@ customElements.define("nim-dev-tools", class extends HTMLElement {
         const header = this.querySelector(".dev-widget-header");
         const resize = this.querySelector(".dev-widget-resize");
         const maximize = this.querySelector("#dev-tools-maximize");
+        const list = this.querySelector("#dev-tools-events");
+        const count = this.querySelector(".dev-widget-count");
+        const heights = new Map();
+        const rows = new Map();
+        const expanded = new Map();
+        const top = document.createElement("li");
+        const bottom = document.createElement("li");
+        const empty = document.createElement("li");
+        top.setAttribute("aria-hidden", "true");
+        bottom.setAttribute("aria-hidden", "true");
+        empty.className = "dev-event-empty";
+        empty.innerHTML = '<span class="dev-empty-mark" aria-hidden="true">›</span>Waiting for events<span class="dev-empty-cursor" aria-hidden="true">_</span>';
+        let frame = 0;
+        let previousKeys = [];
+        const height = (key) => heights.get(key) ?? 31;
+        const render = () => {
+            frame = 0;
+            const keys = devEvents.map((item) => item.key);
+            const listTop = list.getBoundingClientRect().top;
+            const first = [...list.querySelectorAll(".dev-event")].find((row) => row.getBoundingClientRect().bottom > listTop);
+            const anchor = list.scrollTop > 2 && first ? Number(first.dataset.eventKey) : null;
+
+            if (anchor !== null && previousKeys.length && previousKeys[0] !== keys[0]) {
+                const oldIndex = previousKeys.indexOf(anchor);
+                const newIndex = keys.indexOf(anchor);
+                if (oldIndex >= 0 && newIndex >= 0) {
+                    const oldOffset = previousKeys.slice(0, oldIndex).reduce((sum, key) => sum + height(key), 0);
+                    const newOffset = keys.slice(0, newIndex).reduce((sum, key) => sum + height(key), 0);
+                    list.scrollTop += newOffset - oldOffset;
+                }
+            }
+
+            previousKeys = keys;
+            count.textContent = `${keys.length} captured`;
+            let start = 0;
+            let offset = 0;
+            while (start < keys.length && offset + height(keys[start]) < list.scrollTop) offset += height(keys[start++]);
+            start = Math.max(0, start - 5);
+            const end = Math.min(keys.length, start + 50);
+            const visible = devEvents.slice(start, end);
+            const nextRows = new Map();
+
+            for (const item of visible) {
+                let row = rows.get(item.key);
+
+                if (!row) {
+                    row = document.createElement("li");
+                    row.className = "dev-event";
+                    row.dataset.eventKey = item.key;
+                    const details = document.createElement("details");
+                    const summary = document.createElement("summary");
+                    const chevron = document.createElement("span");
+                    const name = document.createElement("span");
+                    const time = document.createElement("time");
+                    const content = document.createElement("div");
+                    const tree = document.createElement("div");
+                    summary.className = "dev-event-row";
+                    chevron.className = "dev-event-chevron";
+                    chevron.setAttribute("aria-hidden", "true");
+                    chevron.textContent = "›";
+                    name.className = "dev-event-name";
+                    name.textContent = item.label;
+                    name.title = item.subject;
+                    time.dateTime = item.date;
+                    time.textContent = item.time;
+                    summary.append(chevron, name, time);
+                    content.className = "dev-event-details";
+                    tree.className = "dev-event-tree";
+                    content.append(tree);
+                    details.append(summary, content);
+                    row.append(details);
+                    if (!expanded.has(item.key)) expanded.set(item.key, { open: false, paths: new Set() });
+                    const state = expanded.get(item.key);
+                    details.open = state.open;
+                    if (details.open) this.renderEventDetails(tree, item.content, state.paths);
+                    details.addEventListener("toggle", () => {
+                        state.open = details.open;
+                        if (details.open && !tree.hasChildNodes()) this.renderEventDetails(tree, item.content, state.paths);
+                        else if (!details.open) tree.replaceChildren();
+                        schedule();
+                    });
+                }
+
+                nextRows.set(item.key, row);
+            }
+
+            top.style.height = `${keys.slice(0, start).reduce((sum, key) => sum + height(key), 0)}px`;
+            bottom.style.height = `${keys.slice(end).reduce((sum, key) => sum + height(key), 0)}px`;
+            const children = keys.length ? [top, ...nextRows.values(), bottom] : [empty];
+            for (let index = 0; index < children.length; index++) {
+                if (list.children[index] !== children[index]) list.insertBefore(children[index], list.children[index] || null);
+            }
+            for (const child of [...list.children]) if (!children.includes(child)) child.remove();
+            rows.clear();
+            let resized = false;
+            for (const [key, row] of nextRows) {
+                rows.set(key, row);
+                const measured = row.getBoundingClientRect().height;
+                if (measured && heights.get(key) !== measured) {
+                    heights.set(key, measured);
+                    resized = true;
+                }
+            }
+            for (const key of expanded.keys()) if (!keys.includes(key)) expanded.delete(key);
+            for (const key of heights.keys()) if (!keys.includes(key)) heights.delete(key);
+            if (resized) schedule();
+        };
+        const schedule = () => {
+            if (!frame) frame = requestAnimationFrame(render);
+        };
         let restoredBounds;
         const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
         const fit = () => {
@@ -81,7 +203,11 @@ customElements.define("nim-dev-tools", class extends HTMLElement {
             }
         }, { signal: this.listeners.signal });
 
-        dialog.addEventListener("dev-tools-open", fit, { signal: this.listeners.signal });
+        dialog.addEventListener("dev-tools-open", () => { fit(); schedule(); }, { signal: this.listeners.signal });
+        list.addEventListener("scroll", schedule, { signal: this.listeners.signal });
+        document.addEventListener("nim-dev-events", schedule, { signal: this.listeners.signal });
+        this.listeners.signal.addEventListener("abort", () => cancelAnimationFrame(frame), { once: true });
+        schedule();
         window.addEventListener("resize", fit, { signal: this.listeners.signal });
 
         for (const [handle, resizing] of [[header, false], [resize, true]]) {
@@ -126,16 +252,6 @@ customElements.define("nim-dev-tools", class extends HTMLElement {
             dialog.style.height = `${clamp(rect.height + delta[1], Math.min(160, window.innerHeight - rect.top - 8), window.innerHeight - rect.top - 8)}px`;
         }, { signal: this.listeners.signal });
 
-        this.querySelector("#dev-tools-events").addEventListener("toggle", (event) => {
-            const details = event.target;
-            if (!details.open || !details.matches(".dev-event > details")) return;
-            const tree = details.querySelector(".dev-event-tree");
-            if (!tree || tree.dataset.rendered) return;
-            const item = Alpine.$data(details).item;
-            if (!item) return;
-            this.renderEventDetails(tree, item.content);
-            tree.dataset.rendered = "true";
-        }, { capture: true, signal: this.listeners.signal });
     }
 
     disconnectedCallback() {

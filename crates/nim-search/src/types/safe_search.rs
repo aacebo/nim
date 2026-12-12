@@ -1,4 +1,4 @@
-#[derive(Debug, Default, Copy, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(try_from = "u8", into = "u8")]
 #[schemars(extend("enum" = [0, 1, 2]))]
 pub enum SafeSearch {

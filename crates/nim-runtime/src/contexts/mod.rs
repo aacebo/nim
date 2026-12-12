@@ -68,12 +68,16 @@ impl Context {
 impl nim_search::Search for Context {
     fn search<'a>(
         &'a self,
-        q: nim_search::Query,
+        mut q: nim_search::Query,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<nim_search::QueryResponse>> + Send + 'a>> {
         Box::pin(async move {
             let Some(client) = &self.search else {
                 return Err(nim_error::Diagnostic::message("search client not configured in runtime"));
             };
+
+            if !q.categories.contains(&nim_search::Category::General) {
+                q.categories.push(nim_search::Category::General);
+            }
 
             client.search(q).await
         })

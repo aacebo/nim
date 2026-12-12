@@ -77,6 +77,7 @@ customElements.define("nim-orb", class extends HTMLElement {
         let activity = 0;
         let displayedColors;
         let displayedSparkles;
+        let loaderColor;
         let emotionFrom;
         let sparkleFrom;
         let emotionStarted;
@@ -212,6 +213,17 @@ customElements.define("nim-orb", class extends HTMLElement {
             if (transition >= 1) {
                 emotionFrom = undefined;
                 sparkleFrom = undefined;
+            }
+
+            if (scene && isChat()) {
+                const midpoint = Math.floor(displayedColors.length / 2);
+                const color = `rgb(${displayedColors[midpoint].map((value, index) =>
+                    Math.round(value * 0.6 + displayedSparkles[midpoint][index] * 0.4)).join(" ")})`;
+
+                if (color !== loaderColor) {
+                    scene.style.setProperty("--orb-loader-color", color);
+                    loaderColor = color;
+                }
             }
 
             if (emotions.length && scene) {

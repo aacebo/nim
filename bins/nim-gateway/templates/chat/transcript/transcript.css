@@ -244,6 +244,10 @@ nim-chat-transcript {
 .chat-message-metadata dt { color: #8da9ba; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
 .chat-message-metadata dd { margin: 0; color: #e1edf4; font-family: ui-sans-serif, system-ui, sans-serif; font-size: 14px; }
 .chat-activity { padding: 10px 0; }
+.chat-generation-loader { display: flex; width: fit-content; align-items: center; margin-left: 24px; }
+.chat-generation-grid { display: grid; grid-template-columns: repeat(13, 6px); gap: 3px; -webkit-mask-image: radial-gradient(circle farthest-side at center, #000 25%, transparent 100%); mask-image: radial-gradient(circle farthest-side at center, #000 25%, transparent 100%); }
+.chat-generation-grid span { width: 6px; height: 6px; border-radius: 50%; background: var(--orb-loader-color, rgb(44 105 190)); opacity: 0.3; animation: chat-generation-wave 2.2s ease-in-out infinite; animation-delay: calc(var(--phase) * -110ms); }
+@keyframes chat-generation-wave { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
 .chat-message-text {
     overflow-wrap: anywhere;
     font-size: 14px;
@@ -353,6 +357,10 @@ nim-chat-transcript {
 .chat-thinking-section > .chat-activity-commentary { max-height: 160px; overflow: hidden; }
 .chat-thinking-section.is-overflowing > .chat-activity-commentary:not(.is-expanded) { -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent 100%); mask-image: linear-gradient(to bottom, #000 45%, transparent 100%); }
 .chat-thinking-section > .chat-activity-commentary.is-expanded { max-height: none; }
+.chat-stream-add { animation: chat-stream-add 200ms ease-out both; }
+.chat-stream-thinking { background: linear-gradient(90deg, currentColor 25%, #fff 50%, currentColor 75%) 100% 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: chat-stream-shimmer 700ms linear both; }
+@keyframes chat-stream-add { from { color: #4ade80; opacity: 0.55; } to { color: inherit; opacity: 1; } }
+@keyframes chat-stream-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 .chat-thinking-expand { margin-top: 5px; padding: 2px 0; border: 0; background: transparent; color: #a3a3a3; opacity: 0.7; font: inherit; cursor: pointer; transition: opacity 200ms ease, color 200ms ease; }
 .chat-thinking-expand[hidden] { display: none; }
 .chat-thinking-section:hover .chat-thinking-expand, .chat-thinking-expand:focus-visible { color: #ededed; opacity: 1; }
@@ -391,4 +399,7 @@ nim-chat-transcript {
     .chat-thinking-expand { transition: none; }
     .chat-run-activity.is-active .chat-activity-label > span, .chat-response-retrying span { background: none; color: inherit; animation: none; }
     .chat-response-retrying svg { animation: none; }
+    .chat-generation-grid span { animation: none; }
+    .chat-generation-grid span:nth-child(3n + 1) { opacity: 0.9; }
+    .chat-stream-change { animation: none; background: none; -webkit-text-fill-color: inherit; }
 }

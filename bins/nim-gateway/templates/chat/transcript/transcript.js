@@ -250,6 +250,161 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         return DOMPurify.sanitize(marked.parse(content, { gfm: true, renderer }));
     }
 
+    renderStreamingMarkdown(element, source, thinking = false) {
+        const state = element.streamingMarkdown || { source: "", prefix: "", boundary: document.createComment("") };
+        if (state.source === source && element.streamingMarkdown) return;
+
+        const appended = source.length > state.source.length && source.startsWith(state.source);
+        const textNodes = () => {
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
+                acceptNode: (node) => !node.data.trim() && (node.parentNode === element
+                    || ["UL", "OL", "TABLE", "THEAD", "TBODY", "TR", "BLOCKQUOTE"].includes(node.parentElement?.tagName))
+                    ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+            });
+            const nodes = [];
+            let node;
+            while ((node = walker.nextNode())) nodes.push(node);
+            return nodes;
+        };
+        const oldVisibleText = Array.from(textNodes().map((node) => node.data).join(""));
+        const oldText = Array.from(element.textContent);
+        const selection = window.getSelection();
+        let selected = null;
+        if (selection?.rangeCount && element.contains(selection.anchorNode) && element.contains(selection.focusNode)) {
+            const offset = (node, position) => {
+                const range = document.createRange();
+                range.selectNodeContents(element);
+                range.setEnd(node, position);
+                return range.toString().length;
+            };
+            selected = [offset(selection.anchorNode, selection.anchorOffset), offset(selection.focusNode, selection.focusOffset)];
+        }
+
+        let prefix = "";
+        if (!source.includes("[")) {
+            let boundary = source.indexOf("\n\n");
+            while (boundary >= 0) {
+                let end = boundary + 2;
+                while (source[end] === "\n") end++;
+                const paragraph = source.slice(prefix.length, end);
+                if (!paragraph.trim() || /[`*_~<>\\!|]/.test(paragraph)
+                    || paragraph.split("\n").some((line) => /^(?: {4}|\t|\s*(?:#{1,6}\s|[-+>]\s|\d+[.)]\s))/.test(line))) break;
+                prefix = source.slice(0, end);
+                boundary = source.indexOf("\n\n", end);
+            }
+        }
+
+        if (!element.streamingMarkdown || !prefix.startsWith(state.prefix) || !source.startsWith(state.prefix)) {
+            element.replaceChildren(state.boundary);
+            state.prefix = "";
+        }
+
+        if (prefix.length > state.prefix.length) {
+            const template = document.createElement("template");
+            template.innerHTML = this.renderMarkdown(prefix.slice(state.prefix.length));
+            element.insertBefore(template.content, state.boundary);
+            state.prefix = prefix;
+        }
+
+        const template = document.createElement("template");
+        template.innerHTML = this.renderMarkdown(source.slice(state.prefix.length));
+        const previous = [];
+        for (let child = state.boundary.nextSibling; child; child = child.nextSibling) previous.push(child);
+        const children = [...template.content.childNodes].map((child, index) => {
+            const old = previous[index];
+            if (!old) return child;
+            if (old.isEqualNode(child)) return old;
+            if (old.nodeType === Node.ELEMENT_NODE && old.tagName === "P" && child.nodeType === Node.ELEMENT_NODE
+                && child.tagName === "P" && child.childNodes.length === 1 && child.firstChild.nodeType === Node.TEXT_NODE
+                && [...old.childNodes].every((node) => node.nodeType === Node.TEXT_NODE
+                    || node.nodeType === Node.ELEMENT_NODE && node.classList.contains("chat-stream-change") && node.children.length === 0)
+                && child.textContent.startsWith(old.textContent)) {
+                old.append(document.createTextNode(child.textContent.slice(old.textContent.length)));
+                return old;
+            }
+            if (old.nodeType !== Node.ELEMENT_NODE || !old.querySelector(".chat-stream-change")) return child;
+            const copy = old.cloneNode(true);
+            copy.querySelectorAll(".chat-stream-change").forEach((node) => node.replaceWith(...node.childNodes));
+            copy.normalize();
+            child.normalize();
+            return copy.isEqualNode(child) ? old : child;
+        });
+        let next = state.boundary.nextSibling;
+        for (const child of children) {
+            if (child !== next) element.insertBefore(child, next);
+            next = child.nextSibling;
+        }
+        for (const child of previous) if (!children.includes(child)) child.remove();
+
+        const newText = Array.from(element.textContent);
+        let visibleStart = 0;
+        let visibleEnd = 0;
+        while (visibleStart < oldText.length && visibleStart < newText.length && oldText[visibleStart] === newText[visibleStart]) visibleStart++;
+        while (visibleEnd < oldText.length - visibleStart && visibleEnd < newText.length - visibleStart
+            && oldText[oldText.length - visibleEnd - 1] === newText[newText.length - visibleEnd - 1]) visibleEnd++;
+        const visibleNodes = textNodes();
+        const newVisibleText = Array.from(visibleNodes.map((node) => node.data).join(""));
+        if (appended && newVisibleText.length > oldVisibleText.length
+            && oldVisibleText.every((character, index) => character === newVisibleText[index])
+            && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            const nodes = [];
+            let offset = 0;
+            for (const node of visibleNodes) {
+                const length = Array.from(node.data).length;
+                nodes.push({ node, start: offset, end: offset + length });
+                offset += length;
+            }
+
+            const from = oldVisibleText.length;
+            const to = newVisibleText.length;
+            for (const item of nodes.reverse()) {
+                const first = Math.max(from, item.start);
+                const last = Math.min(to, item.end);
+                if (first >= last || !item.node.parentNode) continue;
+                const chars = Array.from(item.node.data);
+                const endIndex = chars.slice(0, last - item.start).join("").length;
+                const startIndex = chars.slice(0, first - item.start).join("").length;
+                item.node.splitText(endIndex);
+                const changed = item.node.splitText(startIndex);
+                const span = document.createElement("span");
+                span.className = `chat-stream-change chat-stream-${thinking ? "thinking" : "add"}`;
+                changed.replaceWith(span);
+                span.append(changed);
+                span.addEventListener("animationend", () => span.replaceWith(...span.childNodes), { once: true });
+            }
+        }
+
+        for (const link of element.querySelectorAll("a")) {
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+        }
+
+        if (selected) {
+            const begin = oldText.slice(0, visibleStart).join("").length;
+            const oldEnd = oldText.slice(0, oldText.length - visibleEnd).join("").length;
+            const newEnd = newText.slice(0, newText.length - visibleEnd).join("").length;
+            const low = Math.min(...selected);
+            const high = Math.max(...selected);
+            if (high <= begin || low >= oldEnd) {
+                const positions = selected.map((value) => value >= oldEnd ? value + newEnd - oldEnd : value);
+                const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+                const points = [];
+                let node;
+                let offset = 0;
+                while ((node = walker.nextNode())) {
+                    for (let index = 0; index < positions.length; index++) {
+                        if (!points[index] && positions[index] <= offset + node.length) points[index] = [node, positions[index] - offset];
+                    }
+                    offset += node.length;
+                }
+                if (points[0] && points[1]) selection.setBaseAndExtent(...points[0], ...points[1]);
+            }
+        }
+
+        state.source = source;
+        element.streamingMarkdown = state;
+    }
+
     messageArtifacts(artifacts) {
         return Array.isArray(artifacts) ? artifacts : [];
     }
@@ -510,15 +665,16 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             for (const call of step?.tool_calls || []) calls.set(call.id, call);
         }
 
-        const appendThinking = (text) => {
-            text = text?.replace(/<\/?(?:think|tool_response)>/g, "").trim();
-            if (!text || seenThinking.has(text)) return;
+        const appendThinking = (text, streaming = false) => {
             const id = `${key}:${seenThinking.size}`;
+            text = text?.replace(/<\/?(?:think|tool_response)>/g, "").trim() || "";
+            if ((!text && !(streaming && previousThinking.has(id))) || seenThinking.has(text)) return;
             seenThinking.add(text);
             const reasoning = document.createElement("div");
             reasoning.className = "chat-thinking-section";
             reasoning.dataset.thinkingId = id;
             reasoning.thinkingText = text;
+            reasoning.streamingThinking = streaming;
             if (previousThinking.get(id)?.thinkingText === text) {
                 list.append(reasoning);
                 return;
@@ -529,7 +685,9 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             const expanded = this.expandedThinkingSections.has(id);
             content.id = `chat-thinking-${encodeURIComponent(id)}`;
             content.className = "chat-activity-commentary chat-message-text";
-            content.innerHTML = this.renderMarkdown(text.replaceAll("<", "&lt;"));
+            if (streaming && previousThinking.has(id)) content.streamingSource = text.replaceAll("<", "&lt;");
+            else if (streaming) this.renderStreamingMarkdown(content, text.replaceAll("<", "&lt;"), true);
+            else content.innerHTML = this.renderMarkdown(text.replaceAll("<", "&lt;"));
             content.classList.toggle("is-expanded", expanded);
             button.type = "button";
             button.className = "chat-thinking-expand";
@@ -737,7 +895,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
 
         if (rounds) {
             for (const round of rounds) {
-                appendThinking(round.thinking);
+                appendThinking(round.thinking, true);
 
                 for (const call of round.calls || []) {
                     calls.set(call.id, call);
@@ -766,7 +924,8 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 if (previousThinking.thinkingText !== node.thinkingText) {
                     const content = previousThinking.querySelector(".chat-activity-commentary");
                     const newContent = node.querySelector(".chat-activity-commentary");
-                    content.replaceChildren(...newContent.childNodes);
+                    if (node.streamingThinking) this.renderStreamingMarkdown(content, newContent.streamingSource, true);
+                    else content.replaceChildren(...newContent.childNodes);
                     previousThinking.thinkingText = node.thinkingText;
                     this.queueToolMeasurement(previousThinking);
                 }
@@ -865,10 +1024,30 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         return container;
     }
 
+    generationLoader() {
+        const loader = document.createElement("div");
+        const grid = document.createElement("div");
+        loader.className = "chat-generation-loader";
+        loader.setAttribute("role", "status");
+        loader.setAttribute("aria-label", "Generating");
+        grid.className = "chat-generation-grid";
+        grid.setAttribute("aria-hidden", "true");
+
+        for (let index = 0; index < 117; index++) {
+            const dot = document.createElement("span");
+            dot.style.setProperty("--phase", index % 13 + Math.floor(index / 13) * 0.55);
+            grid.append(dot);
+        }
+
+        loader.append(grid);
+        return loader;
+    }
+
     activityRow(activity) {
         const row = document.createElement("li");
         row.className = "chat-activity";
-        row.append(this.activityView(activity.messageId, activity));
+        row.append(activity?.active ? this.generationLoader() : this.activityView(activity.messageId, activity));
+
         return row;
     }
 
@@ -957,6 +1136,15 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 const newActivity = row.querySelector(".chat-run-activity");
                 const oldDetails = oldActivity?.querySelector(":scope > details");
                 const newDetails = newActivity?.querySelector(":scope > details");
+                const oldBubble = previous.row.querySelector(".chat-message-body > .chat-message-bubble");
+                const newBubble = row.querySelector(".chat-message-body > .chat-message-bubble");
+                const oldText = oldBubble?.querySelector(":scope > .chat-message-text");
+                const newText = newBubble?.querySelector(":scope > .chat-message-text");
+                const oldLoader = previous.row.querySelector(".chat-message-body > .chat-generation-loader");
+                const newLoader = row.querySelector(".chat-message-body > .chat-generation-loader");
+                const reuseBubble = oldText && newText?.streamingSource !== undefined;
+
+                if (reuseBubble) this.renderStreamingMarkdown(oldText, newText.streamingSource);
 
                 if (oldDetails && newDetails && oldDetails.dataset.activityId === newDetails.dataset.activityId) {
                     const oldPanel = oldDetails.querySelector(":scope > .chat-activity-panel");
@@ -977,7 +1165,8 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                     else if (oldLatest) oldLatest.remove();
                     else if (newLatest) oldActivity.append(newLatest);
 
-                    const children = [...newBody.children].map((child) => child === newActivity ? oldActivity : child);
+                    const children = [...newBody.children].map((child) => child === newActivity ? oldActivity
+                        : child === newBubble && reuseBubble ? oldBubble : child === newLoader && oldLoader ? oldLoader : child);
                     for (let index = 0; index < children.length; index++) {
                         if (oldBody.children[index] !== children[index]) oldBody.insertBefore(children[index], oldBody.children[index] || null);
                     }
@@ -987,6 +1176,9 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
 
                     oldBody.className = newBody.className;
                     row = previous.row;
+                } else {
+                    if (reuseBubble) newBubble.replaceWith(oldBubble);
+                    if (oldLoader && newLoader) newLoader.replaceWith(oldLoader);
                 }
             }
 
@@ -1060,9 +1252,10 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             const actions = document.createElement("div");
             const messageContent = message.content?.content;
             const content = this.messageText(messageContent);
+            const streaming = Array.isArray(message.stream_rounds);
             let rendered = this.renderedMessages.get(message);
             if (!rendered) {
-                rendered = { content: content ? this.renderMarkdown(content) : "" };
+                rendered = { content: content && !streaming ? this.renderMarkdown(content) : "" };
                 this.renderedMessages.set(message, rendered);
             }
             const isUser = message.content?.role === "user";
@@ -1118,10 +1311,13 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             const hasWidgets = parts.some((part) => part?.type === "widget");
             let pending = "";
             const appendText = () => {
-                if (!pending.trim()) return;
+                if (!pending.trim() && !(streaming && previous?.row.querySelector(".chat-message-bubble > .chat-message-text"))) return;
                 const text = document.createElement("div");
                 text.className = "chat-message-text";
-                text.innerHTML = hasWidgets ? this.renderMarkdown(pending) : rendered.content;
+                if (streaming && !hasWidgets) {
+                    text.streamingSource = pending;
+                    if (!previous?.row.querySelector(".chat-message-bubble > .chat-message-text")) this.renderStreamingMarkdown(text, pending);
+                } else text.innerHTML = hasWidgets ? this.renderMarkdown(pending) : rendered.content;
                 for (const link of text.querySelectorAll("a")) {
                     link.target = "_blank";
                     link.rel = "noopener noreferrer";
@@ -1221,6 +1417,8 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 text.textContent = "Response incomplete.";
                 bubble.append(text);
             }
+
+            if (streaming && message.stream_awaiting_body && run?.active) body.append(this.generationLoader());
 
             if (bubble.childNodes.length) {
                 body.append(bubble);

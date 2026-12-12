@@ -521,8 +521,11 @@ customElements.define("nim-chat", class extends HTMLElement {
                     rounds.push({ ...round, number });
                 }
 
-                if (content.length || tool !== null || rounds.some((round) => round.calls?.length)) {
-                    messages.set(id, { ...message, stream_tool: tool, stream_rounds: rounds, content: { ...message.content, content } });
+                if (content.some((part) => part.type === "text" && part.text.trim())) stream.hasBody = true;
+                if (content.length || tool !== null || rounds.some((round) => round.calls?.length)) stream.visible = true;
+                if (stream.visible) {
+                    messages.set(id, { ...message, stream_tool: tool, stream_rounds: rounds, stream_awaiting_body: !stream.hasBody,
+                        content: { ...message.content, content } });
                 }
             }
 
@@ -745,6 +748,14 @@ customElements.define("nim-chat", class extends HTMLElement {
                             text: parts.find((part) => part.type === "text")?.text || "",
                             tool: parts.find((part) => part.type === "tool_call_delta")?.arguments ?? null,
                         });
+                    } else if (message.event?.type === "append") {
+                        const round = stream.rounds.get(message.round) || { thinking: "", text: "", tool: null };
+                        const part = message.event.content;
+                        if (part?.type === "thinking") round.thinking += part.thinking || "";
+                        else if (part?.type === "text") round.text += part.text || "";
+                        else if (part?.type === "tool_call_start") round.tool = "";
+                        else if (part?.type === "tool_call_delta") round.tool = (round.tool || "") + (part.arguments || "");
+                        stream.rounds.set(message.round, round);
                     } else if (message.event?.type === "complete") {
                         const round = stream.rounds.get(message.round) || { thinking: "", text: "", tool: null };
                         round.calls = message.event.response?.body?.tool_calls || [];

@@ -66,6 +66,7 @@ customElements.define("nim-orb", class extends HTMLElement {
         let sparkleColor;
         let frame;
         let previous;
+        let needsRefresh = false;
         let time = 0;
         let particleTime = 0;
         let activeTime = 0;
@@ -359,6 +360,8 @@ customElements.define("nim-orb", class extends HTMLElement {
                 }
             }
 
+            const scale = canvas.width / size;
+            context.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
             color = gradient();
             context.clearRect(-size / 2, -size / 2, size, size);
             drawMesh();
@@ -420,6 +423,11 @@ customElements.define("nim-orb", class extends HTMLElement {
         resize();
         syncMotion();
         trigger.addEventListener("click", startRipple, { signal: listeners.signal });
+        canvas.addEventListener("contextrestored", () => {
+            size = undefined;
+            resize();
+            syncMotion();
+        }, { signal: listeners.signal });
         // Layout changes can resize the canvas without a window resize event.
         const resizeObserver = new ResizeObserver(resize);
         resizeObserver.observe(canvas);
@@ -451,7 +459,21 @@ customElements.define("nim-orb", class extends HTMLElement {
         }
 
         watchPixelRatio();
-        document.addEventListener("visibilitychange", syncMotion, { signal: listeners.signal });
+        function resume() {
+            if (document.hidden) {
+                needsRefresh = true;
+            } else if (needsRefresh) {
+                needsRefresh = false;
+                size = undefined;
+                resize();
+            }
+
+            syncMotion();
+        }
+
+        window.addEventListener("blur", () => { needsRefresh = true; }, { signal: listeners.signal });
+        window.addEventListener("focus", resume, { signal: listeners.signal });
+        document.addEventListener("visibilitychange", resume, { signal: listeners.signal });
         reducedMotion.addEventListener("change", syncMotion, { signal: listeners.signal });
         return () => {
             listeners.abort();

@@ -13,6 +13,7 @@ impl MemoryView {
             .memories()
             .find(nim::state::Page {
                 cursor: None,
+                direction: nim::state::Direction::Desc,
                 limit: 100,
             })
             .await?

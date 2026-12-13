@@ -137,6 +137,7 @@ impl Qwen2Generator {
                 let mut sampler = QwenSampler::new(temperature, top_p);
 
                 let started_at = Instant::now();
+                let mut snapshot_at = started_at - std::time::Duration::from_millis(50);
 
                 for _ in 0..max_tokens {
                     let logits = network.forward(&input, offset)?;
@@ -152,9 +153,12 @@ impl Qwen2Generator {
 
                     tokens.push(token);
 
-                    if let Some(emit) = &mut emit {
+                    if let Some(emit) = &mut emit
+                        && snapshot_at.elapsed() >= std::time::Duration::from_millis(50)
+                    {
                         let text = tokenizer.decode(&tokens, false).map_err(nim_error::Diagnostic::message)?;
                         emit(crate::qwen::snapshot(&text))?;
+                        snapshot_at = Instant::now();
                     }
 
                     history.push(token);
@@ -168,7 +172,13 @@ impl Qwen2Generator {
                     stop_reason = Some(StopReason::TokenLimit);
                 }
 
-                tokenizer.decode(&tokens, false).map_err(nim_error::Diagnostic::message)
+                let text = tokenizer.decode(&tokens, false).map_err(nim_error::Diagnostic::message)?;
+
+                if let Some(emit) = &mut emit {
+                    emit(crate::qwen::snapshot(&text))?;
+                }
+
+                Ok(text)
             })();
 
             network.clear_kv_cache();
@@ -241,6 +251,8 @@ impl nim_ai::StreamComplete for Qwen2Generator {
         tokio::task::spawn_blocking(move || {
             let mut last = Instant::now() - std::time::Duration::from_millis(50);
             let mut sequence = 0;
+            let mut previous = Vec::new();
+            let mut pending = None;
             let mut emit = |event| {
                 if sender.is_closed() {
                     return Err(nim_error::Diagnostic::message("completion stream closed"));
@@ -249,8 +261,14 @@ impl nim_ai::StreamComplete for Qwen2Generator {
                 if matches!(event, nim_chat::ChatMessageContentEvent::Replace { .. })
                     && last.elapsed() < std::time::Duration::from_millis(50)
                 {
+                    pending = Some(event);
                     return Ok(());
                 }
+
+                pending = None;
+                let Some(event) = crate::qwen::incremental(&mut previous, event) else {
+                    return Ok(());
+                };
 
                 last = Instant::now();
                 sequence += 1;
@@ -269,6 +287,19 @@ impl nim_ai::StreamComplete for Qwen2Generator {
 
                 self.one(&model, chat, Some(&mut emit))
             });
+
+            drop(emit);
+
+            if result.is_ok()
+                && let Some(event) = pending.take()
+                && let Some(event) = crate::qwen::incremental(&mut previous, event)
+            {
+                sequence += 1;
+                let _ = sender.blocking_send(Ok(nim_chat::ChatMessageEvent {
+                    sequence,
+                    content: event,
+                }));
+            }
 
             let event = result.map(|response| nim_chat::ChatMessageEvent {
                 sequence: sequence + 1,

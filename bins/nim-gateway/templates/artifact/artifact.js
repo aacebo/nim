@@ -105,6 +105,10 @@ customElements.define("nim-artifact", class extends HTMLElement {
         this.tasks = JSON.parse(template.dataset.tasks || "[]");
         this.append(template.content.cloneNode(true));
         this.dialog = this.querySelector("dialog");
+        const body = this.querySelector(".message-view-body");
+        body.addEventListener("scroll", (event) => {
+            this.dialog.classList.toggle("is-scrolled", body.scrollTop > 0 || event.target.scrollTop > 0);
+        }, true);
         this.querySelector("[data-close]").onclick = () => this.dialog.close();
         this.querySelectorAll("[data-tab]").forEach((button) => { button.onclick = () => this.render(button.dataset.tab); });
     }
@@ -133,6 +137,9 @@ customElements.define("nim-artifact", class extends HTMLElement {
         this.generation = (this.generation ?? 0) + 1;
         if (tab !== "content") this.clearContent();
         const body = this.querySelector(".message-view-body");
+        this.dialog.classList.remove("is-scrolled");
+        body.scrollTop = 0;
+        body.querySelectorAll(".message-task-row").forEach((row) => row.disposeTaskEvents?.());
         body.classList.toggle("is-content", tab === "content");
         body.classList.toggle("is-json", tab === "json");
         this.querySelectorAll("[data-tab]").forEach((button) => {
@@ -218,36 +225,8 @@ customElements.define("nim-artifact", class extends HTMLElement {
             list.append(empty);
         }
 
-        for (const { task, events } of this.tasks) {
-            const group = document.createElement("details");
-            const groupHeader = document.createElement("summary");
-            const taskName = document.createElement("span");
-            const count = document.createElement("span");
-            const groupChevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-            const eventList = document.createElement("div");
-            group.className = "message-task-row";
-            taskName.className = "message-task-name";
-            taskName.textContent = task.name;
-            count.className = "message-task-status";
-            count.textContent = `${events.length} ${events.length === 1 ? "event" : "events"}`;
-            groupChevron.classList.add("message-task-chevron");
-            groupChevron.setAttribute("viewBox", "0 0 24 24");
-            groupChevron.setAttribute("aria-hidden", "true");
-            groupChevron.innerHTML = '<path d="m9 6 6 6-6 6"></path>';
-            groupHeader.append(taskName, count, groupChevron);
-            eventList.className = "message-task-events";
-
-            if (!events.length) {
-                const empty = document.createElement("p");
-                empty.className = "message-empty";
-                empty.textContent = "No events for this task.";
-                eventList.append(empty);
-            }
-
-            eventList.append(window.nimEventList(events, (value) => this.formatDate(value)));
-
-            group.append(groupHeader, eventList);
-            list.append(group);
+        for (const { task, event_count } of this.tasks) {
+            list.append(window.nimTaskEvents(task, event_count, (value) => this.formatDate(value)));
         }
 
         section.append(list);
@@ -353,6 +332,7 @@ customElements.define("nim-artifact", class extends HTMLElement {
         this.dialog.showModal();
         this.prepareDownload();
         this.dialog.addEventListener("close", () => {
+            this.querySelectorAll(".message-task-row").forEach((row) => row.disposeTaskEvents?.());
             this.generation = (this.generation ?? 0) + 1;
             this.clearContent();
             this.clearDownload();

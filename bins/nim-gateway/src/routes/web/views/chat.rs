@@ -19,6 +19,7 @@ impl ChatView {
                 chat.id,
                 nim::state::Page {
                     cursor: None,
+                    direction: nim::state::Direction::Desc,
                     limit: 100,
                 },
             )

@@ -11,6 +11,7 @@ pub struct Params {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, serde_valid::Validate)]
 pub struct Query {
     pub cursor: Option<nim::state::Cursor>,
+    pub direction: Option<nim::state::Direction>,
 
     #[validate(minimum = 5)]
     #[validate(maximum = 500)]
@@ -32,6 +33,7 @@ pub async fn route(
             params.chat_id,
             nim::state::Page {
                 cursor: query.cursor,
+                direction: query.direction.unwrap_or_default(),
                 limit: query.limit,
             },
         )

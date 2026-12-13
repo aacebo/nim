@@ -22,7 +22,7 @@ pub struct TaskPartial {
     #[serde(flatten)]
     pub status: TaskStatus,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub events: Vec<TaskEvent>,
+    pub events: Vec<TaskEventEntry>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
@@ -32,15 +32,6 @@ impl TryFrom<serde_json::Value> for TaskPartial {
 
     fn try_from(value: serde_json::Value) -> Result<Self, Self::Error> {
         #[derive(serde::Deserialize)]
-        struct EventData {
-            id: uuid::Uuid,
-            task_id: uuid::Uuid,
-            name: String,
-            content: TaskContent,
-            created_at: chrono::DateTime<chrono::Utc>,
-        }
-
-        #[derive(serde::Deserialize)]
         struct Data {
             id: uuid::Uuid,
             name: String,
@@ -48,7 +39,7 @@ impl TryFrom<serde_json::Value> for TaskPartial {
             status: TaskStatus,
             external_id: Option<String>,
             #[serde(default)]
-            events: Vec<EventData>,
+            events: Vec<TaskEventEntry>,
             created_at: chrono::DateTime<chrono::Utc>,
             updated_at: chrono::DateTime<chrono::Utc>,
         }
@@ -61,17 +52,7 @@ impl TryFrom<serde_json::Value> for TaskPartial {
             source: value.source,
             status: value.status,
             external_id: value.external_id,
-            events: value
-                .events
-                .into_iter()
-                .map(|event| TaskEvent {
-                    id: event.id.into(),
-                    task_id: event.task_id.into(),
-                    name: event.name,
-                    content: event.content,
-                    created_at: event.created_at,
-                })
-                .collect(),
+            events: value.events,
             created_at: value.created_at,
             updated_at: value.updated_at,
         })
@@ -193,6 +174,23 @@ pub struct TaskEvent {
     pub name: String,
     pub content: TaskContent,
     pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum TaskEventEntry {
+    Event {
+        id: TaskEventId,
+        name: String,
+        created_at: chrono::DateTime<chrono::Utc>,
+    },
+    Group {
+        name: String,
+        first_id: TaskEventId,
+        last_id: TaskEventId,
+        count: i64,
+        created_at: chrono::DateTime<chrono::Utc>,
+    },
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]

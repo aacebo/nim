@@ -168,7 +168,7 @@ customElements.define("nim-dev-tools", class extends HTMLElement {
             if (resized) schedule();
         };
         const schedule = () => {
-            if (!frame) frame = requestAnimationFrame(render);
+            if (dialog.open && !frame) frame = requestAnimationFrame(render);
         };
         let restoredBounds;
         const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
@@ -204,7 +204,19 @@ customElements.define("nim-dev-tools", class extends HTMLElement {
         }, { signal: this.listeners.signal });
 
         dialog.addEventListener("dev-tools-open", () => { fit(); schedule(); }, { signal: this.listeners.signal });
-        list.addEventListener("scroll", schedule, { signal: this.listeners.signal });
+        dialog.addEventListener("close", () => {
+            cancelAnimationFrame(frame);
+            frame = 0;
+            list.replaceChildren();
+            rows.clear();
+            expanded.clear();
+            heights.clear();
+            previousKeys = [];
+        }, { signal: this.listeners.signal });
+        list.addEventListener("scroll", () => {
+            header.classList.toggle("is-scrolled", list.scrollTop > 0);
+            schedule();
+        }, { signal: this.listeners.signal });
         document.addEventListener("nim-dev-events", schedule, { signal: this.listeners.signal });
         this.listeners.signal.addEventListener("abort", () => cancelAnimationFrame(frame), { once: true });
         schedule();

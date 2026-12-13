@@ -40,7 +40,14 @@ pub async fn on_summarization_started(ctx: SignalContext, signal: Signal<Chat>) 
     let messages = ctx
         .services()
         .messages()
-        .find_by_chat_id(chat.id, Page { cursor, limit: 20 })
+        .find_by_chat_id(
+            chat.id,
+            Page {
+                cursor,
+                limit: 20,
+                direction: nim::state::Direction::Desc,
+            },
+        )
         .await?;
     let mut summaries = Vec::new();
 
@@ -123,7 +130,14 @@ async fn evaluate(ctx: &SignalContext, chat: &nim::state::Chat) -> nim::error::R
         let messages = ctx
             .services()
             .messages()
-            .find_by_chat_id(chat.id, Page { cursor, limit: 100 })
+            .find_by_chat_id(
+                chat.id,
+                Page {
+                    cursor,
+                    limit: 100,
+                    direction: nim::state::Direction::Desc,
+                },
+            )
             .await?;
 
         for message in messages.data {

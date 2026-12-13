@@ -14,7 +14,11 @@ impl RootView {
         let page = ctx
             .services()
             .memories()
-            .find(nim::state::Page { cursor: None, limit: 5 })
+            .find(nim::state::Page {
+                cursor: None,
+                limit: 5,
+                direction: nim::state::Direction::Desc,
+            })
             .await?;
         Ok(Self {
             orb: OrbView,

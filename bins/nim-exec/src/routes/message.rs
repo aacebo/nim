@@ -76,6 +76,7 @@ async fn process_response(
         })
         .await?;
 
+    ctx.services().messages().link_task(message.id, task.id, None).await?;
     let started_at = chrono::Utc::now();
     *active_task = Some((task.id, started_at));
     ctx.services()
@@ -400,6 +401,7 @@ async fn process_response(
         extra: [("usage".into(), serde_json::to_value(&usage)?)].into(),
     }
     .into();
+
     tool_history.push(response_content);
     let mut response = None;
 
@@ -411,7 +413,7 @@ async fn process_response(
                     chat_id: message.chat_id,
                     reply_to_id: Some(message.id),
                     content,
-                    context: Default::default(),
+                    context: message.context.clone(),
                     artifacts: Default::default(),
                 })
                 .await?,

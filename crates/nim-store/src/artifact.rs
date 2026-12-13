@@ -87,8 +87,9 @@ impl<'a> ArtifactStorage<'a> {
             ) AS artifact_annotation_partials ON TRUE
             JOIN chats_artifacts ON chats_artifacts.artifact_id = artifacts.id
             WHERE chats_artifacts.chat_id = $1
-            AND ($2::timestamptz IS NULL OR (artifacts.created_at, artifacts.id) > ($2, $3::uuid))
-            ORDER BY artifacts.created_at, artifacts.id
+            AND ($2::timestamptz IS NULL OR ($5 AND (artifacts.created_at, artifacts.id) > ($2, $3::uuid)) OR (NOT $5 AND (artifacts.created_at, artifacts.id) < ($2, $3::uuid)))
+            ORDER BY CASE WHEN $5 THEN artifacts.created_at END ASC, CASE WHEN $5 THEN artifacts.id END ASC,
+                CASE WHEN NOT $5 THEN artifacts.created_at END DESC, CASE WHEN NOT $5 THEN artifacts.id END DESC
             LIMIT $4
             "#,
         )
@@ -96,6 +97,7 @@ impl<'a> ArtifactStorage<'a> {
         .bind(cursor_at)
         .bind(cursor_id)
         .bind(i64::try_from(page.limit).unwrap_or(i64::MAX))
+        .bind(matches!(page.direction, crate::Direction::Asc))
         .fetch_all(self.pool)
         .await?;
 

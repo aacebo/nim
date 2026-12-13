@@ -277,8 +277,7 @@
 #chat-rich-input .tiptap a { color: #9fcaff; text-decoration: underline; }
 .chat-composer-footer,
 .chat-composer-options,
-.chat-composer-send-actions,
-.chat-context {
+.chat-composer-send-actions {
     display: flex;
     align-items: center;
 }
@@ -351,32 +350,6 @@
     min-width: 32px;
     min-height: 32px;
     padding-inline: 6px;
-}
-.chat-context {
-    height: 20px;
-}
-.chat-context-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-}
-.chat-context-track {
-    display: block;
-    width: 42px;
-    height: 6px;
-    overflow: hidden;
-    border-radius: 999px;
-    background: rgb(202 207 214 / 28%);
-}
-.chat-context-progress {
-    display: block;
-    width: 50%;
-    height: 100%;
-    border-radius: inherit;
-    background: #f1f3f5;
 }
 #action-panel #chat-send {
     width: 34px;

@@ -1,3 +1,18 @@
+window.nimCursor = (item) => {
+    const id = /^[a-z_]+_([0-9a-f]{32})$/i.exec(item.id);
+    const timestamp = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/.exec(item.created_at);
+    if (!id || !timestamp) throw new Error("Invalid paging cursor");
+
+    const milliseconds = Date.parse(`${timestamp[1]}${timestamp[3]}`);
+    if (!Number.isFinite(milliseconds)) throw new Error("Invalid paging cursor");
+
+    const bytes = new Uint8Array(12);
+    const view = new DataView(bytes.buffer);
+    view.setBigInt64(0, BigInt(milliseconds / 1000));
+    view.setUint32(8, Number((timestamp[2] || "").padEnd(9, "0")));
+    return id[1].toLowerCase() + Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+};
+
 window.nimContext = (() => {
     const events = new EventTarget();
     const preference = "nim.location.enabled";
@@ -145,7 +160,7 @@ class NimSocket extends EventTarget {
                 const signal = JSON.parse(payload);
                 const content = signal.content?.content?.json ?? signal.content;
 
-                if (signal.subject === "nim.message.response.started" && content?.request_id) {
+                if (signal.subject === "nim.message.response.started" && content?.request_id && content?.chat_id === activeChatId) {
                     this.activeResponses.set(content.request_id, signal);
                 } else if (signal.subject === "nim.message.response.completed" && content?.reply_to_id) {
                     const active = this.activeResponses.get(content.reply_to_id)?.content?.content?.json;
@@ -173,6 +188,17 @@ const pendingMemorySignals = [];
 let memorySignalsOverflowed = false;
 const devEvents = [];
 let nextDevEvent = 0;
+let activeChatId;
+
+function setActiveChat(id) {
+    if (activeChatId === id) return;
+    activeChatId = id;
+    for (let index = devEvents.length - 1; index >= 0; index--) {
+        if (devEvents[index].chatScoped) devEvents.splice(index, 1);
+    }
+    socket.activeResponses.clear();
+    document.dispatchEvent(new Event("nim-dev-events"));
+}
 let scrollbarHover;
 const scrollbarRest = [213, 220, 229, 0.2];
 const scrollbarHighlight = [221, 228, 237, 0.36];
@@ -247,15 +273,23 @@ socket.addEventListener("message", (event) => {
         const subject = typeof signal.subject === "string" ? signal.subject : "Event";
         const parts = subject.split(".").filter(Boolean);
         if (parts[0] === "nim") parts.shift();
-        devEvents.unshift({
+        const chatScoped = subject.startsWith("nim.message.") || subject.startsWith("nim.chat.");
+        const body = signal.content?.content?.json ?? signal.content;
+        const eventChatId = body?.chat_id ?? body?.request?.chat_id ?? body?.chat?.id;
+        const messageId = Array.isArray(body) ? body[0] : body?.message_id ?? body?.request_id ?? body?.request?.id
+            ?? (typeof body?.id === "string" && body.id.startsWith("message_") ? body.id : undefined);
+        const controller = document.querySelector("nim-chat")?.controller;
+        const matchesChat = eventChatId ? eventChatId === activeChatId : messageId && controller?.hasMessage(messageId);
+        if (!chatScoped || matchesChat) devEvents.unshift({
             key: nextDevEvent++,
             date: new Date().toISOString(),
             time: new Date().toLocaleTimeString(),
             subject,
             label: parts.map((part) => part.replaceAll("_", " ")).join(" / ") || "Event",
             content: signal.content ?? null,
+            chatScoped,
         });
-        if (devEvents.length > 1000) devEvents.pop();
+        if (devEvents.length > 100) devEvents.pop();
         document.dispatchEvent(new Event("nim-dev-events"));
         if (!signal.subject?.startsWith("nim.memory.")) return;
         if (!document.querySelector("nim-memory")?.controller) {
@@ -271,29 +305,31 @@ socket.addEventListener("message", (event) => {
 
 const viewAssets = {
     artifact: {
-        css: ["message/json-tree.css?v=1", "message/message.css?v=56", "artifact/artifact.css?v=15"],
-        js: ["https://unpkg.com/marked@15.0.7/marked.min.js", "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js", "message/json-tree.js?v=1", "message/events.js?v=1", "artifact/artifact.js?v=14"],
+        css: ["message/json-tree.css?v=1", "message/message.css?v=57", "artifact/artifact.css?v=15"],
+        js: ["https://unpkg.com/marked@15.0.7/marked.min.js", "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js", "message/json-tree.js?v=1", "message/events.js?v=5", "artifact/artifact.js?v=16"],
     },
     chat: {
-        css: ["message/json-tree.css?v=1", "chat/transcript/transcript.css?v=74", "chat/chat.css?v=55", "widget/widget.css"],
+        css: ["message/json-tree.css?v=1", "chat/transcript/transcript.css?v=75", "chat/chat.css?v=56", "widget/widget.css"],
         js: [
             "https://unpkg.com/marked@15.0.7/marked.min.js",
             "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js",
             "message/json-tree.js?v=1",
             "widget/widget.js?v=2",
-            "chat/transcript/transcript.js?v=60",
+            "chat/transcript/transcript.js?v=64",
             "chat/composer.js?v=1",
-            "chat/chat.js?v=95",
+            "chat/chat.js?v=107",
         ],
     },
     memory: {
         css: ["memory/timeline/timeline.css", "memory/graph/graph.css?v=3", "memory/details/details.css?v=2", "memory/memory.css?v=4"],
         js: ["https://unpkg.com/marked@15.0.7/marked.min.js", "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js", "memory/timeline/timeline.js", "memory/graph/graph.js", "memory/details/details.js?v=3", "memory/memory.js?v=12"],
     },
-    "dev-tools": { css: ["dev-tools/dev-tools.css?v=9"], js: ["dev-tools/dev-tools.js?v=9"] },
+    "dev-tools": { css: ["dev-tools/dev-tools.css?v=10"], js: ["dev-tools/dev-tools.js?v=11"] },
 };
 const viewLoads = new Map();
 const assetLoads = new Map();
+let chatViewAbort;
+let chatViewKey;
 
 function loadAsset(path, type) {
     if (assetLoads.has(path)) return assetLoads.get(path);
@@ -344,10 +380,19 @@ async function openArtifactView(id, trigger) {
 function loadView(name, path = name) {
     const key = `${name}:${path}`;
     if (viewLoads.has(key)) return viewLoads.get(key);
+    if (name === "chat") {
+        chatViewAbort?.abort();
+        viewLoads.delete(chatViewKey);
+        chatViewKey = key;
+    }
+    const controller = name === "chat" ? new AbortController() : undefined;
+    if (controller) chatViewAbort = controller;
+    const previousChat = name === "chat" ? document.querySelector("nim-chat")?.controller : null;
     const load = (async () => {
-        const response = await fetch(path.startsWith("/") ? path : `/web/views/${path}`);
+        const response = await fetch(path.startsWith("/") ? path : `/web/views/${path}`, { signal: controller?.signal });
         if (!response.ok) throw new Error(`Unable to load ${name} view`);
         const documentView = new DOMParser().parseFromString(await response.text(), "text/html");
+        if (controller?.signal.aborted) throw new DOMException("Chat view changed", "AbortError");
         const template = documentView.getElementById(`${name}-template`);
         if (!template) throw new Error(`Missing ${name} template`);
         document.getElementById(`${name}-template`)?.remove();
@@ -363,13 +408,20 @@ function loadView(name, path = name) {
         for (const path of viewAssets[name].js) {
             await loadAsset(path, "js");
         }
-        const element = document.querySelector(`nim-${name}`);
+        if (controller?.signal.aborted) throw new DOMException("Chat view changed", "AbortError");
+        let element = document.querySelector(`nim-${name}`);
+        if (name === "chat" && previousChat && element?.controller === previousChat) {
+            const replacement = document.createElement("nim-chat");
+            element.replaceWith(replacement);
+            element = replacement;
+        }
         if (!element || (name === "dev-tools" ? !element.querySelector("#dev-tools") : !element.controller)) {
             throw new Error(`Unable to initialize ${name} view`);
         }
     })();
     viewLoads.set(key, load);
-    load.catch(() => viewLoads.delete(key));
+    if (name === "chat") load.then(() => { if (viewLoads.get(key) === load) viewLoads.delete(key); }, () => {});
+    load.catch(() => { if (viewLoads.get(key) === load) viewLoads.delete(key); });
     return load;
 }
 
@@ -645,6 +697,7 @@ document.addEventListener("alpine:init", () => {
             try {
                 await loadView(view, path);
             } catch (error) {
+                if (error.name === "AbortError") return;
                 console.error(error);
                 this.viewError = "Unable to load the view. Please try again.";
                 return;

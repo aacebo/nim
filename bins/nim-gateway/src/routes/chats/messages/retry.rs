@@ -22,6 +22,7 @@ pub async fn route(ctx: HttpContext, params: axum::extract::Path<Params>) -> nim
             params.chat_id,
             nim::state::Page {
                 cursor: None,
+                direction: nim::state::Direction::Desc,
                 limit: 100,
             },
         )

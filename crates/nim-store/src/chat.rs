@@ -31,23 +31,6 @@ impl<'a> ChatStorage<'a> {
                 CASE WHEN last_message.id IS NULL THEN NULL ELSE jsonb_build_object(
                     'id', 'message_' || replace(last_message.id::text, '-', ''),
                     'content', last_message.content,
-                    'artifacts', COALESCE((
-                        SELECT jsonb_agg(
-                            jsonb_build_object(
-                                'id', 'artifact_' || replace(artifacts.id::text, '-', ''),
-                                'name', artifacts.name,
-                                'summary', artifacts.summary,
-                                'confidence', artifacts.confidence,
-                                'salience', artifacts.salience,
-                                'strength', artifacts.strength,
-                                'created_at', artifacts.created_at
-                            ) || artifacts.content
-                            ORDER BY messages_artifacts.created_at, artifacts.id
-                        )
-                        FROM messages_artifacts
-                        JOIN artifacts ON artifacts.id = messages_artifacts.artifact_id
-                        WHERE messages_artifacts.message_id = last_message.id
-                    ), '[]'::jsonb),
                     'summary', last_message.summary,
                     'created_at', last_message.created_at,
                     'updated_at', last_message.updated_at
@@ -56,14 +39,16 @@ impl<'a> ChatStorage<'a> {
                 chats.updated_at
             FROM chats
             LEFT JOIN messages AS last_message ON last_message.id = chats.last_message_id
-            WHERE ($1::timestamptz IS NULL OR (COALESCE(chats.last_message_at, chats.created_at), chats.id) < ($1, $2::uuid))
-            ORDER BY COALESCE(chats.last_message_at, chats.created_at) DESC, chats.id DESC
+            WHERE ($1::timestamptz IS NULL OR ($4 AND (COALESCE(chats.last_message_at, chats.created_at), chats.id) > ($1, $2::uuid)) OR (NOT $4 AND (COALESCE(chats.last_message_at, chats.created_at), chats.id) < ($1, $2::uuid)))
+            ORDER BY CASE WHEN $4 THEN COALESCE(chats.last_message_at, chats.created_at) END ASC, CASE WHEN $4 THEN chats.id END ASC,
+                CASE WHEN NOT $4 THEN COALESCE(chats.last_message_at, chats.created_at) END DESC, CASE WHEN NOT $4 THEN chats.id END DESC
             LIMIT $3
             "#,
         )
         .bind(cursor_at)
         .bind(cursor_id)
         .bind(i64::try_from(page.limit).unwrap_or(i64::MAX))
+        .bind(matches!(page.direction, crate::Direction::Asc))
         .fetch_all(self.pool)
         .await?;
 
@@ -97,23 +82,6 @@ impl<'a> ChatStorage<'a> {
                 CASE WHEN last_message.id IS NULL THEN NULL ELSE jsonb_build_object(
                     'id', 'message_' || replace(last_message.id::text, '-', ''),
                     'content', last_message.content,
-                    'artifacts', COALESCE((
-                        SELECT jsonb_agg(
-                            jsonb_build_object(
-                                'id', 'artifact_' || replace(artifacts.id::text, '-', ''),
-                                'name', artifacts.name,
-                                'summary', artifacts.summary,
-                                'confidence', artifacts.confidence,
-                                'salience', artifacts.salience,
-                                'strength', artifacts.strength,
-                                'created_at', artifacts.created_at
-                            ) || artifacts.content
-                            ORDER BY messages_artifacts.created_at, artifacts.id
-                        )
-                        FROM messages_artifacts
-                        JOIN artifacts ON artifacts.id = messages_artifacts.artifact_id
-                        WHERE messages_artifacts.message_id = last_message.id
-                    ), '[]'::jsonb),
                     'summary', last_message.summary,
                     'created_at', last_message.created_at,
                     'updated_at', last_message.updated_at
@@ -150,23 +118,6 @@ impl<'a> ChatStorage<'a> {
                 CASE WHEN last_message.id IS NULL THEN NULL ELSE jsonb_build_object(
                     'id', 'message_' || replace(last_message.id::text, '-', ''),
                     'content', last_message.content,
-                    'artifacts', COALESCE((
-                        SELECT jsonb_agg(
-                            jsonb_build_object(
-                                'id', 'artifact_' || replace(artifacts.id::text, '-', ''),
-                                'name', artifacts.name,
-                                'summary', artifacts.summary,
-                                'confidence', artifacts.confidence,
-                                'salience', artifacts.salience,
-                                'strength', artifacts.strength,
-                                'created_at', artifacts.created_at
-                            ) || artifacts.content
-                            ORDER BY messages_artifacts.created_at, artifacts.id
-                        )
-                        FROM messages_artifacts
-                        JOIN artifacts ON artifacts.id = messages_artifacts.artifact_id
-                        WHERE messages_artifacts.message_id = last_message.id
-                    ), '[]'::jsonb),
                     'summary', last_message.summary,
                     'created_at', last_message.created_at,
                     'updated_at', last_message.updated_at

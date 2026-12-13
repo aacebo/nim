@@ -48,14 +48,16 @@ impl<'a> MemoryStorage<'a> {
                 created_at,
                 updated_at
             FROM memories
-            WHERE ($1::timestamptz IS NULL OR (created_at, id) < ($1, $2::uuid))
-            ORDER BY created_at DESC, id DESC
+            WHERE ($1::timestamptz IS NULL OR ($4 AND (created_at, id) > ($1, $2::uuid)) OR (NOT $4 AND (created_at, id) < ($1, $2::uuid)))
+            ORDER BY CASE WHEN $4 THEN created_at END ASC, CASE WHEN $4 THEN id END ASC,
+                CASE WHEN NOT $4 THEN created_at END DESC, CASE WHEN NOT $4 THEN id END DESC
             LIMIT $3
             "#,
         )
         .bind(cursor_at)
         .bind(cursor_id)
         .bind(i64::try_from(page.limit).unwrap_or(i64::MAX))
+        .bind(matches!(page.direction, crate::Direction::Asc))
         .fetch_all(self.pool)
         .await?;
 

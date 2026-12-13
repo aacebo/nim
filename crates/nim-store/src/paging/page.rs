@@ -4,6 +4,7 @@ use crate::Cursor;
 pub struct Page {
     pub cursor: Option<Cursor>,
     pub limit: usize,
+    pub direction: Direction,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -58,4 +59,13 @@ impl<'a, T> IntoIterator for &'a PageResponse<T> {
     fn into_iter(self) -> Self::IntoIter {
         self.data.iter()
     }
+}
+
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    Asc,
+
+    #[default]
+    Desc,
 }

@@ -41,8 +41,8 @@ impl Qwen3Runtime {
         }
     }
 
-    fn forward(&mut self, input: &Tensor, offset: usize) -> nim_error::Result<Tensor> {
-        let logits = crate::qwen::forward(input, offset, |input, offset| {
+    fn forward(&mut self, input: &Tensor, offset: usize, chunk_size: usize) -> nim_error::Result<Tensor> {
+        let logits = crate::qwen::forward_with_chunk(input, offset, chunk_size, |input, offset| {
             Ok(match self {
                 Self::Safetensors(model) => model.forward(input, offset)?,
                 Self::Quantized(model) => model.forward(input, offset)?,
@@ -92,14 +92,17 @@ impl Qwen3Generator {
         let mut generation_seconds = 0.0;
         let mut retried_thinking = false;
         let mut retried_tool = false;
+        let mut retried_memory = false;
+        let mut prefill_chunk = 512;
 
         loop {
-            let (result, stop_reason, attempt_usage, invalid_tool) = self.generate(model, &chat, &mut emit).map_err(|error| {
-                nim_error::Diagnostic::message(format!(
-                    "Qwen3 generation failed before stopping (input tokens: {}, output tokens: {}): {error}",
-                    usage.input_tokens, usage.output_tokens
-                ))
-            })?;
+            let (result, stop_reason, attempt_usage, invalid_tool) =
+                self.generate(model, &chat, &mut emit, prefill_chunk).map_err(|error| {
+                    nim_error::Diagnostic::message(format!(
+                        "Qwen3 generation failed before stopping (input tokens: {}, output tokens: {}): {error}",
+                        usage.input_tokens, usage.output_tokens
+                    ))
+                })?;
 
             if attempt_usage.tokens_per_second > 0.0 {
                 generation_seconds += attempt_usage.output_tokens as f64 / attempt_usage.tokens_per_second;
@@ -120,6 +123,18 @@ impl Qwen3Generator {
                 output_tokens = usage.output_tokens,
                 "Qwen3 completion stopped"
             );
+
+            if let Err(error) = &result
+                && !retried_memory
+                && usage.output_tokens == 0
+                && model.device().is_metal()
+                && error.to_string().contains("Insufficient Memory")
+            {
+                retried_memory = true;
+                prefill_chunk = 128;
+                let _ = model.device().synchronize();
+                continue;
+            }
 
             match result {
                 Ok(Some(body)) => {
@@ -172,6 +187,7 @@ impl Qwen3Generator {
         model: &Model,
         chat: &Chat,
         emit: &mut Option<&mut dyn FnMut(nim_chat::ChatMessageContentEvent) -> nim_error::Result<()>>,
+        prefill_chunk: usize,
     ) -> nim_error::Result<(nim_error::Result<Option<ChatAgentMessage>>, Option<StopReason>, Usage, bool)> {
         let tokenizer = model.tokenizer()?;
         let mut chat = chat.clone();
@@ -303,9 +319,30 @@ impl Qwen3Generator {
             let mut guided = false;
             let mut finished = false;
             let started_at = Instant::now();
+            let mut snapshot_at = started_at - std::time::Duration::from_millis(50);
+            #[cfg(target_os = "macos")]
+            if let Ok(device) = model.device().as_metal_device() {
+                tracing::debug!(
+                    allocated_bytes = device.metal_device().current_allocated_size(),
+                    recommended_bytes = device.metal_device().recommended_max_working_set_size(),
+                    input_tokens = ids.len(),
+                    prefill_chunk,
+                    "Qwen3 Metal memory before prefill"
+                );
+            }
             let generated: nim_error::Result<Option<()>> = (|| {
                 while consumed < max_tokens {
-                    let logits = network.forward(&input, offset)?.to_device(&Device::Cpu)?;
+                    let logits = network.forward(&input, offset, prefill_chunk)?.to_device(&Device::Cpu)?;
+                    #[cfg(target_os = "macos")]
+                    if consumed == 0
+                        && let Ok(device) = model.device().as_metal_device()
+                    {
+                        tracing::debug!(
+                            allocated_bytes = device.metal_device().current_allocated_size(),
+                            recommended_bytes = device.metal_device().recommended_max_working_set_size(),
+                            "Qwen3 Metal memory after prefill"
+                        );
+                    }
                     let token = if let Some(token) = forced.pop_front() {
                         token
                     } else {
@@ -451,9 +488,12 @@ impl Qwen3Generator {
                         }
                     }
 
-                    if let Some(emit) = &mut *emit {
+                    if let Some(emit) = &mut *emit
+                        && snapshot_at.elapsed() >= std::time::Duration::from_millis(50)
+                    {
                         let text = tokenizer.decode(&output, false).map_err(nim_error::Diagnostic::message)?;
                         emit(crate::qwen::snapshot(&text))?;
+                        snapshot_at = Instant::now();
                     }
 
                     offset += input.dim(1)?;
@@ -516,6 +556,10 @@ impl Qwen3Generator {
                 return Err(nim_error::Diagnostic::message("Qwen3 stopped without an answer"));
             }
 
+            if let Some(emit) = &mut *emit {
+                emit(crate::qwen::snapshot(&text))?;
+            }
+
             Ok(Some(message))
         })();
 
@@ -560,6 +604,8 @@ impl nim_ai::StreamComplete for Qwen3Generator {
         tokio::task::spawn_blocking(move || {
             let mut last = Instant::now() - std::time::Duration::from_millis(50);
             let mut sequence = 0;
+            let mut previous = Vec::new();
+            let mut pending = None;
             let mut emit = |event| {
                 if sender.is_closed() {
                     return Err(nim_error::Diagnostic::message("completion stream closed"));
@@ -568,8 +614,14 @@ impl nim_ai::StreamComplete for Qwen3Generator {
                 if matches!(event, nim_chat::ChatMessageContentEvent::Replace { .. })
                     && last.elapsed() < std::time::Duration::from_millis(50)
                 {
+                    pending = Some(event);
                     return Ok(());
                 }
+
+                pending = None;
+                let Some(event) = crate::qwen::incremental(&mut previous, event) else {
+                    return Ok(());
+                };
 
                 last = Instant::now();
                 sequence += 1;
@@ -588,6 +640,19 @@ impl nim_ai::StreamComplete for Qwen3Generator {
 
                 self.one(&model, chat, Some(&mut emit))
             });
+
+            drop(emit);
+
+            if result.is_ok()
+                && let Some(event) = pending.take()
+                && let Some(event) = crate::qwen::incremental(&mut previous, event)
+            {
+                sequence += 1;
+                let _ = sender.blocking_send(Ok(nim_chat::ChatMessageEvent {
+                    sequence,
+                    content: event,
+                }));
+            }
 
             let event = result.map(|response| nim_chat::ChatMessageEvent {
                 sequence: sequence + 1,

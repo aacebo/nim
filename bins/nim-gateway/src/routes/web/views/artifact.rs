@@ -25,8 +25,8 @@ pub async fn route(
     let mut tasks = Vec::with_capacity(linked.len());
 
     for task in linked {
-        let events = ctx.services().tasks().find_events(task.id).await?;
-        tasks.push(serde_json::json!({"task": task, "events": events}));
+        let event_count = ctx.services().tasks().count_events(task.id).await?;
+        tasks.push(serde_json::json!({"task": task, "event_count": event_count}));
     }
 
     let view = ArtifactView {

@@ -47,17 +47,6 @@ impl<'a> MessageStorage<'a> {
                             'source', tasks.source,
                             'status', tasks.status,
                             'external_id', messages_tasks.external_id,
-                            'events', COALESCE((
-                                SELECT jsonb_agg(jsonb_build_object(
-                                    'id', task_events.id,
-                                    'task_id', task_events.task_id,
-                                    'name', task_events.name,
-                                    'content', task_events.content,
-                                    'created_at', task_events.created_at
-                                ) ORDER BY task_events.created_at, task_events.id)
-                                FROM task_events
-                                WHERE task_events.task_id = tasks.id AND task_events.name LIKE 'nim.message.response.tool.%'
-                            ), '[]'::jsonb),
                             'created_at', tasks.created_at,
                             'updated_at', tasks.updated_at
                         ) ORDER BY messages_tasks.created_at, tasks.id
@@ -132,17 +121,6 @@ impl<'a> MessageStorage<'a> {
                             'source', tasks.source,
                             'status', tasks.status,
                             'external_id', messages_tasks.external_id,
-                            'events', COALESCE((
-                                SELECT jsonb_agg(jsonb_build_object(
-                                    'id', task_events.id,
-                                    'task_id', task_events.task_id,
-                                    'name', task_events.name,
-                                    'content', task_events.content,
-                                    'created_at', task_events.created_at
-                                ) ORDER BY task_events.created_at, task_events.id)
-                                FROM task_events
-                                WHERE task_events.task_id = tasks.id AND task_events.name LIKE 'nim.message.response.tool.%'
-                            ), '[]'::jsonb),
                             'created_at', tasks.created_at,
                             'updated_at', tasks.updated_at
                         ) ORDER BY messages_tasks.created_at, tasks.id
@@ -172,8 +150,10 @@ impl<'a> MessageStorage<'a> {
                 WHERE message_annotations.message_id = messages.id
             ) AS message_annotation_partials ON TRUE
             WHERE chat_id = $1
-            AND ($2::timestamptz IS NULL OR (created_at, id) < ($2, $3::uuid))
-            ORDER BY created_at DESC, id DESC
+            AND ($2::timestamptz IS NULL OR ($5 AND (created_at, id) > ($2, $3::uuid))
+                OR (NOT $5 AND (created_at, id) < ($2, $3::uuid)))
+            ORDER BY CASE WHEN $5 THEN created_at END ASC, CASE WHEN $5 THEN id END ASC,
+                CASE WHEN NOT $5 THEN created_at END DESC, CASE WHEN NOT $5 THEN id END DESC
             LIMIT $4
             "#,
         )
@@ -181,6 +161,7 @@ impl<'a> MessageStorage<'a> {
         .bind(cursor_at)
         .bind(cursor_id)
         .bind(i64::try_from(page.limit).unwrap_or(i64::MAX))
+        .bind(matches!(page.direction, crate::Direction::Asc))
         .fetch_all(self.pool)
         .await?;
 
@@ -231,17 +212,6 @@ impl<'a> MessageStorage<'a> {
                             'source', tasks.source,
                             'status', tasks.status,
                             'external_id', messages_tasks.external_id,
-                            'events', COALESCE((
-                                SELECT jsonb_agg(jsonb_build_object(
-                                    'id', task_events.id,
-                                    'task_id', task_events.task_id,
-                                    'name', task_events.name,
-                                    'content', task_events.content,
-                                    'created_at', task_events.created_at
-                                ) ORDER BY task_events.created_at, task_events.id)
-                                FROM task_events
-                                WHERE task_events.task_id = tasks.id AND task_events.name LIKE 'nim.message.response.tool.%'
-                            ), '[]'::jsonb),
                             'created_at', tasks.created_at,
                             'updated_at', tasks.updated_at
                         ) ORDER BY messages_tasks.created_at, tasks.id
@@ -324,17 +294,6 @@ impl<'a> MessageStorage<'a> {
                             'source', tasks.source,
                             'status', tasks.status,
                             'external_id', messages_tasks.external_id,
-                            'events', COALESCE((
-                                SELECT jsonb_agg(jsonb_build_object(
-                                    'id', task_events.id,
-                                    'task_id', task_events.task_id,
-                                    'name', task_events.name,
-                                    'content', task_events.content,
-                                    'created_at', task_events.created_at
-                                ) ORDER BY task_events.created_at, task_events.id)
-                                FROM task_events
-                                WHERE task_events.task_id = tasks.id AND task_events.name LIKE 'nim.message.response.tool.%'
-                            ), '[]'::jsonb),
                             'created_at', tasks.created_at,
                             'updated_at', tasks.updated_at
                         ) ORDER BY messages_tasks.created_at, tasks.id
@@ -364,8 +323,10 @@ impl<'a> MessageStorage<'a> {
                 WHERE message_annotations.message_id = messages.id
             ) AS message_annotation_partials ON TRUE
             WHERE reply_to_id = $1
-            AND ($2::timestamptz IS NULL OR (created_at, id) < ($2, $3::uuid))
-            ORDER BY created_at DESC, id DESC
+            AND ($2::timestamptz IS NULL OR ($5 AND (created_at, id) > ($2, $3::uuid))
+                OR (NOT $5 AND (created_at, id) < ($2, $3::uuid)))
+            ORDER BY CASE WHEN $5 THEN created_at END ASC, CASE WHEN $5 THEN id END ASC,
+                CASE WHEN NOT $5 THEN created_at END DESC, CASE WHEN NOT $5 THEN id END DESC
             LIMIT $4
             "#,
         )
@@ -373,6 +334,7 @@ impl<'a> MessageStorage<'a> {
         .bind(cursor_at)
         .bind(cursor_id)
         .bind(i64::try_from(page.limit).unwrap_or(i64::MAX))
+        .bind(matches!(page.direction, crate::Direction::Asc))
         .fetch_all(self.pool)
         .await?;
 
@@ -429,17 +391,6 @@ impl<'a> MessageStorage<'a> {
                             'source', tasks.source,
                             'status', tasks.status,
                             'external_id', messages_tasks.external_id,
-                            'events', COALESCE((
-                                SELECT jsonb_agg(jsonb_build_object(
-                                    'id', task_events.id,
-                                    'task_id', task_events.task_id,
-                                    'name', task_events.name,
-                                    'content', task_events.content,
-                                    'created_at', task_events.created_at
-                                ) ORDER BY task_events.created_at, task_events.id)
-                                FROM task_events
-                                WHERE task_events.task_id = tasks.id AND task_events.name LIKE 'nim.message.response.tool.%'
-                            ), '[]'::jsonb),
                             'created_at', tasks.created_at,
                             'updated_at', tasks.updated_at
                         ) ORDER BY messages_tasks.created_at, tasks.id

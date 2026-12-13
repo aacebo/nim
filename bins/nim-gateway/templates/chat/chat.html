@@ -41,16 +41,12 @@
                             <button id="chat-attach" type="button" aria-label="Attach audio, images, or text files" title="Attach files" @click="$refs.chatFiles.click()">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 12 7-7a4 4 0 0 1 6 6l-9 9a6 6 0 0 1-9-9l9-9"/></svg>
                             </button>
-                            <button id="chat-location" type="button" aria-label="Enable location" aria-pressed="false" title="Enable location">
-                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/><path class="chat-location-off" d="M3 3l18 18"/></svg>
-                            </button>
                             <button id="chat-format-toggle" type="button" aria-label="Show raw Markdown" aria-pressed="false" title="Show raw Markdown" hidden>&lt;/&gt;</button>
                         </div>
                         <div class="chat-composer-send-actions">
-                            <span class="chat-context" aria-label="Context window: 50% used">
-                                <span class="chat-context-label">Context window</span>
-                                <span class="chat-context-track" role="progressbar" aria-label="Context window" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><span class="chat-context-progress"></span></span>
-                            </span>
+                            <button id="chat-location" type="button" aria-label="Enable location" aria-pressed="false" title="Enable location">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/><path class="chat-location-off" d="M3 3l18 18"/></svg>
+                            </button>
                             <button id="chat-send" type="button" :aria-label="draft.trim() ? 'Send message' : 'Start voice conversation'" :title="draft.trim() ? 'Send message' : 'Start voice conversation'" @click="if (draft.trim()) sendChatMessage()">
                                 <svg class="chat-primary-icon" :class="{ 'is-hidden': draft.trim() }" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4M9 7v10M13 4v16M17 7v10M21 10v4"/></svg>
                                 <svg class="chat-primary-icon" :class="{ 'is-hidden': !draft.trim() }" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>

@@ -6,6 +6,7 @@ use crate::http::HttpContext;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, serde_valid::Validate)]
 pub struct Query {
     pub cursor: Option<nim::state::Cursor>,
+    pub direction: Option<nim::state::Direction>,
 
     #[validate(minimum = 5)]
     #[validate(maximum = 500)]
@@ -23,6 +24,7 @@ pub async fn route(
         .memories()
         .find(nim::state::Page {
             cursor: query.cursor,
+            direction: query.direction.unwrap_or(nim::state::Direction::Desc),
             limit: query.limit,
         })
         .await?;

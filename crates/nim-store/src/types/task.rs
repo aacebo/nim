@@ -18,3 +18,12 @@ pub struct TaskEventRow {
     pub content: sqlx::types::JsonValue,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct TaskEventGroupRow {
+    pub name: String,
+    pub first_id: uuid::Uuid,
+    pub last_id: uuid::Uuid,
+    pub count: i64,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}

@@ -32,7 +32,8 @@
 .message-view-usage dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .message-view-usage dd { margin: 0; font-variant-numeric: tabular-nums; }
 
-.message-view-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 19px 14px 12px; }
+.message-view-tabs { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 19px 14px 12px; }
+.message-view.is-scrolled .message-view-tabs { box-shadow: 0 8px 14px rgb(0 0 0 / 32%); }
 .message-view:not(.artifact-view) .message-view-tabs { grid-template-columns: repeat(4, 1fr); }
 .message-view-tabs button { min-height: 24px; border: 0; border-radius: 6px; color: #bcbcbc; font: 500 12px/1 ui-sans-serif, system-ui, sans-serif; }
 .message-view-tabs button[aria-selected=true] { background: #1d1d1d; color: #f1f1f1; }

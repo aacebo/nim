@@ -29,6 +29,7 @@ pub struct Message {
 pub struct MessagePartial {
     pub id: MessageId,
     pub content: ChatMessage,
+    #[serde(default)]
     pub artifacts: Vec<ArtifactPartial>,
     pub summary: Option<String>,
     pub created_at: chrono::DateTime<chrono::Utc>,

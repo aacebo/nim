@@ -20,7 +20,7 @@ pub use search::*;
 pub use task::*;
 pub use types::*;
 
-pub use nim_store::{Cursor, Page, PageResponse};
+pub use nim_store::{Cursor, Direction, Page, PageResponse};
 
 #[derive(Copy, Clone)]
 pub struct Services<'a> {

@@ -32,3 +32,6 @@ CREATE TABLE IF NOT EXISTS artifacts_tasks (
 
     PRIMARY KEY (artifact_id, task_id)
 );
+
+CREATE INDEX IF NOT EXISTS task_events_task_order_idx
+ON task_events (task_id, created_at, id);

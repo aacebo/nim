@@ -50,7 +50,7 @@ impl Tool for WebSearchTool {
     }
 
     fn description(&self) -> String {
-        "search the web".into()
+        "Search the web for information using the `q` query. Use `search_tool` to find tools instead.".into()
     }
 
     fn parameters(&self) -> serde_json::Value {

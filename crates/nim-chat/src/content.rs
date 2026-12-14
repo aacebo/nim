@@ -145,7 +145,16 @@ impl Parse for ChatMessageContent {
             }
         }
 
-        if content.count() == 0 {
+        let has_content = match &content {
+            Self::String(text) => !text.trim().is_empty(),
+            Self::Parts(parts) => parts.iter().any(|part| match part {
+                ChatMessageContentPart::Text { text } => !text.trim().is_empty(),
+                ChatMessageContentPart::Thinking { thinking } => !thinking.trim().is_empty(),
+                _ => true,
+            }),
+        };
+
+        if !has_content {
             return Err(nim_error::Diagnostic::message("message content is empty"));
         }
 
@@ -235,7 +244,7 @@ impl Parse for ChatMessageContentPart {
             return Ok(Self::Url { url });
         }
 
-        if p.peek_json().is_some() {
+        if p.seek_markdown_link_end().is_none() && p.peek_json().is_some() {
             return Ok(Self::Json { json: p.parse_json()? });
         }
 
@@ -246,6 +255,14 @@ impl Parse for ChatMessageContentPart {
 
         while !scanner.is_eof() {
             let index = scanner.span().start();
+
+            if let Some(end) = scanner.seek_code_end(index).or_else(|| scanner.seek_markdown_link_end()) {
+                scanner
+                    .take_to_offset(end)
+                    .ok_or_else(|| scanner.error("invalid Markdown content"))?;
+                continue;
+            }
+
             let previous = scanner.prev();
             let boundary = previous.is_none_or(|ch| !ch.is_ascii_alphanumeric() && ch != '_');
 
@@ -267,7 +284,6 @@ impl Parse for ChatMessageContentPart {
         let text = p
             .take_to_offset(start + index)
             .ok_or_else(|| p.error("invalid message content"))?
-            .trim()
             .to_string();
         Ok(Self::Text { text })
     }

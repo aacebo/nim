@@ -317,6 +317,76 @@ impl<'a> Parser<'a> {
         Ok(value)
     }
 
+    pub fn seek_markdown_link_end(&self) -> Option<usize> {
+        let src = self.remaining();
+
+        if let Some(rest) = src.strip_prefix('<')
+            && (rest.starts_with("http://") || rest.starts_with("https://"))
+        {
+            let end = rest.find('>')?;
+            url::Url::parse(&rest[..end]).ok()?;
+            return Some(self.cursor.offset() as usize + end + 2);
+        }
+
+        if !src.starts_with('[') {
+            return None;
+        }
+
+        let mut depth = 0usize;
+        let mut escaped = false;
+        let mut destination = false;
+
+        for (index, ch) in src.char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+
+            if ch == '\\' {
+                escaped = true;
+                continue;
+            }
+
+            if !destination {
+                match ch {
+                    '[' => depth += 1,
+                    ']' => {
+                        depth = depth.checked_sub(1)?;
+                        if depth == 0 {
+                            let before = &self.source.text()[..self.cursor.offset() as usize];
+                            let line_start = before.rfind('\n').map_or(0, |index| index + 1);
+
+                            if src[index + 1..].starts_with(':') && before[line_start..].trim().is_empty() {
+                                let end = src.find('\n').unwrap_or(src.len());
+                                return Some(self.cursor.offset() as usize + end);
+                            }
+
+                            if !src[index + 1..].starts_with('(') {
+                                return None;
+                            }
+
+                            destination = true;
+                        }
+                    }
+                    _ => {}
+                }
+            } else {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth = depth.checked_sub(1)?;
+                        if depth == 0 {
+                            return Some(self.cursor.offset() as usize + index + ch.len_utf8());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        None
+    }
+
     pub fn seek_code_end(&self, offset: usize) -> Option<usize> {
         let base = self.cursor.offset() as usize;
         let index = offset.checked_sub(base)?;
@@ -329,9 +399,10 @@ impl<'a> Parser<'a> {
         }
 
         let count = rest.chars().take_while(|c| *c == marker).count();
-        let line_start = src[..index].rfind('\n').map_or(0, |i| i + 1);
+        let before = &self.source.text()[..offset];
+        let line_start = before.rfind('\n').map_or(0, |i| i + 1);
 
-        if count >= 3 && src[line_start..index].trim().is_empty() {
+        if count >= 3 && before[line_start..].trim().is_empty() {
             let mut offset = rest.find('\n').map_or(src.len(), |i| index + i + 1);
 
             while offset < src.len() {

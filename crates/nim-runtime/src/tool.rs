@@ -49,6 +49,20 @@ pub trait ToolProvider: Send + Sync {
         _ctx: &'a Context,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<nim_chat::Tool>>> + Send + 'a>>;
 
+    fn find<'a>(
+        &'a self,
+        ctx: &'a Context,
+        name: &'a str,
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<nim_chat::Tool>> + Send + 'a>> {
+        Box::pin(async move {
+            self.list(ctx)
+                .await?
+                .into_iter()
+                .find(|tool| tool.name == name)
+                .ok_or_else(|| nim_error::Diagnostic::message(format!("tool `{name}` not found")))
+        })
+    }
+
     fn call<'a>(
         &'a self,
         ctx: &'a Context,

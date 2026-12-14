@@ -36,6 +36,35 @@ impl ToolProvider for McpToolProvider {
         })
     }
 
+    fn find<'a>(
+        &'a self,
+        ctx: &'a Context,
+        name: &'a str,
+    ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<nim_chat::Tool>> + Send + 'a>> {
+        Box::pin(async move {
+            if name == "search_tool" {
+                return ToolErased::to_chat_tool(&McpSearchTool::new(ctx.mcp().names()?));
+            }
+
+            let (namespace, local_name) = name
+                .split_once('_')
+                .ok_or_else(|| nim_error::Diagnostic::message(format!("tool `{name}` not found")))?;
+            let client = ctx.mcp().get(namespace)?;
+            let tool = client
+                .list_all_tools()
+                .await?
+                .into_iter()
+                .find(|tool| tool.name == local_name)
+                .ok_or_else(|| nim_error::Diagnostic::message(format!("tool `{name}` not found")))?;
+
+            Ok(nim_chat::Tool {
+                name: name.into(),
+                description: tool.description.map(|value| value.into_owned()),
+                params: tool.input_schema.as_ref().clone(),
+            })
+        })
+    }
+
     fn call<'a>(
         &'a self,
         ctx: &'a Context,
@@ -95,16 +124,18 @@ impl Tool for McpSearchTool {
     }
 
     fn description(&self) -> String {
-        "this tool should always be used when looking up tools needed that aren't provided as system tools.".into()
+        "Find available tools by capability. This searches tool definitions, not the web or file contents.".into()
     }
 
     fn parameters(&self) -> serde_json::Value {
         schemars::json_schema!({
             "type": "object",
             "description": "a tool search query",
+            "additionalProperties": false,
             "properties": {
                 "text": {
                     "type": "string",
+                    "minLength": 1,
                     "description": "the text to search tools using",
                     "examples": [
                         "Search emails by sender or subject",
@@ -126,7 +157,7 @@ impl Tool for McpSearchTool {
                 },
                 "limit": {
                     "type": "integer",
-                    "min": 1,
+                    "minimum": 1,
                     "description": "the maximum number of results to return",
                 }
             },

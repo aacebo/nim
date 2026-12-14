@@ -37,6 +37,7 @@ url = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+jsonschema = { workspace = true }
 serde_valid = { workspace = true }
 mime = { workspace = true }
 mime_guess = { workspace = true }

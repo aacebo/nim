@@ -28,6 +28,14 @@ pub struct Qwen3Generator {
     context_limit: usize,
 }
 
+struct Generation {
+    result: nim_error::Result<Option<ChatAgentMessage>>,
+    stop_reason: Option<StopReason>,
+    usage: Usage,
+    invalid_tool: bool,
+    repeated_answer: bool,
+}
+
 enum Qwen3Runtime {
     Safetensors(qwen3::ModelForCausalLM),
     Quantized(quantized_qwen3::ModelWeights),
@@ -93,16 +101,22 @@ impl Qwen3Generator {
         let mut retried_thinking = false;
         let mut retried_tool = false;
         let mut retried_memory = false;
+        let mut retried_repetition = false;
         let mut prefill_chunk = 512;
 
         loop {
-            let (result, stop_reason, attempt_usage, invalid_tool) =
-                self.generate(model, &chat, &mut emit, prefill_chunk).map_err(|error| {
-                    nim_error::Diagnostic::message(format!(
-                        "Qwen3 generation failed before stopping (input tokens: {}, output tokens: {}): {error}",
-                        usage.input_tokens, usage.output_tokens
-                    ))
-                })?;
+            let Generation {
+                result,
+                stop_reason,
+                usage: attempt_usage,
+                invalid_tool,
+                repeated_answer,
+            } = self.generate(model, &chat, &mut emit, prefill_chunk).map_err(|error| {
+                nim_error::Diagnostic::message(format!(
+                    "Qwen3 generation failed before stopping (input tokens: {}, output tokens: {}): {error}",
+                    usage.input_tokens, usage.output_tokens
+                ))
+            })?;
 
             if attempt_usage.tokens_per_second > 0.0 {
                 generation_seconds += attempt_usage.output_tokens as f64 / attempt_usage.tokens_per_second;
@@ -133,6 +147,22 @@ impl Qwen3Generator {
                 retried_memory = true;
                 prefill_chunk = 128;
                 let _ = model.device().synchronize();
+                continue;
+            }
+
+            if repeated_answer && !invalid_tool {
+                if retried_repetition {
+                    return Err(nim_error::Diagnostic::message(format!(
+                        "Qwen3 answer stopped due to repetition after retry (input tokens: {}, output tokens: {})",
+                        usage.input_tokens, usage.output_tokens
+                    )));
+                }
+
+                if let Some(emit) = &mut emit {
+                    emit(nim_chat::ChatMessageContentEvent::Reset)?;
+                }
+
+                retried_repetition = true;
                 continue;
             }
 
@@ -188,7 +218,7 @@ impl Qwen3Generator {
         chat: &Chat,
         emit: &mut Option<&mut dyn FnMut(nim_chat::ChatMessageContentEvent) -> nim_error::Result<()>>,
         prefill_chunk: usize,
-    ) -> nim_error::Result<(nim_error::Result<Option<ChatAgentMessage>>, Option<StopReason>, Usage, bool)> {
+    ) -> nim_error::Result<Generation> {
         let tokenizer = model.tokenizer()?;
         let mut chat = chat.clone();
         let respond = chat
@@ -308,6 +338,7 @@ impl Qwen3Generator {
         let mut consumed = 0;
         let mut generation_seconds = 0.0;
         let mut invalid_tool = false;
+        let mut repeated_answer = false;
         let result = (|| {
             let mut input = Tensor::from_slice(ids, (1, ids.len()), model.device())?;
             let mut offset = 0;
@@ -492,6 +523,7 @@ impl Qwen3Generator {
 
                         if let Some(repeated) = repetition::repeated(&answer) {
                             stop_reason = Some(StopReason::Repetition);
+                            repeated_answer = true;
 
                             let text = tokenizer.decode(&output, false).map_err(nim_error::Diagnostic::message)?;
 
@@ -595,7 +627,13 @@ impl Qwen3Generator {
             },
         };
 
-        Ok((result, stop_reason, usage, invalid_tool))
+        Ok(Generation {
+            result,
+            stop_reason,
+            usage,
+            invalid_tool,
+            repeated_answer,
+        })
     }
 }
 

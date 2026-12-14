@@ -37,7 +37,28 @@ impl ChatContext {
             Ok(provider) => provider,
         };
 
-        let out = provider.call(self, call.clone()).await;
+        let out = async {
+            let tool = provider.find(self, &call.name).await?;
+            let schema = serde_json::Value::Object(tool.params);
+            let validator = jsonschema::validator_for(&schema)
+                .map_err(|error| nim_error::Diagnostic::message(format!("invalid schema for tool `{}`: {error}", call.name)))?;
+            let args = serde_json::Value::Object(call.args.clone());
+            let errors = validator
+                .iter_errors(&args)
+                .map(|error| error.to_string())
+                .collect::<Vec<_>>();
+
+            if !errors.is_empty() {
+                return Err(nim_error::Diagnostic::message(format!(
+                    "invalid arguments for tool `{}`: {}",
+                    call.name,
+                    errors.join("; ")
+                )));
+            }
+
+            provider.call(self, call.clone()).await
+        }
+        .await;
         self.notify_tool_response(call, &out).await?;
         out
     }

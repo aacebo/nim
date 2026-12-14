@@ -464,6 +464,10 @@ async fn process_response(
         request.push_str(&previous);
     }
 
+    let mermaid = request.to_lowercase().contains("mermaid")
+        || request.to_lowercase().contains("data")
+        || request.to_lowercase().contains("diagram")
+        || request.to_lowercase().contains("show");
     let response = ctx
         .runtime()
         .pipelines()
@@ -548,7 +552,7 @@ async fn process_response(
         ..Default::default()
     };
 
-    let instructions = vec![
+    let mut instructions = vec![
         "You are a neural intelligence mesh named `nim`.".into(),
         format!("Today's current date/time is `{}`.\n", chrono::Utc::now()),
         // Media
@@ -561,8 +565,15 @@ async fn process_response(
         "- Copy user-provided paths exactly, including every slash, space, character, and capitalization".into(),
         "- Always wrap tool calls in <tool_call>{...}</tool_call>.".into(),
         "- If a path is unclear, ask the user instead of guessing".into(),
+        "- Use relevant information already provided in the request or tool results; do not repeat the same search unnecessarily.".into(),
         "- Do not claim a tool succeeded unless its result confirms success.".into(),
     ];
+
+    if mermaid {
+        instructions.push(
+            "For Mermaid charts, use the documented syntax. XY example:\n```mermaid\nxychart-beta\n    title \"Example\"\n    x-axis [\"A\", \"B\"]\n    y-axis \"Value\" 0 --> 10\n    line [2, 5]\n```\nPie example:\n```mermaid\npie title Example\n    \"A\" : 2\n    \"B\" : 5\n```\nUse actual data when available; identify illustrative values.".into(),
+        );
+    }
 
     let model_id: nim::ai::ModelId = "Qwen/Qwen3-4B-GGUF".parse()?;
     let context = ctx.runtime().context().load(&model_id).await?.into_chat(task.id, message.id);

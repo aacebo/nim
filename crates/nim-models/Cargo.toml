@@ -45,8 +45,3 @@ rustfft = { version = "6", optional = true }
 candle-core = { version = "0.11", features = ["accelerate", "metal"] }
 candle-nn = { version = "0.11", features = ["accelerate", "metal"] }
 candle-transformers = { version = "0.11", features = ["accelerate", "metal"] }
-
-[target.'cfg(all(target_arch = "x86_64", target_os = "linux"))'.dependencies]
-candle-core = { version = "0.11", features = ["mkl"] }
-candle-nn = { version = "0.11", features = ["mkl"] }
-candle-transformers = { version = "0.11", features = ["mkl"] }

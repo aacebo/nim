@@ -38,8 +38,5 @@ unicode_categories = "0.1"
 [target.'cfg(target_os = "macos")'.dependencies]
 candle-core = { version = "0.11", features = ["accelerate", "metal"] }
 
-[target.'cfg(all(target_arch = "x86_64", target_os = "linux"))'.dependencies]
-candle-core = { version = "0.11", features = ["mkl"] }
-
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }

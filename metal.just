@@ -1,3 +1,7 @@
+export DATABASE_URL := "postgres://admin:admin@127.0.0.1:5432/main"
+export NATS_URL := "nats://127.0.0.1:4222"
+export STAGING_DIR := justfile_directory() / ".staging"
+
 all:
     #!/usr/bin/env bash
     set -euo pipefail

@@ -44,4 +44,96 @@ customElements.define("nim-memory-timeline", class extends HTMLElement {
             timelineContext.lineTo(points[index].x, points[index].y);
         }
     }
+
+    draw({ timelineWidth, timelineHeight, timelineHover, timelineContext, timelineSliceCount, theme, visibleMarkers, host,
+        still, elapsed, timelineLift, timelineLiftAt }) {
+        const width = timelineWidth;
+        const height = timelineHeight;
+        const time = still ? 0 : elapsed;
+        const reveal = still ? 1 : Math.min(1, elapsed / 1.08);
+        const limit = reveal * reveal * (3 - 2 * reveal);
+
+        if (timelineHover) {
+            timelineLiftAt = Number(timelineHover.dataset.progress);
+        }
+
+        timelineLift += ((timelineHover ? 1 : 0) - timelineLift) * (still ? 1 : 0.24);
+        timelineContext.clearRect(0, 0, width, height);
+        timelineContext.lineJoin = "round";
+
+        const slices = [];
+
+        for (let index = 0; index <= timelineSliceCount; index++) {
+            const progress = index / timelineSliceCount;
+
+            if (progress > limit) {
+                break;
+            }
+
+            const lift = Math.max(0, 1 - Math.abs(progress - timelineLiftAt) / 0.024) * timelineLift;
+            slices.push(this.timelineSlice(progress, width, height, time, lift));
+        }
+
+        const glow = timelineContext.createLinearGradient(0, 0, width, 0);
+        glow.addColorStop(0, theme.cyan);
+        glow.addColorStop(0.4, "#4672ff");
+        glow.addColorStop(0.7, theme.violet);
+        glow.addColorStop(1, theme.pink);
+        timelineContext.strokeStyle = glow;
+        timelineContext.lineWidth = 1;
+
+        // A shallow flowing mesh, with no opaque cross-section fills.
+        const ribbonPoint = (progress, lane) => {
+            const center = this.projectTimeline(this.timelinePoint(progress, width, height), width, height);
+            const phase = progress * Math.PI * 5 + time * 0.18;
+            const amplitude = Math.min(height * 0.085, 44);
+            return { x: center.x, y: center.y + Math.sin(phase + lane * 2.4) * amplitude + lane * amplitude * 0.45 };
+        };
+        for (let lane = 0; lane <= 20; lane++) {
+            timelineContext.beginPath();
+            this.traceTimeline(timelineContext, slices.map((_, index) => ribbonPoint(index / timelineSliceCount, lane / 10 - 1)));
+            timelineContext.globalAlpha = 0.48;
+            timelineContext.stroke();
+        }
+        for (let index = 0; index < slices.length; index += 2) {
+            timelineContext.beginPath();
+            this.traceTimeline(timelineContext, Array.from({ length: 21 }, (_, lane) => ribbonPoint(index / timelineSliceCount, lane / 10 - 1)));
+            timelineContext.globalAlpha = 0.28;
+            timelineContext.stroke();
+        }
+        // A brighter center ridge keeps the sinusoidal strand legible on dim or high-contrast displays.
+        timelineContext.beginPath();
+        this.traceTimeline(timelineContext, slices.map((_, index) => ribbonPoint(index / timelineSliceCount, 0)));
+        timelineContext.globalAlpha = 0.82;
+        timelineContext.lineWidth = 1.4;
+        timelineContext.shadowColor = theme.cyan;
+        timelineContext.shadowBlur = 5;
+        timelineContext.stroke();
+        timelineContext.shadowBlur = 0;
+        timelineContext.globalAlpha = 1;
+        for (const button of visibleMarkers) {
+            const progress = Number(button.dataset.progress);
+            if (progress > limit) continue;
+            const anchor = this.projectTimeline(this.timelinePoint(progress, width, height), width, height);
+            const active = button.getAttribute("aria-current") === "true";
+            timelineContext.beginPath();
+            timelineContext.arc(anchor.x, anchor.y, active ? 4.5 : 2.8, 0, Math.PI * 2);
+            timelineContext.fillStyle = active ? theme.cyan : "#d9ddff";
+            timelineContext.shadowColor = active ? theme.cyan : theme.violet;
+            timelineContext.shadowBlur = active ? 14 : 7;
+            timelineContext.fill();
+            timelineContext.shadowBlur = 0;
+            if (active) {
+                timelineContext.beginPath();
+                timelineContext.arc(anchor.x, anchor.y, 10, 0, Math.PI * 2);
+                timelineContext.strokeStyle = theme.cyan;
+                timelineContext.lineWidth = 0.8;
+                timelineContext.stroke();
+                const card = host.querySelector(".memory-selection");
+                card.style.left = `${anchor.x}px`;
+                card.style.top = `${anchor.y - 54}px`;
+            }
+        }
+        return { slices, timelineLift, timelineLiftAt };
+    }
 });

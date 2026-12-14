@@ -140,8 +140,6 @@ customElements.define("nim-artifact", class extends HTMLElement {
         const body = this.querySelector(".message-view-body");
         this.dialog.classList.remove("is-scrolled");
         body.scrollTop = 0;
-        body.querySelector(".message-task-list")?.disposeTaskList?.();
-        body.querySelectorAll(".message-task-row").forEach((row) => row.disposeTaskEvents?.());
         body.classList.toggle("is-content", tab === "content");
         body.classList.toggle("is-json", tab === "json");
         this.querySelectorAll("[data-tab]").forEach((button) => {
@@ -215,7 +213,7 @@ customElements.define("nim-artifact", class extends HTMLElement {
 
     eventsView() {
         const section = document.createElement("section");
-        const list = document.createElement("div");
+        const list = document.createElement("nim-task-list");
         section.className = "message-section message-tasks";
         section.append(this.sectionHeader("Tasks", this.taskCount, this.taskCount === 1 ? "task" : "tasks"));
         list.className = "message-task-list";
@@ -227,7 +225,7 @@ customElements.define("nim-artifact", class extends HTMLElement {
             list.append(empty);
         }
 
-        window.nimTaskList(list, this.tasks, null, `/artifacts/${encodeURIComponent(this.artifact.id)}/tasks`, (value) => this.formatDate(value), this.taskCount);
+        list.configure(this.tasks, null, `/artifacts/${encodeURIComponent(this.artifact.id)}/tasks`, (value) => this.formatDate(value), this.taskCount);
 
         section.append(list);
         return section;
@@ -332,8 +330,7 @@ customElements.define("nim-artifact", class extends HTMLElement {
         this.dialog.showModal();
         this.prepareDownload();
         this.dialog.addEventListener("close", () => {
-            this.querySelector(".message-task-list")?.disposeTaskList?.();
-            this.querySelectorAll(".message-task-row").forEach((row) => row.disposeTaskEvents?.());
+            this.querySelector("nim-task-list")?.remove();
             this.generation = (this.generation ?? 0) + 1;
             this.clearContent();
             this.clearDownload();

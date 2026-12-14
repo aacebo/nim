@@ -42,6 +42,7 @@ pub fn new() -> axum::Router<std::sync::Arc<Context>> {
             "/views/index.js",
             tower_http::services::ServeFile::new(templates.join("index.js")),
         )
+        .nest_service("/views/components/", static_assets("components"))
         .nest_service("/views/orb/", static_assets("orb"))
         .nest_service("/views/chat/", static_assets("chat"))
         .nest_service("/views/widget/", static_assets("widget"))

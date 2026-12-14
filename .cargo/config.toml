@@ -20,3 +20,6 @@ retry = 3
 
 [alias]
 lint = "clippy --workspace --all-features --all-targets -- -D warnings"
+
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "target-cpu=native"]

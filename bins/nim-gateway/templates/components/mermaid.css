@@ -1,0 +1,11 @@
+nim-mermaid { display: block; min-width: 0; max-width: 100%; margin: 0.75em 0; overflow: hidden; border: 1px solid rgb(255 255 255 / 10%); border-radius: 8px; background: #0d1016; }
+nim-mermaid .nim-mermaid-toolbar { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 6px 10px; border-bottom: 1px solid rgb(255 255 255 / 10%); color: #aeb8c6; font: 12px/1.4 system-ui, sans-serif; }
+nim-mermaid .nim-mermaid-label { flex: 1; }
+nim-mermaid .nim-mermaid-tabs { display: flex; gap: 2px; }
+nim-mermaid .nim-mermaid-toolbar button { padding: 4px 7px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+nim-mermaid .nim-mermaid-toolbar button:hover, nim-mermaid .nim-mermaid-toolbar button[aria-selected="true"] { background: rgb(255 255 255 / 10%); color: #f1f5f9; }
+nim-mermaid .nim-mermaid-toolbar button:focus-visible { outline: 2px solid #a8d8f5; outline-offset: 1px; }
+nim-mermaid .nim-mermaid-toolbar button:disabled { opacity: 0.45; cursor: default; }
+nim-mermaid > pre { box-sizing: border-box; max-width: 100%; margin: 0 !important; padding: 12px !important; overflow-x: auto; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+nim-mermaid > .nim-mermaid-preview { box-sizing: border-box; max-width: 100%; padding: 12px; overflow-x: auto; }
+nim-mermaid > .nim-mermaid-preview svg { display: block; max-width: none; height: auto; margin: auto; }

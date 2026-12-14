@@ -10,7 +10,7 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
                 </button>
             </div>
-            <ol id="chat-history"></ol>
+            <nim-chat-history><ol id="chat-history"></ol></nim-chat-history>
         </aside>
         <button id="chat-drawer-scrim" type="button" aria-label="Close chat history"></button>
         <section id="action-panel" aria-label="Chat" :inert="hud !== 'panel'">
@@ -24,7 +24,7 @@
                     hidden
                     @change="selectChatFiles($event)"
                 >
-                <div class="chat-composer" :class="{ 'is-multiline': draft.trim().includes('\n') }">
+                <nim-chat-composer class="chat-composer" :class="{ 'is-multiline': draft.trim().includes('\n') }">
                     <div id="chat-attachment-drawer" hidden>
                         <span class="chat-attachment-handle" aria-hidden="true"></span>
                         <ul id="chat-attachments" aria-label="Attachments"></ul>
@@ -47,13 +47,14 @@
                             <button id="chat-location" type="button" aria-label="Enable location" aria-pressed="false" title="Enable location">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/><path class="chat-location-off" d="M3 3l18 18"/></svg>
                             </button>
-                            <button id="chat-send" type="button" :aria-label="draft.trim() ? 'Send message' : 'Start voice conversation'" :title="draft.trim() ? 'Send message' : 'Start voice conversation'" @click="if (draft.trim()) sendChatMessage()">
-                                <svg class="chat-primary-icon" :class="{ 'is-hidden': draft.trim() }" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4M9 7v10M13 4v16M17 7v10M21 10v4"/></svg>
-                                <svg class="chat-primary-icon" :class="{ 'is-hidden': !draft.trim() }" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+                            <button id="chat-send" type="button" :aria-label="responsePending ? 'Generating response' : draft.trim() ? 'Send message' : 'Start voice conversation'" :title="responsePending ? 'Generating response' : draft.trim() ? 'Send message' : 'Start voice conversation'" :aria-busy="String(responsePending)" @click="if (draft.trim()) sendChatMessage()">
+                                <svg class="chat-primary-icon" :class="{ 'is-hidden': responsePending || draft.trim() }" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4M9 7v10M13 4v16M17 7v10M21 10v4"/></svg>
+                                <svg class="chat-primary-icon" :class="{ 'is-hidden': responsePending || !draft.trim() }" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+                                <svg class="chat-primary-icon chat-primary-spinner" :class="{ 'is-hidden': !responsePending }" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>
                             </button>
                         </div>
                     </footer>
-                </div>
+                </nim-chat-composer>
             </form>
             <p id="chat-error" role="alert"></p>
             <p id="chat-warning" role="status"></p>

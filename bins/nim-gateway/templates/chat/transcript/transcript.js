@@ -288,7 +288,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         const appended = source.length > state.source.length && source.startsWith(state.source);
         const textNodes = () => {
             const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
-                acceptNode: (node) => !node.data.trim() && (node.parentNode === element
+                acceptNode: (node) => node.parentElement?.closest("nim-mermaid") || !node.data.trim() && (node.parentNode === element
                     || ["UL", "OL", "TABLE", "THEAD", "TBODY", "TR", "BLOCKQUOTE"].includes(node.parentElement?.tagName))
                     ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
             });
@@ -298,7 +298,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             return nodes;
         };
         const oldVisibleText = Array.from(textNodes().map((node) => node.data).join(""));
-        const oldText = Array.from(element.textContent);
+        const oldText = element.querySelector("nim-mermaid") ? oldVisibleText : Array.from(element.textContent);
         const selection = window.getSelection();
         let selected = null;
         if (selection?.rangeCount && element.contains(selection.anchorNode) && element.contains(selection.focusNode)) {
@@ -346,6 +346,9 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         const previous = [];
         for (let child = state.boundary.nextSibling; child; child = child.nextSibling) previous.push(child);
         const preserveAppend = (old, child, changes) => {
+            if (old.nodeType === Node.ELEMENT_NODE && child.nodeType === Node.ELEMENT_NODE
+                && old.localName === "nim-mermaid" && child.localName === "nim-mermaid"
+                && old.dataset.source === child.dataset.source) return true;
             if (old.isEqualNode(child)) return true;
             if (old.nodeType === Node.TEXT_NODE && child.nodeType === Node.TEXT_NODE && child.data.startsWith(old.data)) {
                 changes.push(() => old.appendData(child.data.slice(old.data.length)));
@@ -374,6 +377,9 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         const children = [...template.content.childNodes].map((child, index) => {
             const old = previous[index];
             if (!old) return child;
+            if (appended && old.nodeType === Node.ELEMENT_NODE && child.nodeType === Node.ELEMENT_NODE
+                && old.localName === "nim-mermaid" && child.localName === "nim-mermaid"
+                && old.dataset.source === child.dataset.source) return old;
             if (old.isEqualNode(child)) return old;
             const changes = [];
             if (appended && preserveAppend(old, child, changes)) {
@@ -394,14 +400,14 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         }
         for (const child of previous) if (!children.includes(child)) child.remove();
 
-        const newText = Array.from(element.textContent);
+        const visibleNodes = textNodes();
+        const newVisibleText = Array.from(visibleNodes.map((node) => node.data).join(""));
+        const newText = element.querySelector("nim-mermaid") ? newVisibleText : Array.from(element.textContent);
         let visibleStart = 0;
         let visibleEnd = 0;
         while (visibleStart < oldText.length && visibleStart < newText.length && oldText[visibleStart] === newText[visibleStart]) visibleStart++;
         while (visibleEnd < oldText.length - visibleStart && visibleEnd < newText.length - visibleStart
             && oldText[oldText.length - visibleEnd - 1] === newText[newText.length - visibleEnd - 1]) visibleEnd++;
-        const visibleNodes = textNodes();
-        const newVisibleText = Array.from(visibleNodes.map((node) => node.data).join(""));
         if (appended && newVisibleText.length > oldVisibleText.length
             && oldVisibleText.every((character, index) => character === newVisibleText[index])
             && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -499,33 +505,6 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             : { month: "short", day: "numeric" });
     }
 
-    toolMessage(name, status) {
-        if (name === "date_time") {
-            switch (status) {
-                case "Completed": return "Checked the current date and time";
-                case "Running": return "Checking the current date and time";
-                case "Failed": return "Failed to check the current date and time";
-                default: return "Result unavailable: current date and time";
-            }
-        }
-
-        const action = typeof name === "string" ? name.replaceAll("_", " ") : "tool";
-
-        switch (status) {
-            case "Completed": return `Used ${action}`;
-            case "Running": return `Using ${action}`;
-            case "Failed": return `Failed to use ${action}`;
-            default: return `Result unavailable: ${action}`;
-        }
-    }
-
-    toolIcon(name) {
-        switch (name) {
-            case "date_time": return '<circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path>';
-            default: return '<path d="M14.5 6.5a4 4 0 0 0-5 5L4 17l3 3 5.5-5.5a4 4 0 0 0 5-5l-2.5 2-2-2z"></path>';
-        }
-    }
-
     animateDisclosure(details, panel, open) {
         const scroll = this.querySelector(".chat-scroll");
         const height = details.open ? panel.getBoundingClientRect().height : 0;
@@ -573,64 +552,6 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             }
             this.scheduleScroll();
         };
-    }
-
-    toolContent(key, value, json = false) {
-        const wrapper = document.createElement("div");
-        const content = document.createElement(json ? "div" : "pre");
-        const button = document.createElement("button");
-        const label = document.createElement("span");
-        const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        const expanded = this.expandedToolContent.has(key);
-        wrapper.className = "chat-tool-content";
-        content.id = `chat-tool-content-${encodeURIComponent(key)}`;
-
-        if (json) {
-            if (!this.expandedToolJson.has(key)) this.expandedToolJson.set(key, new Set(["[]"]));
-            content.className = "message-json-tree";
-            content.tabIndex = 0;
-            content.append(window.nimJsonTree.root(value, this.expandedToolJson.get(key), () => this.queueToolMeasurement(wrapper)));
-        } else {
-            content.textContent = value;
-        }
-
-        content.classList.toggle("is-expanded", expanded);
-        button.type = "button";
-        button.className = "chat-tool-expand";
-        button.hidden = true;
-        label.textContent = expanded ? "Show less" : "Show more";
-        icon.setAttribute("viewBox", "0 0 24 24");
-        icon.setAttribute("aria-hidden", "true");
-        icon.innerHTML = '<path d="m6 9 6 6 6-6"></path>';
-        button.append(label, icon);
-        button.setAttribute("aria-controls", content.id);
-        button.setAttribute("aria-expanded", String(expanded));
-        wrapper.append(content, button);
-
-        wrapper.measure = () => content.scrollHeight <= 240 && !this.expandedToolContent.has(key);
-        wrapper.applyMeasurement = (hidden) => { button.hidden = hidden; };
-        this.queueToolMeasurement(wrapper);
-        button.addEventListener("click", () => {
-            const open = !this.expandedToolContent.has(key);
-            if (open) this.expandedToolContent.add(key);
-            else this.expandedToolContent.delete(key);
-            label.textContent = open ? "Show less" : "Show more";
-            button.setAttribute("aria-expanded", String(open));
-            const height = content.getBoundingClientRect().height;
-            for (const animation of content.getAnimations()) animation.cancel();
-            content.classList.toggle("is-expanded", open);
-
-            if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-                content.style.maxHeight = "none";
-                const animation = content.animate([{ height: `${height}px` }, { height: `${open ? content.scrollHeight : Math.min(240, content.scrollHeight)}px` }],
-                    { duration: 200, easing: "cubic-bezier(0.32, 0.72, 0, 1)" });
-                animation.onfinish = () => { content.style.maxHeight = ""; };
-            }
-
-            this.queueToolMeasurement(wrapper);
-        });
-
-        return wrapper;
     }
 
     queueToolMeasurement(item) {
@@ -708,271 +629,6 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         return { details, button };
     }
 
-    toolSteps(tasks, steps = [], thinking = [], updates = [], streamTool = null, key = "", rounds = null, previousSteps = null) {
-        const list = document.createElement("div");
-        const seenThinking = new Set();
-        const seenTasks = new Set();
-        const calls = new Map();
-        const previousTasks = new Map([...(previousSteps?.children || [])].filter((node) => node.dataset.taskId)
-            .map((node) => [node.dataset.taskId, node]));
-        const previousThinking = new Map([...(previousSteps?.children || [])].filter((node) => node.dataset.thinkingId)
-            .map((node) => [node.dataset.thinkingId, node]));
-        list.className = "chat-tool-steps";
-
-        for (const step of steps) {
-            for (const call of step?.tool_calls || []) calls.set(call.id, call);
-        }
-
-        const appendThinking = (text, streaming = false) => {
-            const id = `${key}:${seenThinking.size}`;
-            text = text?.replace(/<\/?(?:think|tool_response)>/g, "").trim() || "";
-            if ((!text && !(streaming && previousThinking.has(id))) || seenThinking.has(text)) return;
-            seenThinking.add(text);
-            const reasoning = document.createElement("div");
-            reasoning.className = "chat-thinking-section";
-            reasoning.dataset.thinkingId = id;
-            reasoning.thinkingText = text;
-            reasoning.streamingThinking = streaming;
-            if (previousThinking.get(id)?.thinkingText === text) {
-                list.append(reasoning);
-                return;
-            }
-
-            const content = document.createElement("div");
-            const button = document.createElement("button");
-            const expanded = this.expandedThinkingSections.has(id);
-            content.id = `chat-thinking-${encodeURIComponent(id)}`;
-            content.className = "chat-activity-commentary chat-message-text";
-            if (streaming && previousThinking.has(id)) content.streamingSource = text.replaceAll("<", "&lt;");
-            else if (streaming) this.renderStreamingMarkdown(content, text.replaceAll("<", "&lt;"), true);
-            else content.innerHTML = this.renderMarkdown(text.replaceAll("<", "&lt;"));
-            content.classList.toggle("is-expanded", expanded);
-            button.type = "button";
-            button.className = "chat-thinking-expand";
-            button.hidden = true;
-            button.textContent = expanded ? "Show less" : "Show more";
-            button.setAttribute("aria-controls", content.id);
-            button.setAttribute("aria-expanded", String(expanded));
-            reasoning.append(content, button);
-            reasoning.measure = () => content.scrollHeight <= 160 && !this.expandedThinkingSections.has(id);
-            reasoning.applyMeasurement = (hidden) => {
-                button.hidden = hidden;
-                reasoning.classList.toggle("is-overflowing", !hidden);
-            };
-            this.queueToolMeasurement(reasoning);
-            reasoning.addEventListener("click", (event) => {
-                if (button.hidden) return;
-                const target = event.target.closest("a, button, input, select, textarea");
-                if (target && target !== button) return;
-                const selection = window.getSelection();
-                if (selection && !selection.isCollapsed && selection.containsNode(content, true)) return;
-
-                const open = !this.expandedThinkingSections.has(id);
-                if (open) this.expandedThinkingSections.add(id);
-                else this.expandedThinkingSections.delete(id);
-                button.textContent = open ? "Show less" : "Show more";
-                button.setAttribute("aria-expanded", String(open));
-                const height = content.getBoundingClientRect().height;
-                for (const animation of content.getAnimations()) animation.cancel();
-                content.classList.toggle("is-expanded", open);
-
-                if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-                    content.style.maxHeight = "none";
-                    const animation = content.animate([{ height: `${height}px` }, { height: `${open ? content.scrollHeight : Math.min(160, content.scrollHeight)}px` }],
-                        { duration: 200, easing: "cubic-bezier(0.32, 0.72, 0, 1)" });
-                    animation.onfinish = () => { content.style.maxHeight = ""; };
-                }
-
-                this.queueToolMeasurement(reasoning);
-            });
-
-            for (const link of content.querySelectorAll("a")) {
-                link.target = "_blank";
-                link.rel = "noopener noreferrer";
-            }
-
-            list.append(reasoning);
-        };
-        const appendTask = (task) => {
-            if (!task || seenTasks.has(task.id)) return;
-            seenTasks.add(task.id);
-            const call = calls.get(task.external_id) || task.call;
-            const output = task.output === null || task.output === undefined ? []
-                : Array.isArray(task.output) ? task.output : [task.output];
-            const hasInput = call?.args && Object.keys(call.args).length > 0;
-            const expandable = hasInput || output.length > 0 || task.status === "error" && task.reason;
-            const signature = JSON.stringify([task.status, call, output, task.reason, task.started_at, task.ended_at]);
-            const previous = previousTasks.get(task.id);
-
-            if (previous?.toolSignature === signature) {
-                const placeholder = document.createElement(previous.tagName);
-                placeholder.dataset.taskId = task.id;
-                placeholder.toolSignature = signature;
-                list.append(placeholder);
-                return;
-            }
-
-            const row = document.createElement(expandable ? "details" : "div");
-            const header = document.createElement(expandable ? "summary" : "div");
-            const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-            const label = document.createElement("span");
-            const name = task.name.slice("tool.".length);
-            row.className = "chat-tool-step";
-            row.dataset.taskId = task.id;
-            row.toolSignature = signature;
-            header.className = "chat-tool-step-header";
-            icon.setAttribute("viewBox", "0 0 24 24");
-            icon.setAttribute("aria-hidden", "true");
-            icon.innerHTML = task.status === "error" ? '<path d="M6 6l12 12M18 6 6 18"></path>'
-                : task.status === "complete" ? '<path d="m5 13 4 4L19 7"></path>'
-                : '<circle cx="12" cy="12" r="8"></circle>';
-            label.append(document.createTextNode(task.status === "error" ? "Failed tool: "
-                : task.status === "complete" ? "Used tool: " : "Using tool: "));
-            const title = document.createElement("strong");
-            title.textContent = name;
-            label.append(title);
-            header.append(icon, label);
-
-            if (task.status === "complete" && task.started_at && task.ended_at) {
-                const elapsed = Date.parse(task.ended_at) - Date.parse(task.started_at);
-
-                if (Number.isFinite(elapsed) && elapsed >= 0) {
-                    const duration = document.createElement("span");
-                    duration.className = "chat-tool-duration";
-                    duration.textContent = elapsed < 1000 ? `${Math.round(elapsed)}ms` : elapsed < 60000
-                        ? `${(elapsed / 1000).toFixed(1)}s` : `${Math.floor(elapsed / 60000)}m ${Math.floor(elapsed % 60000 / 1000)}s`;
-                    duration.setAttribute("aria-label", `Completed in ${duration.textContent}`);
-                    header.append(duration);
-                }
-            }
-
-            if (expandable) {
-                const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-                chevron.classList.add("chat-activity-chevron");
-                chevron.setAttribute("viewBox", "0 0 24 24");
-                chevron.setAttribute("aria-hidden", "true");
-                chevron.innerHTML = '<path d="m9 6 6 6-6 6"></path>';
-                header.append(chevron);
-            }
-
-            row.append(header);
-
-            if (expandable) {
-                row.open = this.expandedTools.has(task.id);
-                const content = document.createElement("div");
-                content.className = "chat-tool-step-content";
-
-                if (hasInput) {
-                    content.append(this.toolContent(`${task.id}:input`, call.args, true));
-                }
-
-                if (output.length || task.status === "error" && task.reason) {
-                    const caption = document.createElement("span");
-                    caption.textContent = task.status === "error" ? "Error:" : "Result:";
-                    content.append(caption);
-                    if (task.status === "error") {
-                        content.append(this.toolContent(`${task.id}:error`, task.reason));
-                    } else {
-                        output.forEach((part, index) => {
-                            content.append(this.toolContent(`${task.id}:result:${index}`, part?.type === "json" ? part.json : part?.text || "", part?.type === "json"));
-                        });
-                    }
-                }
-
-                const panel = document.createElement("div");
-                panel.className = "chat-activity-panel";
-                panel.append(content);
-                row.append(panel);
-                header.addEventListener("click", (event) => {
-                    event.preventDefault();
-                    const open = !this.expandedTools.has(task.id);
-                    if (open) this.expandedTools.add(task.id);
-                    else this.expandedTools.delete(task.id);
-                    this.animateDisclosure(row, panel, open);
-                    if (open) panel.querySelectorAll(".chat-tool-content").forEach((item) => this.queueToolMeasurement(item));
-                });
-            }
-
-            list.append(row);
-        };
-
-        const appendStreamTool = (streamTool, toolKey) => {
-            const previous = previousTasks.get(toolKey);
-
-            if (previous?.toolSignature === streamTool) {
-                const placeholder = document.createElement(previous.tagName);
-                placeholder.dataset.taskId = toolKey;
-                placeholder.toolSignature = streamTool;
-                list.append(placeholder);
-                return;
-            }
-
-            const row = document.createElement("details");
-            const summary = document.createElement("summary");
-            const panel = document.createElement("div");
-            const content = document.createElement("div");
-            row.className = "chat-tool-step";
-            row.dataset.taskId = toolKey;
-            row.toolSignature = streamTool;
-            row.open = this.expandedTools.has(toolKey);
-            summary.className = "chat-tool-step-header";
-            summary.textContent = "Preparing tool call";
-            panel.className = "chat-activity-panel";
-            content.className = "chat-tool-step-content";
-            let value = streamTool;
-            let json = false;
-
-            try {
-                value = JSON.parse(streamTool);
-                json = value !== null && typeof value === "object";
-            } catch {}
-
-            content.append(this.toolContent(`${toolKey}:input`, value, json));
-            panel.append(content);
-            row.append(summary, panel);
-            summary.addEventListener("click", (event) => {
-                event.preventDefault();
-                const open = !this.expandedTools.has(toolKey);
-                if (open) this.expandedTools.add(toolKey);
-                else this.expandedTools.delete(toolKey);
-                this.animateDisclosure(row, panel, open);
-                if (open) panel.querySelectorAll(".chat-tool-content").forEach((item) => this.queueToolMeasurement(item));
-            });
-            list.append(row);
-        };
-
-        for (const step of steps) {
-            if (step?.role !== "agent") continue;
-
-            for (const part of Array.isArray(step.content) ? step.content : []) {
-                if (part?.type === "thinking") appendThinking(part.thinking);
-            }
-
-            for (const call of step.tool_calls || []) appendTask(tasks.find((task) => task.external_id === call.id));
-        }
-
-        if (rounds) {
-            for (const round of rounds) {
-                appendThinking(round.thinking, true);
-
-                for (const call of round.calls || []) {
-                    calls.set(call.id, call);
-                    appendTask(tasks.find((task) => task.external_id === call.id));
-                }
-
-                if (round.tool !== null && round.tool !== undefined) appendStreamTool(round.tool, `stream:${key}:${round.number}`);
-            }
-        } else {
-            for (const text of thinking) appendThinking(text);
-        }
-
-        for (const update of updates) appendThinking(update.text);
-        for (const task of tasks) appendTask(task);
-        if (!rounds && streamTool !== null) appendStreamTool(streamTool, `stream:${key}`);
-
-        return list;
-    }
-
     updateToolSteps(current, next) {
         const tasks = new Map([...current.children].filter((node) => node.dataset.taskId).map((node) => [node.dataset.taskId, node]));
         const thinking = new Map([...current.children].filter((node) => node.dataset.thinkingId).map((node) => [node.dataset.thinkingId, node]));
@@ -1025,63 +681,8 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
     }
 
     activityView(key, activity, tasks = [], steps = [], thinking = [], streamTool = null, rounds = null, previousSteps = null) {
-        const updates = activity?.updates || [];
-        const entries = this.toolSteps(tasks, steps, thinking, updates, streamTool, key, rounds, previousSteps);
-        const hasContent = [...entries.children].some((entry) => !entry.dataset.thinkingId || entry.thinkingText?.trim());
-        const active = activity?.active;
-        const label = active ? "Working" : activity?.elapsed ? `Worked for ${activity.elapsed}`
-            : activity?.incomplete ? "Incomplete" : "Completed";
-        const container = document.createElement("div");
-        container.className = "chat-run-activity";
-        container.classList.toggle("is-active", !!active);
-
-        if (hasContent) {
-            const details = document.createElement("details");
-            const summary = document.createElement("summary");
-            const status = document.createElement("span");
-            const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-            const panel = document.createElement("div");
-            details.open = this.expandedThinking.has(key);
-            details.dataset.activityId = key;
-            summary.className = "chat-activity-label";
-            status.textContent = label;
-            chevron.classList.add("chat-activity-chevron");
-            chevron.setAttribute("viewBox", "0 0 24 24");
-            chevron.setAttribute("aria-hidden", "true");
-            chevron.innerHTML = '<path d="m9 6 6 6-6 6"></path>';
-            summary.append(chevron, status);
-            panel.className = "chat-activity-panel";
-            panel.append(entries);
-            summary.addEventListener("click", (event) => {
-                event.preventDefault();
-                const open = !this.expandedThinking.has(key);
-                if (open) this.expandedThinking.add(key);
-                else this.expandedThinking.delete(key);
-                this.animateDisclosure(details, panel, open);
-                this.dispatchEvent(new CustomEvent("nim-activity-toggle", { bubbles: true, detail: { key, open } }));
-                if (open) panel.querySelectorAll(".chat-tool-content, .chat-thinking-section").forEach((item) => this.queueToolMeasurement(item));
-            });
-            details.append(summary, panel);
-            container.append(details);
-
-            if (active) {
-                const latest = document.createElement("div");
-                latest.className = "chat-activity-latest";
-                const task = tasks.at(-1);
-                latest.textContent = updates.at(-1)?.text || (task ? this.toolMessage(task.name.slice(5), task.status === "complete"
-                    ? "Completed" : task.status === "error" ? "Failed" : "Running") : "");
-                if (latest.textContent) container.append(latest);
-            }
-        } else {
-            const line = document.createElement("span");
-            const status = document.createElement("span");
-            line.className = "chat-activity-label";
-            status.textContent = label;
-            line.append(status);
-            container.append(line);
-        }
-
-        return container;
+        const view = document.createElement("nim-chat-activity");
+        return view.render(this, key, activity, tasks, steps, thinking, streamTool, rounds, previousSteps);
     }
 
     activityRow(activity) {
@@ -1105,7 +706,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         const text = this.messageText(message.content?.content);
         const element = row.querySelector(".chat-message-bubble > .chat-message-text");
         if (!element) return !text.trim();
-        if (!text) return false;
+        if (!text.trim()) return false;
 
         this.renderStreamingMarkdown(element, text);
         this.scheduleScroll();
@@ -1125,7 +726,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         const text = this.messageText(message.content?.content);
         const oldText = row.querySelector(".chat-message-bubble > .chat-message-text");
 
-        if (text.trim() && !oldText) return false;
+        if (Boolean(text.trim()) !== Boolean(oldText)) return false;
 
         const thinking = (message.content?.content || []).filter((part) => part?.type === "thinking").map((part) => part.thinking);
         const nextActivity = this.activityView(message.reply_to_id, activity, tasks, steps, thinking, message.stream_tool,
@@ -1232,6 +833,13 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 const reuseBubble = oldText && newText?.streamingSource !== undefined;
 
                 if (reuseBubble) this.renderStreamingMarkdown(oldText, newText.streamingSource);
+                else if (oldText && newText) {
+                    const oldDiagrams = [...oldText.querySelectorAll("nim-mermaid")];
+                    const newDiagrams = [...newText.querySelectorAll("nim-mermaid")];
+                    newDiagrams.forEach((diagram, index) => {
+                        if (oldDiagrams[index]?.dataset.source === diagram.dataset.source) diagram.replaceWith(oldDiagrams[index]);
+                    });
+                }
 
                 if (oldDetails && newDetails && oldDetails.dataset.activityId === newDetails.dataset.activityId) {
                     const oldPanel = oldDetails.querySelector(":scope > .chat-activity-panel");
@@ -1340,184 +948,8 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 continue;
             }
 
-            const row = document.createElement("li");
-            const body = document.createElement("div");
-            const bubble = document.createElement("div");
-            const metadata = document.createElement("div");
-            const timestamp = document.createElement("time");
-            const actions = document.createElement("div");
-            const messageContent = message.content?.content;
-            const content = this.messageText(messageContent);
-            const streaming = Array.isArray(message.stream_rounds);
-            let rendered = this.renderedMessages.get(message);
-            if (!rendered) {
-                rendered = { content: content && !streaming ? this.renderMarkdown(content) : "" };
-                this.renderedMessages.set(message, rendered);
-            }
-            const isUser = message.content?.role === "user";
-            row.className = isUser ? "chat-message-user" : "chat-message-agent";
-            if (!isUser && message.reply_to_id && !streaming) row.dataset.responseId = message.id;
-            body.className = "chat-message-body";
-            bubble.className = "chat-message-bubble";
-            metadata.className = "chat-message-footer";
-            timestamp.className = "chat-message-timestamp";
-            timestamp.dateTime = message.created_at;
-            timestamp.textContent = this.messageTimestamp(message.created_at);
-            actions.className = "chat-message-actions";
-            const copy = document.createElement("button");
-            copy.type = "button";
-            copy.setAttribute("aria-label", "Copy message");
-            copy.title = "Copy message";
-            copy.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"></rect><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path></svg>';
-            copy.addEventListener("click", () => {
-                const text = copy.closest(".chat-message-agent, .chat-message-user")?.querySelector(".chat-message-bubble > .chat-message-text");
-                void navigator.clipboard?.writeText(text?.streamingMarkdown?.source ?? content)?.catch(() => {});
-            });
-            const inspect = document.createElement("button");
-            inspect.type = "button";
-            inspect.setAttribute("aria-label", "View message details");
-            inspect.title = "View message details";
-            inspect.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="5.8"></circle><path d="m15.2 15.2 4.3 4.3"></path></svg>';
-            inspect.addEventListener("click", () => this.dispatchEvent(new CustomEvent("nim-message-inspect", { bubbles: true, detail: { id: message.id, trigger: inspect } })));
-            actions.append(copy, inspect);
-
-            const emotions = message.content?.role === "agent" && Array.isArray(message.annotations)
-                ? message.annotations.filter((annotation) => annotation.type === "label" && ["sad", "angry", "happy"].includes(annotation.label))
-                : [];
-            const distinctEmotions = [...new Set(emotions.map((emotion) => emotion.label))];
-
-            if (distinctEmotions.length) {
-                const emotion = document.createElement("button");
-                const face = distinctEmotions.length > 1 ? "neutral" : distinctEmotions[0];
-                const mouths = { sad: "M8 16q4-4 8 0", angry: "M8 16q4-3 8 0", happy: "M8 13q4 6 8 0", neutral: "M8 15h8" };
-                const eyes = face === "angry" ? "M7 8l3 1M17 8l-3 1M9 10h.01M15 10h.01" : "M9 9h.01M15 9h.01";
-
-                emotion.type = "button";
-                emotion.className = "chat-message-emotion";
-                emotion.dataset.emotionId = message.id;
-                emotion.setAttribute("aria-label", "Message emotions");
-                emotion.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="${eyes} ${mouths[face]}"></path></svg>`;
-                emotion.addEventListener("pointerenter", (event) => {
-                    if (event.pointerType !== "touch") this.openEmotionPopover(emotion, emotions);
-                });
-                emotion.addEventListener("focus", () => {
-                    if (emotion.matches(":focus-visible")) this.openEmotionPopover(emotion, emotions);
-                });
-                actions.append(emotion);
-            }
-
-            metadata.append(timestamp, actions);
-            const parts = Array.isArray(messageContent) ? messageContent : [messageContent];
-            const hasWidgets = parts.some((part) => part?.type === "widget");
-            let pending = "";
-            const appendText = () => {
-                if (!pending.trim() && !(streaming && previous?.row.querySelector(".chat-message-bubble > .chat-message-text"))) return;
-                const text = document.createElement("div");
-                text.className = "chat-message-text";
-                if (streaming && !hasWidgets) {
-                    text.streamingSource = pending;
-                    if (!previous?.row.querySelector(".chat-message-bubble > .chat-message-text")) this.renderStreamingMarkdown(text, pending);
-                } else text.innerHTML = hasWidgets ? this.renderMarkdown(pending) : rendered.content;
-                for (const link of text.querySelectorAll("a")) {
-                    link.target = "_blank";
-                    link.rel = "noopener noreferrer";
-                }
-                bubble.append(text);
-                pending = "";
-            };
-            parts.forEach((part, index) => {
-                if (part?.type !== "widget") {
-                    pending += this.messageText(part) || "";
-                    return;
-                }
-                appendText();
-                const key = `${message.chat_id}:${message.id}:${index}`;
-                const signature = JSON.stringify(part);
-                let entry = this.widgets.get(key);
-                if (!entry || entry.signature !== signature) {
-                    const widget = document.createElement("nim-widget");
-                    widget.configure(part, { send: (value, replyTo) => sendWidgetMessage(value, replyTo) });
-                    entry = { widget, signature };
-                    this.widgets.set(key, entry);
-                }
-                bubble.append(entry.widget);
-            });
-            appendText();
-            const visibleText = [...bubble.querySelectorAll(".chat-message-text")].map((text) => text.textContent).join("").trim();
-            if (message.content?.role === "agent" && message.stream_tool === undefined
-                && !(activity?.active && activity.messageId === message.reply_to_id)
-                && typeof message.summary === "string" && message.summary.trim() && Array.from(visibleText).length >= 600) {
-                const details = document.createElement("details");
-                const summary = document.createElement("summary");
-                const panel = document.createElement("div");
-                const section = document.createElement("section");
-                const label = document.createElement("strong");
-                const text = document.createElement("div");
-                const button = document.createElement("button");
-                details.className = "chat-message-summary-details";
-                details.open = this.expandedSummaries.has(message.id);
-                panel.className = "chat-message-summary-panel";
-                section.className = "chat-message-summary";
-                section.id = `chat-message-summary-${message.id}`;
-                label.textContent = "Summary";
-                text.innerHTML = this.renderMarkdown(message.summary);
-                section.append(label, text);
-                panel.append(section);
-                details.append(summary, panel);
-                button.type = "button";
-                button.dataset.summaryId = message.id;
-                button.setAttribute("aria-label", details.open ? "Hide message summary" : "Show message summary");
-                button.setAttribute("aria-controls", section.id);
-                button.setAttribute("aria-expanded", String(details.open));
-                button.title = "Message summary";
-                button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M5 9h14M5 13h9M5 17h7"></path><path d="m16 16 2 2 3-4"></path></svg>';
-                button.addEventListener("click", () => {
-                    const open = !this.expandedSummaries.has(message.id);
-                    if (open) this.expandedSummaries.add(message.id);
-                    else this.expandedSummaries.delete(message.id);
-                    button.setAttribute("aria-expanded", String(open));
-                    button.setAttribute("aria-label", open ? "Hide message summary" : "Show message summary");
-                    this.animateDisclosure(details, panel, open);
-                });
-                bubble.append(details);
-                actions.append(button);
-            }
-
-            if (message.content?.role === "agent" && (visibleText || hasWidgets)) {
-                const statistics = this.statisticsView(message);
-                if (statistics) {
-                    bubble.append(statistics.details);
-                    actions.append(statistics.button);
-                }
-            }
-            const attachments = this.messageArtifacts(message.artifacts);
-            if (attachments.length && window.nimArtifact) body.append(window.nimArtifact.list(attachments));
-            if (!isUser) {
-                const run = activity?.messageId === message.reply_to_id ? activity : null;
-                const taskSteps = tasksFor(message.id);
-                const reasoning = Array.isArray(messageContent)
-                    ? messageContent.filter((part) => part?.type === "thinking").map((part) => part.thinking) : [];
-                const history = steps.get(message.reply_to_id) || [];
-                const status = run || { incomplete: !messageContent, elapsed: messageContent
-                    ? this.activityElapsed(message, chatMessages.get(message.reply_to_id)) : "" };
-                const hasHistory = history.some((step) => step?.role === "agent" && Array.isArray(step.content)
-                    && step.content.some((part) => part?.type === "thinking" && part.thinking));
-
-                const loadable = message.content?.role === "agent" && !!message.reply_to_id;
-                if (run || taskSteps.length || reasoning.length || hasHistory || loadable || message.stream_tool !== undefined) {
-                    const activityId = message.reply_to_id || message.id;
-                    const previousDetails = previous?.row.querySelector(".chat-run-activity > details");
-                    const previousSteps = previousDetails?.dataset.activityId === activityId
-                        ? previousDetails.querySelector(":scope > .chat-activity-panel > .chat-tool-steps") : null;
-                    body.append(this.activityView(activityId, status, taskSteps, history, reasoning, message.stream_tool, message.stream_rounds, previousSteps));
-                }
-            }
-
-            if (bubble.childNodes.length) {
-                body.append(bubble);
-            }
-            if (bubble.childNodes.length || attachments.length) body.append(metadata);
-            row.append(body);
+            const messageView = document.createElement("nim-chat-message");
+            const row = messageView.render(this, { message, previous, activity, tasksFor, steps, chatMessages, sendWidgetMessage });
             appendRow(key, signature, () => row);
 
             if (activity?.messageId === message.id

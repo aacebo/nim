@@ -402,3 +402,5 @@ nim-chat-transcript {
     .chat-response-retrying svg { animation: none; }
     .chat-stream-change { animation: none; background: none; -webkit-text-fill-color: inherit; }
 }
+
+nim-chat-activity { display: block; }

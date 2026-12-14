@@ -75,26 +75,20 @@ customElements.define("nim-chat", class extends HTMLElement {
         const actionPanel = host.querySelector("#action-panel");
         const actionView = actionPanel.closest(".action-view");
         const chatForm = host.querySelector("#chat-form");
+        const composer = host.querySelector("nim-chat-composer");
         const chatInput = host.querySelector("#chat-input");
-        const chatRichInput = host.querySelector("#chat-rich-input");
         const chatFormatToggle = host.querySelector("#chat-format-toggle");
         const chatSend = host.querySelector("#chat-send");
         const chatAttach = host.querySelector("#chat-attach");
-        const chatLocation = host.querySelector("#chat-location");
         const chatFiles = host.querySelector("#chat-files");
         const chatAttachments = host.querySelector("#chat-attachments");
         const chatAttachmentDrawer = host.querySelector("#chat-attachment-drawer");
         const chatDrawer = host.querySelector("#chat-drawer");
         const chatDrawerToggle = host.querySelector("#chat-drawer-toggle");
         const chatDrawerScrim = host.querySelector("#chat-drawer-scrim");
+        const chatHistoryView = host.querySelector("nim-chat-history");
         const chatHistory = host.querySelector("#chat-history");
         let chatList = [];
-        let chatListFrame;
-        const chatListRows = new Map();
-        const chatListTop = document.createElement("li");
-        const chatListBottom = document.createElement("li");
-        chatListTop.setAttribute("aria-hidden", "true");
-        chatListBottom.setAttribute("aria-hidden", "true");
         const chatNew = host.querySelector("#chat-new");
         const pendingAttachments = [];
         const pendingArtifactEvents = new Map();
@@ -176,6 +170,7 @@ customElements.define("nim-chat", class extends HTMLElement {
         const orbResizeObserver = new ResizeObserver(syncOrbCenter);
         orbResizeObserver.observe(orbTrigger);
         signal.addEventListener("abort", () => {
+            Alpine.$data(orbScene).responsePending = false;
             orbScene.dataset.reasoning = "false";
             reasoningOverlay.style.opacity = "0";
             setActiveChat(undefined);
@@ -196,12 +191,10 @@ customElements.define("nim-chat", class extends HTMLElement {
             incomingResponses.clear();
             pendingMessageEvents = [];
             pendingArtifactEvents.clear();
-            chatListRows.clear();
             chatList = [];
             clearInterval(activityTimer);
             clearTimeout(chatErrorTimer);
             cancelAnimationFrame(orbCenterFrame);
-            cancelAnimationFrame(chatListFrame);
             orbResizeObserver.disconnect();
             for (const attachment of pendingAttachments) {
                 attachment.controller?.abort();
@@ -249,7 +242,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             chatDrawer.inert = !open;
             chatDrawerToggle.setAttribute("aria-expanded", String(open));
             chatDrawerToggle.setAttribute("aria-label", open ? "Close chat history" : "Open chat history");
-            if (open && !chatListFrame) chatListFrame = requestAnimationFrame(renderChatList);
+            if (open) chatHistoryView.schedule();
             if (save) saveDrawerPreference(open);
         }
 
@@ -270,63 +263,12 @@ customElements.define("nim-chat", class extends HTMLElement {
             setDrawerOpen(drawerOpen === null || drawerOpen === undefined ? pushDrawer.matches : drawerOpen === "true", false);
         }
 
-        function chatLabel(chat) {
-            const content = chat.last_message?.content;
-            return messageLabel(content, chat.summary);
-        }
-
-        function messageLabel(content, fallback = "") {
-            if (content && !Array.isArray(content) && typeof content === "object" && content.role) content = content.content;
-            const text = typeof content === "string" ? content : Array.isArray(content)
-                ? content
-                    .filter((part) => part?.type === "text" || part?.type === "url")
-                    .map((part) => part.type === "text" ? part.text : part.url)
-                    .join(" ") : "";
-            return (text || fallback || "New chat").replace(/\s+/g, " ").trim();
-        }
-
         function updateActiveChatPreview(message) {
             const chat = chatList.find((item) => item.id === chatId);
             if (chat) chat.last_message = { content: message.content };
             const link = chatHistory.querySelector('a[aria-current="page"]');
-            if (link) link.textContent = messageLabel(message.content);
+            if (link) link.textContent = chatHistoryView.messageLabel(message.content);
         }
-
-        function renderChatList() {
-            chatListFrame = 0;
-            const rowHeight = 38;
-            const start = Math.max(0, Math.floor(chatHistory.scrollTop / rowHeight) - 5);
-            const end = Math.min(chatList.length, start + Math.ceil(chatHistory.clientHeight / rowHeight) + 10);
-            chatListTop.style.height = `${start * rowHeight}px`;
-            chatListBottom.style.height = `${(chatList.length - end) * rowHeight}px`;
-            const nextRows = new Map();
-            const rows = chatList.slice(start, end).map((chat) => {
-                const item = chatListRows.get(chat.id) || document.createElement("li");
-                const link = item.firstElementChild || document.createElement("a");
-                link.href = `/web/chat/${encodeURIComponent(chat.id)}`;
-                const label = chatLabel(chat);
-                if (link.textContent !== label) link.textContent = label;
-                if (chat.id === chatId) link.setAttribute("aria-current", "page");
-                else link.removeAttribute("aria-current");
-                if (!link.parentElement) item.append(link);
-                nextRows.set(chat.id, item);
-                return item;
-            });
-            const children = [chatListTop, ...rows, chatListBottom];
-            for (let index = 0; index < children.length; index++) {
-                if (chatHistory.children[index] !== children[index]) chatHistory.insertBefore(children[index], chatHistory.children[index] || null);
-            }
-            for (const child of [...chatHistory.children]) if (!children.includes(child)) child.remove();
-            chatListRows.clear();
-            for (const [id, row] of nextRows) chatListRows.set(id, row);
-        }
-
-        chatHistory.addEventListener("scroll", () => {
-            if (!chatListFrame) chatListFrame = requestAnimationFrame(renderChatList);
-        }, { signal });
-        window.addEventListener("resize", () => {
-            if (!chatListFrame) chatListFrame = requestAnimationFrame(renderChatList);
-        }, { signal });
 
         async function loadChatList() {
             const query = new URLSearchParams({ limit: "50" });
@@ -336,7 +278,7 @@ customElements.define("nim-chat", class extends HTMLElement {
                 const page = await response.json();
                 if (signal.aborted) return;
                 chatList = page.data;
-                renderChatList();
+                chatHistoryView.update(chatList, chatId);
             } catch (error) {
                 if (!signal.aborted) throw error;
             }
@@ -376,14 +318,6 @@ customElements.define("nim-chat", class extends HTMLElement {
         signal.addEventListener("abort", () => composerObserver.disconnect(), { once: true });
         requestAnimationFrame(updateTranscriptInset);
 
-        function resizeChatInput() {
-            if (chatInput.hidden) return;
-            chatInput.style.height = "auto";
-            chatInput.style.height = `${Math.min(chatInput.scrollHeight, 144)}px`;
-            chatInput.style.overflowY = chatInput.scrollHeight > 144 ? "auto" : "hidden";
-        }
-
-        chatInput.addEventListener("input", resizeChatInput, { signal });
         function pasteChatInput(event) {
             if (chatInput.readOnly || !event.clipboardData) return false;
             const clipboard = event.clipboardData;
@@ -419,31 +353,8 @@ customElements.define("nim-chat", class extends HTMLElement {
             return false;
         }
 
-        chatInput.addEventListener("paste", pasteChatInput, { signal });
-        chatInput.addEventListener("keydown", (event) => {
-            if (chatEditor && (event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "f") {
-                event.preventDefault();
-                chatFormatToggle.click();
-                return;
-            }
-
-            if (event.isComposing || event.key !== "Enter" || event.shiftKey) return;
-            event.preventDefault();
-            void submitChatMessage();
-        }, { signal });
-
-        if (chatRichInput && chatFormatToggle) void window.createChatComposer({ element: chatRichInput, input: chatInput,
-            toggle: chatFormatToggle, signal, submit: submitChatMessage, paste: pasteChatInput, resize: resizeChatInput }).then((editor) => {
-            if (!editor || signal.aborted) return;
-            const focused = document.activeElement === chatInput;
-            chatEditor = editor;
-            editor.setEditable(!chatInput.readOnly, false);
-            chatInput.hidden = true;
-            chatRichInput.hidden = false;
-            chatFormatToggle.hidden = false;
-            if (focused) editor.commands.focus("end");
-            updateTranscriptInset();
-        }).catch(() => { chatRichInput.replaceChildren(); });
+        composer.configure({ signal, submit: submitChatMessage, paste: pasteChatInput, resizeLayout: updateTranscriptInset,
+            onEditor: (editor) => { chatEditor = editor; }, onError: setChatError });
 
         async function openMessageView(id, trigger) {
             const response = await fetch(`/web/views/messages/${encodeURIComponent(id)}`, { signal });
@@ -455,7 +366,7 @@ customElements.define("nim-chat", class extends HTMLElement {
             document.getElementById("message-template")?.remove();
             document.querySelector("nim-message")?.remove();
             document.body.append(template);
-            await Promise.all([loadAsset("message/message.css?v=57", "css"), loadAsset("message/events.js?v=6", "js"), loadAsset("message/message.js?v=46", "js")]);
+            await Promise.all([loadAsset("message/message.css?v=60", "css"), loadAsset("message/events.js?v=8", "js"), loadAsset("message/message.js?v=47", "js")]);
             if (signal.aborted) return;
             const view = document.createElement("nim-message");
             document.body.append(view);
@@ -481,21 +392,6 @@ customElements.define("nim-chat", class extends HTMLElement {
             }, 2200);
         }
 
-        function updateLocation() {
-            const active = window.nimContext.active;
-            const enabled = window.nimContext.enabled;
-            chatLocation.setAttribute("aria-pressed", String(active));
-            chatLocation.setAttribute("aria-label", enabled ? "Disable location" : "Enable location");
-            chatLocation.title = enabled ? active ? "Disable location" : "Waiting for location" : "Enable location";
-            chatLocation.classList.toggle("is-active", active);
-            const error = window.nimContext.takeError();
-            if (error) setChatError(error);
-        }
-
-        chatLocation.addEventListener("click", () => window.nimContext.toggle(), { signal });
-        window.nimContext.events.addEventListener("change", updateLocation, { signal });
-        updateLocation();
-
         function formatElapsed(startedAt) {
             const seconds = Math.max(1, Math.floor((Date.now() - startedAt) / 1000));
             return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
@@ -504,6 +400,7 @@ customElements.define("nim-chat", class extends HTMLElement {
         function setAwaitingResponse(value, discard = false) {
             if (awaitingResponse === value) return;
             awaitingResponse = value;
+            Alpine.$data(orbScene).responsePending = value;
             orbScene.dataset.reasoning = String(value);
             reasoningOverlay.style.opacity = value ? "1" : "0";
             if (value) {
@@ -1534,11 +1431,12 @@ customElements.define("nim-chat", class extends HTMLElement {
 
                 const firstMessage = !chatId;
                 chatId = message.chat_id;
+                chatHistoryView.update(chatList, chatId);
                 setActiveChat(chatId);
                 if (!widget) {
                     chatEditor?.commands.clearContent();
                     state.draft = "";
-                    requestAnimationFrame(resizeChatInput);
+                    requestAnimationFrame(() => composer.resize());
                     for (const attachment of pendingAttachments) {
                         if (attachment.preview) URL.revokeObjectURL(attachment.preview);
                     }

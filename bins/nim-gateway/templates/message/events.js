@@ -1,4 +1,23 @@
-window.nimEventList = (events, formatDate, groupSequential = true) => {
+function nimEventContent(event) {
+    const output = document.createElement("div");
+    output.className = "message-task-output";
+
+    if (event.content?.type === "json") {
+        const tree = document.createElement("div");
+        tree.className = "message-json-tree";
+        tree.tabIndex = 0;
+        tree.append(window.nimJsonTree.root(event.content.json));
+        output.append(tree);
+    } else {
+        const text = document.createElement("pre");
+        text.textContent = event.content?.text || "";
+        output.append(text);
+    }
+
+    return output;
+}
+
+function nimEventList(events, formatDate, groupSequential = true) {
     const list = document.createDocumentFragment();
     const chevron = () => {
         const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -23,22 +42,7 @@ window.nimEventList = (events, formatDate, groupSequential = true) => {
         row.addEventListener("toggle", () => {
             if (!row.open || row.children.length > 1) return;
 
-            const output = document.createElement("div");
-            output.className = "message-task-output";
-
-            if (event.content?.type === "json") {
-                const tree = document.createElement("div");
-                tree.className = "message-json-tree";
-                tree.tabIndex = 0;
-                tree.append(window.nimJsonTree.root(event.content.json));
-                output.append(tree);
-            } else {
-                const text = document.createElement("pre");
-                text.textContent = event.content?.text || "";
-                output.append(text);
-            }
-
-            row.append(output);
+            row.append(nimEventContent(event));
         });
         return row;
     };
@@ -80,9 +84,9 @@ window.nimEventList = (events, formatDate, groupSequential = true) => {
     }
 
     return list;
-};
+}
 
-window.nimTaskEvents = (task, eventCount, formatDate, initialEvents) => {
+function nimTaskEvents(task, eventCount, formatDate, initialEvents) {
     const row = document.createElement("details");
     const summary = document.createElement("summary");
     const name = document.createElement("span");
@@ -153,7 +157,7 @@ window.nimTaskEvents = (task, eventCount, formatDate, initialEvents) => {
                 let loading;
                 detail.addEventListener("toggle", async () => {
                     loading?.abort();
-                    detail.querySelector(":scope > .message-task-events")?.remove();
+                    detail.querySelector(":scope > .message-task-events, :scope > .message-task-output")?.remove();
                     if (!detail.open) return;
                     loading = new AbortController();
                     const request = loading;
@@ -185,10 +189,10 @@ window.nimTaskEvents = (task, eventCount, formatDate, initialEvents) => {
                             const page = await result.json();
                             if (request.signal.aborted || !detail.open || !detail.isConnected) return;
                             if (group.type === "event") {
-                                content.replaceChildren(window.nimEventList(page.data, formatDate, false));
-                                if (content.firstElementChild) content.firstElementChild.open = true;
+                                if (!page.data.length) throw new Error("Unable to load event.");
+                                content.replaceWith(nimEventContent(page.data[0]));
                             } else {
-                                more.before(window.nimEventList(page.data, formatDate, false));
+                                more.before(nimEventList(page.data, formatDate, false));
                                 if (page.next && page.data.length) {
                                     cursor = window.nimCursor(page.data.at(-1));
                                     more.disabled = false;
@@ -261,60 +265,68 @@ window.nimTaskEvents = (task, eventCount, formatDate, initialEvents) => {
         }
     });
     return row;
-};
+}
 
-window.nimTaskList = (list, tasks, next, url, formatDate, count = tasks.length) => {
-    const controller = new AbortController();
-    const signal = controller.signal;
-    let cursor = next && tasks.length ? window.nimCursor(tasks[0]) : null;
-    let hasMore = Boolean(cursor) || !tasks.length && count > 0;
-    let pending = false;
-    let failed = false;
-    list.disposeTaskList = () => controller.abort();
-    const append = (task) => {
-        const events = Array.isArray(task.events) ? task.events : null;
-        const count = events ? events.reduce((total, event) => total + (event.type === "group" ? event.count : 1), 0) : task.events || 0;
-        const page = events ? { data: [...events].reverse(), next: null } : null;
-        return window.nimTaskEvents(task, count, formatDate, page);
-    };
-    for (const task of tasks) list.append(append(task));
+customElements.define("nim-task-list", class extends HTMLElement {
+    disconnectedCallback() {
+        this.disposeTaskList?.();
+        this.querySelectorAll(".message-task-row").forEach((row) => row.disposeTaskEvents?.());
+    }
 
-    const load = async () => {
-        if (!hasMore || pending || failed || signal.aborted) return;
-        const body = list.closest(".message-view-body");
-        if (!body) return;
-        pending = true;
-        try {
-            const query = new URLSearchParams({ limit: "10", direction: "desc" });
-            if (cursor) query.set("cursor", cursor);
-            const response = await window.nimContext.fetch(`${url}?${query}`, { signal });
-            if (!response.ok) throw new Error("Unable to load tasks.");
-            const page = await response.json();
-            if (signal.aborted || !list.isConnected) return;
-            const height = body.scrollHeight;
-            for (const task of page.data) list.prepend(append(task));
-            cursor = page.next && page.data.length ? window.nimCursor(page.data.at(-1)) : null;
-            hasMore = Boolean(cursor);
-            body.scrollTop += body.scrollHeight - height;
-        } catch (error) {
-            if (!signal.aborted) {
-                failed = true;
-                const retry = document.createElement("button");
-                retry.type = "button";
-                retry.textContent = "Retry loading tasks";
-                retry.onclick = () => { retry.remove(); failed = false; void load(); };
-                list.prepend(retry);
+    configure(tasks, next, url, formatDate, count = tasks.length) {
+        const list = this;
+        const controller = new AbortController();
+        const signal = controller.signal;
+        let cursor = next && tasks.length ? window.nimCursor(tasks[0]) : null;
+        let hasMore = Boolean(cursor) || !tasks.length && count > 0;
+        let pending = false;
+        let failed = false;
+        list.disposeTaskList = () => controller.abort();
+        const append = (task) => {
+            const events = Array.isArray(task.events) ? task.events : null;
+            const count = events ? events.reduce((total, event) => total + (event.type === "group" ? event.count : 1), 0) : task.events || 0;
+            const page = events ? { data: [...events].reverse(), next: null } : null;
+            return nimTaskEvents(task, count, formatDate, page);
+        };
+        for (const task of tasks) list.append(append(task));
+
+        const load = async () => {
+            if (!hasMore || pending || failed || signal.aborted) return;
+            const body = list.closest(".message-view-body");
+            if (!body) return;
+            pending = true;
+            try {
+                const query = new URLSearchParams({ limit: "10", direction: "desc" });
+                if (cursor) query.set("cursor", cursor);
+                const response = await window.nimContext.fetch(`${url}?${query}`, { signal });
+                if (!response.ok) throw new Error("Unable to load tasks.");
+                const page = await response.json();
+                if (signal.aborted || !list.isConnected) return;
+                const height = body.scrollHeight;
+                for (const task of page.data) list.prepend(append(task));
+                cursor = page.next && page.data.length ? window.nimCursor(page.data.at(-1)) : null;
+                hasMore = Boolean(cursor);
+                body.scrollTop += body.scrollHeight - height;
+            } catch (error) {
+                if (!signal.aborted) {
+                    failed = true;
+                    const retry = document.createElement("button");
+                    retry.type = "button";
+                    retry.textContent = "Retry loading tasks";
+                    retry.onclick = () => { retry.remove(); failed = false; void load(); };
+                    list.prepend(retry);
+                }
+            } finally {
+                pending = false;
+                if (!failed && hasMore && body.scrollHeight <= body.clientHeight) queueMicrotask(load);
             }
-        } finally {
-            pending = false;
-            if (!failed && hasMore && body.scrollHeight <= body.clientHeight) queueMicrotask(load);
-        }
-    };
+        };
 
-    queueMicrotask(() => {
-        const body = list.closest(".message-view-body");
-        if (!body || signal.aborted) return;
-        body.addEventListener("scroll", () => { if (body.scrollTop <= 16) void load(); }, { signal });
-        if (body.scrollHeight <= body.clientHeight) void load();
-    });
-};
+        queueMicrotask(() => {
+            const body = list.closest(".message-view-body");
+            if (!body || signal.aborted) return;
+            body.addEventListener("scroll", () => { if (body.scrollTop <= 16) void load(); }, { signal });
+            if (body.scrollHeight <= body.clientHeight) void load();
+        });
+    }
+});

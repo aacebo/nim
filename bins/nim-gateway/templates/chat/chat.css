@@ -374,6 +374,12 @@
     opacity: 0;
     transform: scale(0.62) rotate(-18deg);
 }
+.chat-primary-spinner circle {
+    stroke-dasharray: 42 15;
+}
+.chat-primary-spinner:not(.is-hidden) {
+    animation: attachment-spin 700ms linear infinite;
+}
 .chat-composer.is-multiline {
     grid-template-rows: min-content minmax(66px, auto) min-content;
 }
@@ -477,6 +483,9 @@
     }
 }
 @media (prefers-reduced-motion: reduce) {
+    .chat-primary-spinner:not(.is-hidden) {
+        animation: none;
+    }
     .hud-grid,
     .hud-cubes,
     #orb-hub,
@@ -491,3 +500,5 @@
         animation: none;
     }
 }
+
+nim-chat-history { display: contents; }

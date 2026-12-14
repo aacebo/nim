@@ -5,6 +5,7 @@ use nim_ai::{Embed, EmbedMode, EmbedOptions, Model, Repository};
 
 pub struct Qwen3Embedder {
     max_position_embeddings: usize,
+    dimensions: usize,
     model: candle_transformers::models::qwen3::Model,
 }
 
@@ -20,6 +21,7 @@ impl Qwen3Embedder {
 
         Ok(Self {
             max_position_embeddings: config.max_position_embeddings,
+            dimensions: config.hidden_size,
             model: candle_transformers::models::qwen3::Model::new(&config, vars)?,
         })
     }
@@ -42,9 +44,9 @@ impl Embed for Qwen3Embedder {
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<Vec<f32>>>> + Send + 'a>> {
         Box::pin(async move {
             options.validate()?;
-            let dimensions = options.dimensions.unwrap_or(1024);
+            let dimensions = options.dimensions.unwrap_or(self.dimensions);
 
-            if !(32..=1024).contains(&dimensions) {
+            if !(32..=self.dimensions).contains(&dimensions) {
                 return Err(nim_error::Diagnostic::message("unsupported embedding dimensions"));
             }
 

@@ -25,17 +25,37 @@ pub fn parse_chat(p: &mut Parser<'_>) -> nim_error::Result<Chat> {
             break;
         }
 
-        let content = p
-            .take_until_exact(IM_END)
-            .ok_or_else(|| p.error("unterminated ChatML message"))?;
-        p.take_exact(IM_END).expect("ChatML message end was found");
         let (role, name) = parse_header(header)?;
+        let Some(content) = p.take_until_exact(IM_END) else {
+            if role == "assistant" || role == "agent" {
+                chat.messages.push(parse_message_with_role(role, name, p.take_remaining())?);
+                break;
+            }
+
+            return Err(p.error("unterminated ChatML message"));
+        };
+
+        p.take_exact(IM_END).expect("ChatML message end was found");
 
         match role {
             "system"
                 if name.is_none()
-                    && (content.trim_start().starts_with("<tools>") || content.trim_start().starts_with("# Tools")) =>
+                    && (content.trim_start().starts_with("<tools>")
+                        || content.trim_start().starts_with("# Tools")
+                        || content.contains("\n\n# Tools\n\nYou may call one or more functions")) =>
             {
+                if let Some((instructions, _)) = content.split_once("\n\n# Tools\n\nYou may call one or more functions") {
+                    chat.messages.push(
+                        ChatSystemMessage {
+                            role: ChatMessageRole::System,
+                            name: None,
+                            content: ChatMessageContent::parse(&mut Parser::from_src(instructions))?,
+                            extra: Default::default(),
+                        }
+                        .into(),
+                    );
+                }
+
                 let start = content
                     .rfind("<tools>")
                     .ok_or_else(|| p.error("invalid ChatML tools section"))?;
@@ -56,15 +76,55 @@ pub fn parse_chat(p: &mut Parser<'_>) -> nim_error::Result<Chat> {
                         break;
                     }
 
-                    let value = tools.parse_tagged_json(Tag::ToolResponse)?;
-                    responses.push(serde_json::from_value::<ChatToolMessage>(value)?);
+                    tools.parse_open_tag(Tag::ToolResponse)?;
+                    let value = tools
+                        .take_until_exact(Tag::ToolResponse.close())
+                        .ok_or_else(|| tools.error("unterminated ChatML tool response"))?;
+                    tools.parse_close_tag(Tag::ToolResponse)?;
+                    let value = value.strip_prefix('\n').unwrap_or(value);
+                    let value = value.strip_suffix('\n').unwrap_or(value);
+                    let content = if value.is_empty() {
+                        None
+                    } else if [
+                        Tag::Think,
+                        Tag::Json,
+                        Tag::Url,
+                        Tag::Widget,
+                        Tag::Image,
+                        Tag::Audio,
+                        Tag::Video,
+                        Tag::Speak,
+                        Tag::Artifact,
+                    ]
+                    .iter()
+                    .any(|tag| value.contains(tag.open()))
+                    {
+                        Some(ChatMessageContent::parse(&mut Parser::from_src(value))?)
+                    } else {
+                        Some(ChatMessageContent::String(value.to_string()))
+                    };
+
+                    responses.push(content);
                 }
 
-                if let Some(ChatMessage::Agent(agent)) = chat.messages.last_mut() {
-                    for (call, response) in agent.tool_calls.iter_mut().zip(&responses) {
-                        call.id.clone_from(&response.tool_call_id);
-                    }
+                let Some(ChatMessage::Agent(agent)) = chat.messages.last() else {
+                    return Err(p.error("ChatML tool responses have no preceding calls"));
+                };
+
+                if responses.len() > agent.tool_calls.len() {
+                    return Err(p.error("ChatML tool responses exceed preceding calls"));
                 }
+
+                let responses: Vec<_> = agent
+                    .tool_calls
+                    .iter()
+                    .zip(responses)
+                    .map(|(call, content)| ChatToolMessage {
+                        tool_call_id: call.id.clone(),
+                        content,
+                        extra: Default::default(),
+                    })
+                    .collect();
 
                 chat.messages.extend(responses.into_iter().map(Into::into));
             }
@@ -111,7 +171,6 @@ fn parse_message_with_role(role: &str, name: Option<String>, src: &str) -> nim_e
             extra: Default::default(),
         }
         .into()),
-        "user" if name.is_none() && src.trim_start().starts_with("<tool_response>") => parse_tool_message(src).map(Into::into),
         "user" => Ok(ChatUserMessage {
             name,
             content: ChatMessageContent::parse(&mut p)?,
@@ -119,7 +178,6 @@ fn parse_message_with_role(role: &str, name: Option<String>, src: &str) -> nim_e
         }
         .into()),
         "assistant" | "agent" => Ok(parse_agent_message_with_name(&mut p, name)?.into()),
-        "tool" if name.is_none() => parse_tool_message(src).map(Into::into),
         _ => Err(nim_error::Diagnostic::message("unsupported ChatML message role")),
     }
 }
@@ -258,15 +316,4 @@ fn parse_section<T: serde::de::DeserializeOwned>(src: &str, name: &str) -> nim_e
     }
 
     Ok(values)
-}
-
-fn parse_tool_message(src: &str) -> nim_error::Result<ChatToolMessage> {
-    let mut p = Parser::from_src(src.trim());
-    let value = p.parse_tagged_json(Tag::ToolResponse)?;
-
-    if !p.remaining().trim().is_empty() {
-        return Err(p.error("invalid ChatML tool response"));
-    }
-
-    Ok(serde_json::from_value(value)?)
 }

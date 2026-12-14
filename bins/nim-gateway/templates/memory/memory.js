@@ -107,24 +107,12 @@ customElements.define("nim-memory", class extends HTMLElement {
         const graphToggle = host.querySelector("#memory-graph-toggle");
         const viewStatus = host.querySelector("#memory-view-status");
         const details = host.querySelector("#memory-details");
-        const detailTitle = host.querySelector("#memory-detail-title");
-        const detailArt = host.querySelector("#memory-detail-art");
-        const detailMeta = host.querySelector("#memory-detail-meta");
-        const detailSummary = host.querySelector("#memory-detail-summary");
         const detailClose = host.querySelector("#memory-detail-close");
-        const expand = host.querySelector("#memory-expand");
-        const detailArtifacts = document.createElement("div");
-        detailArtifacts.id = "memory-detail-artifacts";
-        detailArtifacts.setAttribute("role", "region");
-        detailArtifacts.setAttribute("aria-label", "Memory artifacts");
-        detailArtifacts.tabIndex = 0;
-        detailSummary.after(detailArtifacts);
         const selectionArt = document.createElement("div");
         selectionArt.className = "memory-selection-art";
         host.querySelector(".memory-selection").prepend(selectionArt);
-        detailArt.removeAttribute("aria-hidden");
         const detailsComponent = host.querySelector("nim-memory-details");
-        const renderMemoryArtifacts = (memory) => detailsComponent.renderMemoryArtifacts(memory, host, detailArtifacts, selectionArt, detailArt);
+        detailsComponent.configure(selectionArt);
         const timelineFocus = 0.5;
         const timelineSliceCount = 152;
         const timelineButtons = new Map();
@@ -152,7 +140,6 @@ customElements.define("nim-memory", class extends HTMLElement {
         let detailAnchor;
         let hoveredNode;
         let focusedNode;
-        let graphFrame;
         let artSequence = 0;
         let timelinePitch;
         let timelineFrame;
@@ -184,21 +171,7 @@ customElements.define("nim-memory", class extends HTMLElement {
             selectionTitle.textContent = memory.title;
             selectionType.textContent = memory.type;
             selectionDate.textContent = dateFormat.format(new Date(memory.date));
-            detailTitle.textContent = memory.title;
-            detailMeta.replaceChildren(...[
-                dateFormat.format(new Date(memory.date)),
-                memory.type,
-                `Record ${String(memory.index + 1).padStart(3, "0")}`,
-            ].map((text) => {
-                const row = document.createElement("span");
-                row.textContent = text;
-                return row;
-            }));
-            detailSummary.innerHTML = renderSummaryMarkdown(memory.summary);
-            details.dataset.topology = topology;
-            details.hidden = false;
-            renderMemoryArtifacts(memory);
-            expand.hidden = topology !== "graph" || relatedIds(id).size === 0;
+            detailsComponent.show(memory, topology, topology === "graph" && relatedIds(id).size > 0, dateFormat);
             const start = Date.parse(memories[0].date);
             const end = Date.parse(memories.at(-1).date);
             const progress = memories.length === 1 ? 0.5
@@ -229,8 +202,6 @@ customElements.define("nim-memory", class extends HTMLElement {
         const timelineComponent = host.querySelector("nim-memory-timeline");
         const timelinePoint = timelineComponent.timelinePoint.bind(timelineComponent);
         const projectTimeline = timelineComponent.projectTimeline.bind(timelineComponent);
-        const timelineSlice = timelineComponent.timelineSlice.bind(timelineComponent);
-        const traceTimeline = (points) => timelineComponent.traceTimeline(timelineContext, points);
 
         function drawTimeline(now) {
             timelineFrame = undefined;
@@ -243,96 +214,11 @@ customElements.define("nim-memory", class extends HTMLElement {
             const elapsed = Math.max(0, (now - timelineOpenedAt) / 1000);
 
             if (still || now - lastTimelineDraw >= 30 || !lastTimelineDraw) {
-                const width = timelineWidth;
-                const height = timelineHeight;
-                const time = still ? 0 : elapsed;
-                const reveal = still ? 1 : Math.min(1, elapsed / 1.08);
-                const limit = reveal * reveal * (3 - 2 * reveal);
-                const selected = timelineFocus + (memoryById.get(selectedId).index * timelinePitch - timeline.scrollLeft) / width;
-
-                if (timelineHover) {
-                    timelineLiftAt = Number(timelineHover.dataset.progress);
-                }
-
-                timelineLift += ((timelineHover ? 1 : 0) - timelineLift) * (still ? 1 : 0.24);
-                timelineContext.clearRect(0, 0, width, height);
-                timelineContext.lineJoin = "round";
-
-                const slices = [];
-
-                for (let index = 0; index <= timelineSliceCount; index++) {
-                    const progress = index / timelineSliceCount;
-
-                    if (progress > limit) {
-                        break;
-                    }
-
-                    const lift = Math.max(0, 1 - Math.abs(progress - timelineLiftAt) / 0.024) * timelineLift;
-                    slices.push(timelineSlice(progress, width, height, time, lift));
-                }
-
-                timelineSlices = slices;
-
-                const glow = timelineContext.createLinearGradient(0, 0, width, 0);
-                glow.addColorStop(0, theme.cyan);
-                glow.addColorStop(0.4, "#4672ff");
-                glow.addColorStop(0.7, theme.violet);
-                glow.addColorStop(1, theme.pink);
-                timelineContext.strokeStyle = glow;
-                timelineContext.lineWidth = 1;
-
-                // A shallow flowing mesh, with no opaque cross-section fills.
-                const ribbonPoint = (progress, lane) => {
-                    const center = projectTimeline(timelinePoint(progress, width, height), width, height);
-                    const phase = progress * Math.PI * 5 + time * 0.18;
-                    const amplitude = Math.min(height * 0.085, 44);
-                    return { x: center.x, y: center.y + Math.sin(phase + lane * 2.4) * amplitude + lane * amplitude * 0.45 };
-                };
-                for (let lane = 0; lane <= 20; lane++) {
-                    timelineContext.beginPath();
-                    traceTimeline(slices.map((_, index) => ribbonPoint(index / timelineSliceCount, lane / 10 - 1)));
-                    timelineContext.globalAlpha = 0.48;
-                    timelineContext.stroke();
-                }
-                for (let index = 0; index < slices.length; index += 2) {
-                    timelineContext.beginPath();
-                    traceTimeline(Array.from({ length: 21 }, (_, lane) => ribbonPoint(index / timelineSliceCount, lane / 10 - 1)));
-                    timelineContext.globalAlpha = 0.28;
-                    timelineContext.stroke();
-                }
-                // A brighter center ridge keeps the sinusoidal strand legible on dim or high-contrast displays.
-                timelineContext.beginPath();
-                traceTimeline(slices.map((_, index) => ribbonPoint(index / timelineSliceCount, 0)));
-                timelineContext.globalAlpha = 0.82;
-                timelineContext.lineWidth = 1.4;
-                timelineContext.shadowColor = theme.cyan;
-                timelineContext.shadowBlur = 5;
-                timelineContext.stroke();
-                timelineContext.shadowBlur = 0;
-                timelineContext.globalAlpha = 1;
-                for (const button of visibleMarkers) {
-                    const progress = Number(button.dataset.progress);
-                    if (progress > limit) continue;
-                    const anchor = projectTimeline(timelinePoint(progress, width, height), width, height);
-                    const active = button.getAttribute("aria-current") === "true";
-                    timelineContext.beginPath();
-                    timelineContext.arc(anchor.x, anchor.y, active ? 4.5 : 2.8, 0, Math.PI * 2);
-                    timelineContext.fillStyle = active ? theme.cyan : "#d9ddff";
-                    timelineContext.shadowColor = active ? theme.cyan : theme.violet;
-                    timelineContext.shadowBlur = active ? 14 : 7;
-                    timelineContext.fill();
-                    timelineContext.shadowBlur = 0;
-                    if (active) {
-                        timelineContext.beginPath();
-                        timelineContext.arc(anchor.x, anchor.y, 10, 0, Math.PI * 2);
-                        timelineContext.strokeStyle = theme.cyan;
-                        timelineContext.lineWidth = 0.8;
-                        timelineContext.stroke();
-                        const card = host.querySelector(".memory-selection");
-                        card.style.left = `${anchor.x}px`;
-                        card.style.top = `${anchor.y - 54}px`;
-                    }
-                }
+                const frame = timelineComponent.draw({ timelineWidth, timelineHeight, timelineHover, timelineContext,
+                    timelineSliceCount, theme, visibleMarkers, host, still, elapsed, timelineLift, timelineLiftAt });
+                timelineSlices = frame.slices;
+                timelineLift = frame.timelineLift;
+                timelineLiftAt = frame.timelineLiftAt;
                 lastTimelineDraw = now;
             }
 
@@ -356,7 +242,10 @@ customElements.define("nim-memory", class extends HTMLElement {
             timelineLift = 0;
         }
 
-        const makeSvgElement = host.querySelector("nim-memory-graph").makeSvgElement.bind(host.querySelector("nim-memory-graph"));
+        const graphComponent = host.querySelector("nim-memory-graph");
+        const makeSvgElement = graphComponent.makeSvgElement.bind(graphComponent);
+        const positionGraphEdge = graphComponent.positionGraphEdge.bind(graphComponent);
+        const moveGraphNodes = () => graphComponent.moveNodes(graphNodes, graphEdges, hoveredNode ?? focusedNode, reducedMotion, positionDetails);
 
         function measureTimeline() {
             const width = timeline.clientWidth;
@@ -628,74 +517,7 @@ customElements.define("nim-memory", class extends HTMLElement {
         function clearGraphFocus() {
             hoveredNode = undefined;
             focusedNode = undefined;
-            cancelAnimationFrame(graphFrame);
-        }
-
-        function positionGraphEdge(line, joint, from, to) {
-            const x1 = from.x + from.dx;
-            const y1 = from.y + from.dy;
-            const x2 = to.x + to.dx;
-            const y2 = to.y + to.dy;
-            line.setAttribute("x1", x1);
-            line.setAttribute("y1", y1);
-            line.setAttribute("x2", x2);
-            line.setAttribute("y2", y2);
-            joint.setAttribute("transform", `translate(${(x1 + x2) / 2} ${(y1 + y2) / 2}) rotate(45)`);
-        }
-
-        function moveGraphNodes() {
-            cancelAnimationFrame(graphFrame);
-            const highlightedId = hoveredNode ?? focusedNode;
-            const anchor = graphNodes.get(highlightedId);
-
-            for (const { line, fromId, toId } of graphEdges.values()) {
-                line.classList.toggle("memory-link-highlight", fromId === highlightedId || toId === highlightedId);
-            }
-
-            const moves = [...graphNodes.values()].map((node) => {
-                let x = 0;
-                let y = 0;
-
-                if (anchor && anchor !== node) {
-                    const dx = node.x - anchor.x;
-                    const dy = node.y - anchor.y;
-                    const distance = Math.hypot(dx, dy);
-                    const push = Math.max(0, 38 * (1 - distance / 410));
-                    x = dx / distance * push;
-                    y = dy / distance * push;
-                }
-
-                return { node, x, y, dx: node.dx, dy: node.dy, scale: node.scale, targetScale: anchor === node ? 1.55 : 1 };
-            }).filter((move) => move.x !== move.dx || move.y !== move.dy || move.scale !== move.targetScale);
-            const movingNodes = new Set(moves.map(({ node }) => node));
-            const movingEdges = [...graphEdges.values()].filter(({ from, to }) => movingNodes.has(from) || movingNodes.has(to));
-            const start = performance.now();
-
-            function draw(now) {
-                const progress = reducedMotion.matches || graph.hidden ? 1 : Math.min(1, (now - start) / 180);
-                const ease = 1 - (1 - progress) ** 3;
-
-                for (const move of moves) {
-                    const { node } = move;
-                    node.dx = move.dx + (move.x - move.dx) * ease;
-                    node.dy = move.dy + (move.y - move.dy) * ease;
-                    node.scale = move.scale + (move.targetScale - move.scale) * ease;
-                    node.button.style.transform = `translate(${node.dx}px, ${node.dy}px) scale(${node.scale})`;
-                    node.button.style.zIndex = anchor === node ? "1" : "";
-                }
-
-                for (const { line, joint, from, to } of movingEdges) {
-                    positionGraphEdge(line, joint, from, to);
-                }
-
-                positionDetails();
-
-                if (progress < 1 && moves.length) {
-                    graphFrame = requestAnimationFrame(draw);
-                }
-            }
-
-            draw(start);
+            graphComponent.stop();
         }
 
         function positionDetails() {
@@ -709,15 +531,8 @@ customElements.define("nim-memory", class extends HTMLElement {
         }
 
         function showDetails(id, button) {
-            const memory = memoryById.get(id);
             selectMemory(id);
             detailAnchor = button;
-            details.dataset.topology = topology;
-            detailTitle.textContent = memory.title;
-            detailSummary.innerHTML = renderSummaryMarkdown(memory.summary);
-            renderMemoryArtifacts(memory);
-            expand.hidden = topology !== "graph" || relatedIds(id).size === 0;
-            details.hidden = false;
             positionDetails();
             detailClose.focus();
         }
@@ -1008,8 +823,6 @@ customElements.define("nim-memory", class extends HTMLElement {
                 selectMemory(memory.id);
 
                 if (!details.hidden) {
-                    detailTitle.textContent = memory.title;
-                    detailSummary.innerHTML = renderSummaryMarkdown(summary);
                     positionDetails();
                 }
             }

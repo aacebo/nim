@@ -81,6 +81,21 @@ impl Qwen2Generator {
         let temperature = chat.temperature.unwrap_or(0.7);
         let top_p = chat.top_p.unwrap_or(0.8);
 
+        if !matches!(chat.messages.first(), Some(ChatMessage::System(message)) if message.role == ChatMessageRole::System) {
+            chat.messages.insert(
+                0,
+                ChatSystemMessage {
+                    role: ChatMessageRole::System,
+                    name: None,
+                    content: ChatMessageContent::String(
+                        "You are Nim, a neural intelligence mesh. You are a helpful assistant.".into(),
+                    ),
+                    extra: Default::default(),
+                }
+                .into(),
+            );
+        }
+
         if let Some(max_thinking_tokens) = chat.max_thinking_tokens {
             let instruction = format!(
                 "Before your answer, reason through the request inside <think> and </think> tags using at most {max_thinking_tokens} tokens. Then provide your answer after the closing tag."
@@ -134,7 +149,7 @@ impl Qwen2Generator {
                 let mut offset = 0;
                 let mut tokens = Vec::new();
                 let mut history = ids.to_vec();
-                let mut sampler = QwenSampler::new(temperature, top_p);
+                let mut sampler = QwenSampler::with_top_k(temperature, top_p, Some(20));
                 let mut presence = chat
                     .presence_penalty
                     .filter(|value| *value > 0.0)

@@ -21,7 +21,7 @@ use super::{repetition, tool_constraint::ToolConstraint};
 
 const MIN_THINKING_TOKENS: usize = 16;
 const ANSWER_RESERVE: usize = 1024;
-const DEFAULT_OUTPUT_TOKENS: usize = 4096;
+const DEFAULT_OUTPUT_TOKENS: usize = 32768;
 
 pub struct Qwen3Generator {
     model: Mutex<Qwen3Runtime>,
@@ -191,22 +191,23 @@ impl Qwen3Generator {
     ) -> nim_error::Result<(nim_error::Result<Option<ChatAgentMessage>>, Option<StopReason>, Usage, bool)> {
         let tokenizer = model.tokenizer()?;
         let mut chat = chat.clone();
-        let temperature = chat
-            .temperature
-            .unwrap_or(if chat.max_thinking_tokens.is_some() { 0.6 } else { 0.7 });
-        let top_p = chat
-            .top_p
-            .unwrap_or(if chat.max_thinking_tokens.is_some() { 0.95 } else { 0.8 });
         let respond = chat
             .messages
             .last()
             .is_none_or(|message| !matches!(message, ChatMessage::Agent(_)));
         let thinking_budget = chat.max_thinking_tokens.filter(|_| respond);
         let thinking = thinking_budget.is_some();
+        let temperature = chat.temperature.unwrap_or(if thinking { 0.6 } else { 0.7 });
+        let top_p = chat.top_p.unwrap_or(if thinking { 0.95 } else { 0.8 });
         let last = chat.messages.len().saturating_sub(1);
+        let last_user = chat
+            .messages
+            .iter()
+            .rposition(|message| matches!(message, ChatMessage::User(_)))
+            .unwrap_or(chat.messages.len());
 
         for (index, message) in chat.messages.iter_mut().enumerate() {
-            if !respond && index == last {
+            if index > last_user || !respond && index == last {
                 continue;
             }
 
@@ -314,10 +315,14 @@ impl Qwen3Generator {
             let mut reasoning = Vec::new();
             let mut answer = Vec::new();
             let mut sampler = QwenSampler::with_top_k(temperature, top_p, Some(20));
-            let mut presence = chat
+            let presence_penalty = chat
                 .presence_penalty
-                .filter(|value| *value > 0.0)
-                .map(|value| Presence::new(value, tokenizer));
+                .unwrap_or(if matches!(&*network, Qwen3Runtime::Quantized(_)) {
+                    1.5
+                } else {
+                    0.0
+                });
+            let mut presence = (presence_penalty > 0.0).then(|| Presence::new(presence_penalty, tokenizer));
             let mut thinking_open = thinking;
             let mut forced = VecDeque::new();
             let mut guided = false;

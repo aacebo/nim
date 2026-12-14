@@ -23,6 +23,7 @@ impl<'a> TaskService<'a> {
                 name: value.name,
                 source: serde_json::to_value(value.source)?,
                 status: serde_json::to_value(TaskStatus::Pending)?,
+                events: serde_json::json!(0),
                 created_at: now,
                 updated_at: now,
             })

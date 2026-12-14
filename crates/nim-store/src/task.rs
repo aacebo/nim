@@ -22,7 +22,8 @@ impl<'a> TaskStorage<'a> {
                 status,
                 created_at,
                 updated_at,
-                parent_id
+                parent_id,
+                to_jsonb((SELECT COUNT(*) FROM task_events WHERE task_events.task_id = tasks.id)) AS events
             FROM tasks
             WHERE id = $1
             "#,
@@ -36,7 +37,7 @@ impl<'a> TaskStorage<'a> {
     pub async fn find_by_model_id(&self, model_id: uuid::Uuid) -> Result<Vec<types::TaskRow>, sqlx::Error> {
         sqlx::query_as(
             r#"
-            SELECT tasks.*
+            SELECT tasks.*, to_jsonb((SELECT COUNT(*) FROM task_events WHERE task_events.task_id = tasks.id)) AS events
             FROM tasks
             JOIN models_tasks ON models_tasks.task_id = tasks.id
             WHERE models_tasks.model_id = $1
@@ -48,25 +49,76 @@ impl<'a> TaskStorage<'a> {
     }
 
     #[tracing::instrument(skip(self))]
-    pub async fn find_by_artifact_id(&self, artifact_id: uuid::Uuid) -> Result<Vec<types::TaskRow>, sqlx::Error> {
-        sqlx::query_as(
+    pub async fn find_by_artifact_id(
+        &self,
+        artifact_id: uuid::Uuid,
+        page: Page,
+    ) -> Result<PageResponse<types::TaskRow>, sqlx::Error> {
+        let data: Vec<types::TaskRow> = sqlx::query_as(
             r#"
-            SELECT tasks.*
+            SELECT tasks.*, COALESCE((
+                            SELECT jsonb_agg(
+                                CASE WHEN summary.count = 1 THEN
+                                    jsonb_build_object(
+                                        'type', 'event', 'id', 'task_event_' || replace(summary.first_id::text, '-', ''),
+                                        'name', summary.name, 'created_at', summary.created_at
+                                    ) || CASE WHEN summary.name LIKE 'nim.message.response.tool.%' THEN
+                                        jsonb_build_object('content', (SELECT content FROM task_events WHERE id = summary.first_id))
+                                    ELSE '{}'::jsonb END
+                                ELSE jsonb_build_object(
+                                    'type', 'group', 'name', summary.name, 'count', summary.count,
+                                    'first_id', 'task_event_' || replace(summary.first_id::text, '-', ''),
+                                    'last_id', 'task_event_' || replace(summary.last_id::text, '-', ''),
+                                    'created_at', summary.created_at
+                                ) END ORDER BY summary.created_at, summary.first_id
+                            ) FROM (
+                                SELECT name, (array_agg(id ORDER BY created_at, id))[1] AS first_id,
+                                    (array_agg(id ORDER BY created_at DESC, id DESC))[1] AS last_id,
+                                    count(*) AS count, min(created_at) AS created_at
+                                FROM (
+                                    SELECT *, sum(CASE WHEN name LIKE 'nim.message.response.tool.%'
+                                        OR name IS DISTINCT FROM previous THEN 1 ELSE 0 END)
+                                        OVER (ORDER BY created_at, id) AS group_id
+                                    FROM (
+                                        SELECT id, name, created_at, lag(name) OVER (ORDER BY created_at, id) AS previous
+                                        FROM task_events WHERE task_id = tasks.id
+                                    ) ordered
+                                ) grouped GROUP BY group_id, name
+                            ) summary
+                        ), '[]'::jsonb) AS events
             FROM tasks
             JOIN artifacts_tasks ON artifacts_tasks.task_id = tasks.id
             WHERE artifacts_tasks.artifact_id = $1
+                AND ($2::timestamptz IS NULL OR ($5 AND (tasks.created_at, tasks.id) > ($2, $3::uuid))
+                    OR (NOT $5 AND (tasks.created_at, tasks.id) < ($2, $3::uuid)))
+            ORDER BY CASE WHEN $5 THEN tasks.created_at END ASC, CASE WHEN $5 THEN tasks.id END ASC,
+                CASE WHEN NOT $5 THEN tasks.created_at END DESC, CASE WHEN NOT $5 THEN tasks.id END DESC
+            LIMIT $4
             "#,
         )
         .bind(artifact_id)
+        .bind(page.cursor.map(|cursor| cursor.timestamp))
+        .bind(page.cursor.map(|cursor| cursor.id))
+        .bind(i64::try_from(page.limit).unwrap_or(i64::MAX))
+        .bind(matches!(page.direction, crate::Direction::Asc))
         .fetch_all(self.pool)
-        .await
+        .await?;
+
+        Ok(PageResponse {
+            size: page.limit,
+            next: data.last().filter(|_| data.len() == page.limit).map(|task| Cursor {
+                id: task.id,
+                timestamp: task.created_at,
+            }),
+            data,
+        })
     }
 
     #[tracing::instrument(skip(self))]
     pub async fn find_by_chat_id(&self, chat_id: uuid::Uuid) -> Result<Vec<types::TaskRow>, sqlx::Error> {
         sqlx::query_as(
             r#"
-            SELECT tasks.*
+            SELECT tasks.*, to_jsonb((SELECT COUNT(*) FROM task_events WHERE task_events.task_id = tasks.id)) AS events
             FROM tasks
             JOIN chats_tasks ON chats_tasks.task_id = tasks.id
             WHERE chats_tasks.chat_id = $1
@@ -78,18 +130,69 @@ impl<'a> TaskStorage<'a> {
     }
 
     #[tracing::instrument(skip(self))]
-    pub async fn find_by_message_id(&self, message_id: uuid::Uuid) -> Result<Vec<types::TaskRow>, sqlx::Error> {
-        sqlx::query_as(
+    pub async fn find_by_message_id(
+        &self,
+        message_id: uuid::Uuid,
+        page: Page,
+    ) -> Result<PageResponse<types::TaskRow>, sqlx::Error> {
+        let data: Vec<types::TaskRow> = sqlx::query_as(
             r#"
-            SELECT tasks.*
+            SELECT tasks.*, COALESCE((
+                            SELECT jsonb_agg(
+                                CASE WHEN summary.count = 1 THEN
+                                    jsonb_build_object(
+                                        'type', 'event', 'id', 'task_event_' || replace(summary.first_id::text, '-', ''),
+                                        'name', summary.name, 'created_at', summary.created_at
+                                    ) || CASE WHEN summary.name LIKE 'nim.message.response.tool.%' THEN
+                                        jsonb_build_object('content', (SELECT content FROM task_events WHERE id = summary.first_id))
+                                    ELSE '{}'::jsonb END
+                                ELSE jsonb_build_object(
+                                    'type', 'group', 'name', summary.name, 'count', summary.count,
+                                    'first_id', 'task_event_' || replace(summary.first_id::text, '-', ''),
+                                    'last_id', 'task_event_' || replace(summary.last_id::text, '-', ''),
+                                    'created_at', summary.created_at
+                                ) END ORDER BY summary.created_at, summary.first_id
+                            ) FROM (
+                                SELECT name, (array_agg(id ORDER BY created_at, id))[1] AS first_id,
+                                    (array_agg(id ORDER BY created_at DESC, id DESC))[1] AS last_id,
+                                    count(*) AS count, min(created_at) AS created_at
+                                FROM (
+                                    SELECT *, sum(CASE WHEN name LIKE 'nim.message.response.tool.%'
+                                        OR name IS DISTINCT FROM previous THEN 1 ELSE 0 END)
+                                        OVER (ORDER BY created_at, id) AS group_id
+                                    FROM (
+                                        SELECT id, name, created_at, lag(name) OVER (ORDER BY created_at, id) AS previous
+                                        FROM task_events WHERE task_id = tasks.id
+                                    ) ordered
+                                ) grouped GROUP BY group_id, name
+                            ) summary
+                        ), '[]'::jsonb) AS events
             FROM tasks
             JOIN messages_tasks ON messages_tasks.task_id = tasks.id
             WHERE messages_tasks.message_id = $1
+                AND ($2::timestamptz IS NULL OR ($5 AND (tasks.created_at, tasks.id) > ($2, $3::uuid))
+                    OR (NOT $5 AND (tasks.created_at, tasks.id) < ($2, $3::uuid)))
+            ORDER BY CASE WHEN $5 THEN tasks.created_at END ASC, CASE WHEN $5 THEN tasks.id END ASC,
+                CASE WHEN NOT $5 THEN tasks.created_at END DESC, CASE WHEN NOT $5 THEN tasks.id END DESC
+            LIMIT $4
             "#,
         )
         .bind(message_id)
+        .bind(page.cursor.map(|cursor| cursor.timestamp))
+        .bind(page.cursor.map(|cursor| cursor.id))
+        .bind(i64::try_from(page.limit).unwrap_or(i64::MAX))
+        .bind(matches!(page.direction, crate::Direction::Asc))
         .fetch_all(self.pool)
-        .await
+        .await?;
+
+        Ok(PageResponse {
+            size: page.limit,
+            next: data.last().filter(|_| data.len() == page.limit).map(|task| Cursor {
+                id: task.id,
+                timestamp: task.created_at,
+            }),
+            data,
+        })
     }
 
     #[tracing::instrument(skip(self))]
@@ -124,7 +227,8 @@ impl<'a> TaskStorage<'a> {
                 status,
                 created_at,
                 updated_at,
-                parent_id
+                parent_id,
+                to_jsonb((SELECT COUNT(*) FROM task_events WHERE task_events.task_id = tasks.id)) AS events
             "#,
         )
         .bind(value.id)
@@ -160,7 +264,8 @@ impl<'a> TaskStorage<'a> {
                 status,
                 created_at,
                 updated_at,
-                parent_id
+                parent_id,
+                to_jsonb((SELECT COUNT(*) FROM task_events WHERE task_events.task_id = tasks.id)) AS events
             "#,
         )
         .bind(value.id)
@@ -205,16 +310,12 @@ impl<'a> TaskEventStorage<'a> {
     }
 
     #[tracing::instrument(skip(self))]
-    pub async fn count_by_task_id(&self, task_id: uuid::Uuid) -> Result<i64, sqlx::Error> {
-        sqlx::query_scalar("SELECT COUNT(*) FROM task_events WHERE task_id = $1")
-            .bind(task_id)
-            .fetch_one(self.pool)
-            .await
-    }
-
-    #[tracing::instrument(skip(self))]
-    pub async fn find_by_task_id(&self, task_id: uuid::Uuid) -> Result<Vec<types::TaskEventGroupRow>, sqlx::Error> {
-        sqlx::query_as(
+    pub async fn find_by_task_id(
+        &self,
+        task_id: uuid::Uuid,
+        page: Page,
+    ) -> Result<PageResponse<types::TaskEventGroupRow>, sqlx::Error> {
+        let data: Vec<types::TaskEventGroupRow> = sqlx::query_as(
             r#"
             WITH ordered AS (
                 SELECT id, name, created_at, LAG(name) OVER (ORDER BY created_at, id) AS previous
@@ -223,16 +324,36 @@ impl<'a> TaskEventStorage<'a> {
                 SELECT *, SUM(CASE WHEN name LIKE 'nim.message.response.tool.%' OR name IS DISTINCT FROM previous THEN 1 ELSE 0 END)
                     OVER (ORDER BY created_at, id) AS group_id
                 FROM ordered
+            ), summaries AS (
+                SELECT name, (ARRAY_AGG(id ORDER BY created_at, id))[1] AS first_id,
+                    (ARRAY_AGG(id ORDER BY created_at DESC, id DESC))[1] AS last_id,
+                    COUNT(*) AS count, MIN(created_at) AS created_at
+                FROM grouped GROUP BY group_id, name
             )
-            SELECT name, (ARRAY_AGG(id ORDER BY created_at, id))[1] AS first_id,
-                (ARRAY_AGG(id ORDER BY created_at DESC, id DESC))[1] AS last_id,
-                COUNT(*) AS count, MIN(created_at) AS created_at
-            FROM grouped GROUP BY group_id, name ORDER BY group_id
+            SELECT summaries.* FROM summaries
+            WHERE $2::timestamptz IS NULL OR ($5 AND (created_at, first_id) > ($2, $3::uuid))
+                OR (NOT $5 AND (created_at, first_id) < ($2, $3::uuid))
+            ORDER BY CASE WHEN $5 THEN created_at END ASC, CASE WHEN $5 THEN first_id END ASC,
+                CASE WHEN NOT $5 THEN created_at END DESC, CASE WHEN NOT $5 THEN first_id END DESC
+            LIMIT $4
             "#,
         )
         .bind(task_id)
+        .bind(page.cursor.map(|cursor| cursor.timestamp))
+        .bind(page.cursor.map(|cursor| cursor.id))
+        .bind(i64::try_from(page.limit).unwrap_or(i64::MAX))
+        .bind(matches!(page.direction, crate::Direction::Asc))
         .fetch_all(self.pool)
-        .await
+        .await?;
+
+        Ok(PageResponse {
+            size: page.limit,
+            next: data.last().filter(|_| data.len() == page.limit).map(|event| Cursor {
+                id: event.first_id,
+                timestamp: event.created_at,
+            }),
+            data,
+        })
     }
 
     #[tracing::instrument(skip(self))]

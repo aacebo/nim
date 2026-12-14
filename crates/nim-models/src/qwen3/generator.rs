@@ -15,7 +15,7 @@ use nim_chat::{
 
 use nim_ai::{Complete, Model, Summarize, SummarizeOptions, TextOutput};
 
-use crate::qwen::QwenSampler;
+use crate::qwen::{Presence, QwenSampler};
 
 use super::{repetition, tool_constraint::ToolConstraint};
 
@@ -314,12 +314,16 @@ impl Qwen3Generator {
             let mut reasoning = Vec::new();
             let mut answer = Vec::new();
             let mut sampler = QwenSampler::with_top_k(temperature, top_p, Some(20));
+            let mut presence = chat
+                .presence_penalty
+                .filter(|value| *value > 0.0)
+                .map(|value| Presence::new(value, tokenizer));
             let mut thinking_open = thinking;
             let mut forced = VecDeque::new();
             let mut guided = false;
             let mut finished = false;
             let started_at = Instant::now();
-            let mut snapshot_at = started_at - std::time::Duration::from_millis(50);
+            let mut snapshot_at = started_at - std::time::Duration::from_millis(20);
             #[cfg(target_os = "macos")]
             if let Ok(device) = model.device().as_metal_device() {
                 tracing::debug!(
@@ -359,6 +363,12 @@ impl Qwen3Generator {
                             logits
                         } else {
                             apply_repeat_penalty(&logits, 1.1, history)?
+                        };
+
+                        let logits = if !thinking_open && let Some(presence) = &presence {
+                            presence.apply(&logits)?
+                        } else {
+                            logits
                         };
 
                         if !thinking_open && let Some(constraint) = &mut constraint {
@@ -471,6 +481,10 @@ impl Qwen3Generator {
                         answer.push(token);
                         output.push(token);
 
+                        if let Some(presence) = &mut presence {
+                            presence.observe(tokenizer, token)?;
+                        }
+
                         if let Some(repeated) = repetition::repeated(&answer) {
                             stop_reason = Some(StopReason::Repetition);
 
@@ -489,7 +503,7 @@ impl Qwen3Generator {
                     }
 
                     if let Some(emit) = &mut *emit
-                        && snapshot_at.elapsed() >= std::time::Duration::from_millis(50)
+                        && snapshot_at.elapsed() >= std::time::Duration::from_millis(20)
                     {
                         let text = tokenizer.decode(&output, false).map_err(nim_error::Diagnostic::message)?;
                         emit(crate::qwen::snapshot(&text))?;
@@ -602,7 +616,7 @@ impl nim_ai::StreamComplete for Qwen3Generator {
     fn stream_complete(self: std::sync::Arc<Self>, model: Model, chat: Chat) -> nim_ai::CompletionStream {
         let (sender, receiver) = tokio::sync::mpsc::channel(16);
         tokio::task::spawn_blocking(move || {
-            let mut last = Instant::now() - std::time::Duration::from_millis(50);
+            let mut last = Instant::now() - std::time::Duration::from_millis(20);
             let mut sequence = 0;
             let mut previous = Vec::new();
             let mut pending = None;
@@ -612,7 +626,7 @@ impl nim_ai::StreamComplete for Qwen3Generator {
                 }
 
                 if matches!(event, nim_chat::ChatMessageContentEvent::Replace { .. })
-                    && last.elapsed() < std::time::Duration::from_millis(50)
+                    && last.elapsed() < std::time::Duration::from_millis(20)
                 {
                     pending = Some(event);
                     return Ok(());

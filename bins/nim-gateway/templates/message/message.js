@@ -5,7 +5,8 @@ customElements.define("nim-message", class extends HTMLElement {
         this.message = JSON.parse(message);
         this.annotations = JSON.parse(annotations);
         this.artifacts = this.message.artifacts || [];
-        this.tasks = JSON.parse(template.dataset.tasks || "[]");
+        this.tasks = Array.isArray(this.message.tasks) ? this.message.tasks : [];
+        this.taskCount = Array.isArray(this.message.tasks) ? this.tasks.length : this.message.tasks || 0;
         this.append(template.content.cloneNode(true));
         this.dialog = this.querySelector("dialog");
         const body = this.querySelector(".message-view-body");
@@ -99,9 +100,7 @@ customElements.define("nim-message", class extends HTMLElement {
     }
 
     renderMarkdown(content) {
-        const renderer = new marked.Renderer();
-        renderer.html = () => "";
-        return DOMPurify.sanitize(marked.parse(content, { gfm: true, renderer }));
+        return window.nimRenderMarkdown(content);
     }
 
     async copyPayload(button) {
@@ -121,6 +120,7 @@ customElements.define("nim-message", class extends HTMLElement {
         const body = this.querySelector(".message-view-body");
         this.dialog.classList.remove("is-scrolled");
         body.scrollTop = 0;
+        body.querySelector(".message-task-list")?.disposeTaskList?.();
         body.querySelectorAll(".message-task-row").forEach((row) => row.disposeTaskEvents?.());
         body.classList.toggle("is-content", tab === "content");
         body.classList.toggle("is-json", tab === "json");
@@ -318,19 +318,17 @@ customElements.define("nim-message", class extends HTMLElement {
         const section = document.createElement("section");
         const list = document.createElement("div");
         section.className = "message-section message-tasks";
-        section.append(this.sectionHeader("Tasks", this.tasks.length, this.tasks.length === 1 ? "task" : "tasks"));
+        section.append(this.sectionHeader("Tasks", this.taskCount, this.taskCount === 1 ? "task" : "tasks"));
         list.className = "message-task-list";
 
-        if (!this.tasks.length) {
+        if (!this.taskCount) {
             const empty = document.createElement("p");
             empty.className = "message-empty";
             empty.textContent = "No tasks linked to this message.";
             list.append(empty);
         }
 
-        for (const { task, event_count } of this.tasks) {
-            list.append(window.nimTaskEvents(task, event_count, (value) => this.formatDate(value)));
-        }
+        window.nimTaskList(list, this.tasks, null, `/chats/${encodeURIComponent(this.message.chat_id)}/messages/${encodeURIComponent(this.message.id)}/tasks`, (value) => this.formatDate(value), this.taskCount);
 
         section.append(list);
         return section;
@@ -385,6 +383,7 @@ customElements.define("nim-message", class extends HTMLElement {
         this.render("content");
         this.dialog.showModal();
         this.dialog.addEventListener("close", () => {
+            this.querySelector(".message-task-list")?.disposeTaskList?.();
             this.querySelectorAll(".message-task-row").forEach((row) => row.disposeTaskEvents?.());
             this.trigger?.focus();
         }, { once: true });

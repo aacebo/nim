@@ -4,6 +4,8 @@ use crate::Context;
 pub struct ToolQuery {
     pub text: String,
     pub namespace: Option<String>,
+
+    #[serde(default = "defaults::limit")]
     pub limit: usize,
 }
 
@@ -117,5 +119,11 @@ impl<T: Tool> ToolErased for T {
                 .map_err(nim_error::IntoDiagnostic::into_diagnostic)?;
             Ok(out)
         })
+    }
+}
+
+mod defaults {
+    pub fn limit() -> usize {
+        5
     }
 }

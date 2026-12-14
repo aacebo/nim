@@ -72,14 +72,46 @@ async fn messages(ctx: Context, mut shutdown: tokio::sync::watch::Receiver<bool>
 
             let signal: nim::signals::Signal<nim::state::Message> = signal.to_signal()?;
 
-            if !matches!(&signal.content.content, nim::chat::ChatMessage::User(_)) {
+            let valid = match subject.as_str() {
+                "nim.message.interpretation.completed" => matches!(&signal.content.content, nim::chat::ChatMessage::User(_)),
+                "nim.message.response.retry" => matches!(&signal.content.content, nim::chat::ChatMessage::Agent(_)),
+                _ => false,
+            };
+
+            if !valid {
                 ctx.ack().await?;
                 return Ok(());
             }
 
-            let res = routes::message::on_interpretation_completed(ctx.clone(), signal.clone())
-                .in_current_span()
-                .await;
+            let work = async {
+                match subject.as_str() {
+                    "nim.message.interpretation.completed" => {
+                        routes::message::on_interpretation_completed(ctx.clone(), signal.clone())
+                            .in_current_span()
+                            .await
+                    }
+                    "nim.message.response.retry" => {
+                        routes::message::on_response_retry(ctx.clone(), signal.clone())
+                            .in_current_span()
+                            .await
+                    }
+                    _ => {
+                        ctx.ack().await?;
+                        Ok(())
+                    }
+                }
+            };
+
+            tokio::pin!(work);
+            let mut progress = tokio::time::interval(std::time::Duration::from_secs(60));
+            progress.tick().await;
+
+            let res = loop {
+                tokio::select! {
+                    result = &mut work => break result,
+                    _ = progress.tick() => ctx.ack_progress().await?,
+                }
+            };
 
             match res {
                 Ok(_) => {

@@ -82,7 +82,7 @@ window.nimEventList = (events, formatDate, groupSequential = true) => {
     return list;
 };
 
-window.nimTaskEvents = (task, eventCount, formatDate) => {
+window.nimTaskEvents = (task, eventCount, formatDate, initialEvents) => {
     const row = document.createElement("details");
     const summary = document.createElement("summary");
     const name = document.createElement("span");
@@ -102,7 +102,6 @@ window.nimTaskEvents = (task, eventCount, formatDate) => {
     let controller;
     row.disposeTaskEvents = () => {
         controller?.abort();
-        task.events = [];
         row.querySelector(":scope > .message-task-events")?.remove();
     };
     row.addEventListener("toggle", async () => {
@@ -115,11 +114,17 @@ window.nimTaskEvents = (task, eventCount, formatDate) => {
         list.textContent = "Loading events…";
         row.append(list);
         try {
-            const response = await window.nimContext.fetch(`/tasks/${encodeURIComponent(task.id)}/events`, { signal });
-            if (!response.ok) throw new Error("Unable to load events.");
-            const groups = await response.json();
+            let page = initialEvents;
+            if (!page) {
+                const query = new URLSearchParams({ limit: "20", direction: "desc" });
+                const response = await window.nimContext.fetch(`/tasks/${encodeURIComponent(task.id)}/events?${query}`, { signal });
+                if (!response.ok) throw new Error("Unable to load events.");
+                page = await response.json();
+            }
+            const groups = [...page.data].reverse();
+            const groupCursor = (entry) => window.nimCursor({ id: entry.type === "group" ? entry.first_id : entry.id, created_at: entry.created_at });
+            let cursor = page.next && page.data.length ? groupCursor(page.data.at(-1)) : null;
             if (signal.aborted || !row.open || !row.isConnected) return;
-            task.events = groups;
             list.replaceChildren();
             if (!groups.length) list.textContent = "No events for this task.";
             const eventDetail = (group) => {
@@ -215,9 +220,101 @@ window.nimTaskEvents = (task, eventCount, formatDate) => {
                 return detail;
             };
             for (const group of groups) list.append(eventDetail(group));
+            const body = row.closest(".message-view-body");
+            let pending = false;
+            let failed = false;
+            const loadOlder = async () => {
+                if (!cursor || pending || failed || signal.aborted || !body) return;
+                pending = true;
+                try {
+                    const query = new URLSearchParams({ limit: "20", direction: "desc", cursor });
+                    const result = await window.nimContext.fetch(`/tasks/${encodeURIComponent(task.id)}/events?${query}`, { signal });
+                    if (!result.ok) throw new Error("Unable to load events.");
+                    const page = await result.json();
+                    if (signal.aborted || !row.open || !row.isConnected) return;
+                    const height = body.scrollHeight;
+                    const older = [...page.data].reverse();
+                    for (const group of older.reverse()) list.prepend(eventDetail(group));
+                    cursor = page.next && page.data.length ? groupCursor(page.data.at(-1)) : null;
+                    body.scrollTop += body.scrollHeight - height;
+                } catch (error) {
+                    if (!signal.aborted) {
+                        failed = true;
+                        const retry = document.createElement("button");
+                        retry.type = "button";
+                        retry.textContent = "Retry loading events";
+                        retry.onclick = () => { retry.remove(); failed = false; void loadOlder(); };
+                        list.prepend(retry);
+                    }
+                } finally {
+                    pending = false;
+                    if (!failed && cursor && body.scrollHeight <= body.clientHeight) queueMicrotask(loadOlder);
+                }
+            };
+            body?.addEventListener("scroll", () => {
+                const top = list.getBoundingClientRect().top - body.getBoundingClientRect().top;
+                if (top >= -16 && top <= 16 && row.open) void loadOlder();
+            }, { signal });
+            if (body && body.scrollHeight <= body.clientHeight) void loadOlder();
         } catch (error) {
             if (!signal.aborted) list.textContent = error.message || "Unable to load events.";
         }
     });
     return row;
+};
+
+window.nimTaskList = (list, tasks, next, url, formatDate, count = tasks.length) => {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    let cursor = next && tasks.length ? window.nimCursor(tasks[0]) : null;
+    let hasMore = Boolean(cursor) || !tasks.length && count > 0;
+    let pending = false;
+    let failed = false;
+    list.disposeTaskList = () => controller.abort();
+    const append = (task) => {
+        const events = Array.isArray(task.events) ? task.events : null;
+        const count = events ? events.reduce((total, event) => total + (event.type === "group" ? event.count : 1), 0) : task.events || 0;
+        const page = events ? { data: [...events].reverse(), next: null } : null;
+        return window.nimTaskEvents(task, count, formatDate, page);
+    };
+    for (const task of tasks) list.append(append(task));
+
+    const load = async () => {
+        if (!hasMore || pending || failed || signal.aborted) return;
+        const body = list.closest(".message-view-body");
+        if (!body) return;
+        pending = true;
+        try {
+            const query = new URLSearchParams({ limit: "10", direction: "desc" });
+            if (cursor) query.set("cursor", cursor);
+            const response = await window.nimContext.fetch(`${url}?${query}`, { signal });
+            if (!response.ok) throw new Error("Unable to load tasks.");
+            const page = await response.json();
+            if (signal.aborted || !list.isConnected) return;
+            const height = body.scrollHeight;
+            for (const task of page.data) list.prepend(append(task));
+            cursor = page.next && page.data.length ? window.nimCursor(page.data.at(-1)) : null;
+            hasMore = Boolean(cursor);
+            body.scrollTop += body.scrollHeight - height;
+        } catch (error) {
+            if (!signal.aborted) {
+                failed = true;
+                const retry = document.createElement("button");
+                retry.type = "button";
+                retry.textContent = "Retry loading tasks";
+                retry.onclick = () => { retry.remove(); failed = false; void load(); };
+                list.prepend(retry);
+            }
+        } finally {
+            pending = false;
+            if (!failed && hasMore && body.scrollHeight <= body.clientHeight) queueMicrotask(load);
+        }
+    };
+
+    queueMicrotask(() => {
+        const body = list.closest(".message-view-body");
+        if (!body || signal.aborted) return;
+        body.addEventListener("scroll", () => { if (body.scrollTop <= 16) void load(); }, { signal });
+        if (body.scrollHeight <= body.clientHeight) void load();
+    });
 };

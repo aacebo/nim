@@ -50,6 +50,13 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 this.dispatchEvent(new CustomEvent("nim-chat-newer", { bubbles: true }));
             }
         }, true);
+        this.responseObserver = new IntersectionObserver((entries) => {
+            for (const entry of entries) {
+                if (entry.isIntersecting && entry.target.dataset.responseId) {
+                    this.dispatchEvent(new CustomEvent("nim-response-visible", { bubbles: true, detail: { id: entry.target.dataset.responseId } }));
+                }
+            }
+        });
         this.resizeObserver = new ResizeObserver((entries) => {
             const transcript = this.querySelector("#chat-transcript");
             const entry = entries.find((item) => item.target === transcript);
@@ -91,6 +98,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
 
     disconnectedCallback() {
         this.resizeObserver.disconnect();
+        this.responseObserver.disconnect();
         cancelAnimationFrame(this.scrollFrame);
         this.scrollFrame = 0;
         this.pendingMeasurements.clear();
@@ -270,9 +278,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
     }
 
     renderMarkdown(content) {
-        const renderer = new marked.Renderer();
-        renderer.html = () => "";
-        return DOMPurify.sanitize(marked.parse(content, { gfm: true, renderer }));
+        return window.nimRenderMarkdown(content);
     }
 
     renderStreamingMarkdown(element, source, thinking = false) {
@@ -1018,15 +1024,10 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         }
     }
 
-    activityView(key, activity, tasks = [], steps = [], thinking = [], streamTool = null, rounds = null, previousSteps = null, loadable = false, activityState = null) {
+    activityView(key, activity, tasks = [], steps = [], thinking = [], streamTool = null, rounds = null, previousSteps = null) {
         const updates = activity?.updates || [];
         const entries = this.toolSteps(tasks, steps, thinking, updates, streamTool, key, rounds, previousSteps);
-        if (activityState === "loading" || activityState === "empty" && !tasks.length) {
-            const status = document.createElement("div");
-            status.className = "chat-activity-commentary";
-            status.textContent = activityState === "loading" ? "Loading tool activity…" : "No tool activity";
-            entries.append(status);
-        }
+        const hasContent = [...entries.children].some((entry) => !entry.dataset.thinkingId || entry.thinkingText?.trim());
         const active = activity?.active;
         const label = active ? "Working" : activity?.elapsed ? `Worked for ${activity.elapsed}`
             : activity?.incomplete ? "Incomplete" : "Completed";
@@ -1034,7 +1035,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         container.className = "chat-run-activity";
         container.classList.toggle("is-active", !!active);
 
-        if (entries.childNodes.length || loadable) {
+        if (hasContent) {
             const details = document.createElement("details");
             const summary = document.createElement("summary");
             const status = document.createElement("span");
@@ -1097,9 +1098,58 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         if (label && activity?.active && label.textContent !== "Working") label.textContent = "Working";
     }
 
-    render({ open, chatMessages, messageTasks, activityStates, historyLoading, historyError, activity, sendWidgetMessage, responseFailure, retryResponse }) {
+    updateStreamingBody(message) {
+        const row = this.rows.get(`message:${message.id}`)?.row;
+        if (!row) return false;
+
+        const text = this.messageText(message.content?.content);
+        const element = row.querySelector(".chat-message-bubble > .chat-message-text");
+        if (!element) return !text.trim();
+        if (!text) return false;
+
+        this.renderStreamingMarkdown(element, text);
+        this.scheduleScroll();
+        return true;
+    }
+
+    updateStreaming(message, tasks, steps, activity) {
+        if (this.disclosures.size) return false;
+        const cached = this.rows.get(`message:${message.id}`);
+        const row = cached?.row;
+        const oldActivity = row?.querySelector(".chat-run-activity");
+        const oldDetails = oldActivity?.querySelector(":scope > details");
+        const oldSteps = oldDetails?.querySelector(":scope > .chat-activity-panel > .chat-tool-steps");
+
+        if (!oldSteps || oldDetails.dataset.activityId !== message.reply_to_id) return false;
+
+        const text = this.messageText(message.content?.content);
+        const oldText = row.querySelector(".chat-message-bubble > .chat-message-text");
+
+        if (text.trim() && !oldText) return false;
+
+        const thinking = (message.content?.content || []).filter((part) => part?.type === "thinking").map((part) => part.thinking);
+        const nextActivity = this.activityView(message.reply_to_id, activity, tasks, steps, thinking, message.stream_tool,
+            message.stream_rounds, oldSteps);
+        const nextSteps = nextActivity.querySelector(":scope > details > .chat-activity-panel > .chat-tool-steps");
+
+        if (!nextSteps) return false;
+
+        this.updateToolSteps(oldSteps, nextSteps);
+        if (oldText) this.renderStreamingMarkdown(oldText, text);
+        const oldLatest = oldActivity.querySelector(":scope > .chat-activity-latest");
+        const nextLatest = nextActivity.querySelector(":scope > .chat-activity-latest");
+        if (oldLatest && nextLatest) oldLatest.textContent = nextLatest.textContent;
+        else if (oldLatest) oldLatest.remove();
+        else if (nextLatest) oldActivity.append(nextLatest);
+
+        cached.signature = undefined;
+        this.scheduleScroll();
+        return true;
+    }
+
+    render({ open, chatMessages, messageTasks, activityStates, historyLoading, historyError, activity, sendWidgetMessage, responseFailures, retryResponse }) {
         if (this.disclosures.size) {
-            this.pendingRender = { open, chatMessages, messageTasks, activityStates, historyLoading, historyError, activity, sendWidgetMessage, responseFailure, retryResponse };
+            this.pendingRender = { open, chatMessages, messageTasks, activityStates, historyLoading, historyError, activity, sendWidgetMessage, responseFailures, retryResponse };
             return;
         }
 
@@ -1146,7 +1196,6 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             .filter((task) => task.name?.startsWith("tool."))
             .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
         const visible = ordered.filter((message) => message.content?.role !== "tool" && !message.content?.tool_calls?.length);
-        const latestRequest = [...visible].reverse().find((message) => message.content?.role === "user")?.id;
         const replies = new Map();
         for (const message of visible) {
             if (message.content?.role !== "agent" || !message.reply_to_id || !chatMessages.has(message.reply_to_id)) continue;
@@ -1225,7 +1274,8 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         };
 
         const appendResponseFailure = (message) => {
-            if (responseFailure?.requestId !== message.id || message.id !== latestRequest) return;
+            const responseFailure = responseFailures?.get(message.id);
+            if (!responseFailure) return;
             appendRow(`failure:${message.id}`, JSON.stringify(responseFailure), () => {
                 const row = document.createElement("li");
                 const panel = document.createElement("div");
@@ -1251,7 +1301,8 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                     detail.textContent = responseFailure.reason.split("\n")[0].replace(/^×\s*/, "");
                     button.type = "button";
                     button.textContent = "↻  Retry";
-                    button.addEventListener("click", () => { void retryResponse(message.id); });
+                    button.disabled = !responseFailure.responseId;
+                    button.addEventListener("click", () => { void retryResponse(responseFailure.responseId); });
                     text.append(title, detail);
                     panel.append(text, button);
                 }
@@ -1261,7 +1312,15 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             });
         };
 
+        const isRetrying = (id) => [...(responseFailures?.values() || [])]
+            .some((failure) => failure.requestId === id && failure.retrying);
+
         for (const message of messages) {
+            if (message.content?.role === "agent" && !message.content?.content && responseFailures?.has(message.id)
+                && !(activity?.active && activity.messageId === message.reply_to_id)) {
+                appendResponseFailure(message);
+                continue;
+            }
             const key = `message:${message.id}`;
             const run = activity?.messageId === message.reply_to_id ? activity : null;
             const signature = JSON.stringify([message, run, tasksFor(message.id), activityStates?.get(message.reply_to_id || message.id), steps.get(message.reply_to_id),
@@ -1272,7 +1331,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 appendRow(key, signature, () => previous.row);
 
                 if (activity?.messageId === message.id
-                    && !responseFailure?.retrying && !messages.some((item) => item.content?.role === "agent" && item.reply_to_id === message.id)) {
+                    && !isRetrying(message.id) && !messages.some((item) => item.content?.role === "agent" && item.reply_to_id === message.id)) {
                     appendRow(`activity:${message.id}`, JSON.stringify(activity), () => this.activityRow(activity));
                 }
 
@@ -1297,6 +1356,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             }
             const isUser = message.content?.role === "user";
             row.className = isUser ? "chat-message-user" : "chat-message-agent";
+            if (!isUser && message.reply_to_id && !streaming) row.dataset.responseId = message.id;
             body.className = "chat-message-body";
             bubble.className = "chat-message-bubble";
             metadata.className = "chat-message-footer";
@@ -1309,7 +1369,10 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             copy.setAttribute("aria-label", "Copy message");
             copy.title = "Copy message";
             copy.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"></rect><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path></svg>';
-            copy.addEventListener("click", () => { void navigator.clipboard?.writeText(content)?.catch(() => {}); });
+            copy.addEventListener("click", () => {
+                const text = copy.closest(".chat-message-agent, .chat-message-user")?.querySelector(".chat-message-bubble > .chat-message-text");
+                void navigator.clipboard?.writeText(text?.streamingMarkdown?.source ?? content)?.catch(() => {});
+            });
             const inspect = document.createElement("button");
             inspect.type = "button";
             inspect.setAttribute("aria-label", "View message details");
@@ -1440,20 +1503,14 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
                 const hasHistory = history.some((step) => step?.role === "agent" && Array.isArray(step.content)
                     && step.content.some((part) => part?.type === "thinking" && part.thinking));
 
-                const loadable = (message.tasks || []).some((task) => task.name === "nim.message.response");
+                const loadable = message.content?.role === "agent" && !!message.reply_to_id;
                 if (run || taskSteps.length || reasoning.length || hasHistory || loadable || message.stream_tool !== undefined) {
                     const activityId = message.reply_to_id || message.id;
                     const previousDetails = previous?.row.querySelector(".chat-run-activity > details");
                     const previousSteps = previousDetails?.dataset.activityId === activityId
                         ? previousDetails.querySelector(":scope > .chat-activity-panel > .chat-tool-steps") : null;
-                    body.append(this.activityView(activityId, status, taskSteps, history, reasoning, message.stream_tool, message.stream_rounds, previousSteps, loadable, activityStates?.get(activityId)));
+                    body.append(this.activityView(activityId, status, taskSteps, history, reasoning, message.stream_tool, message.stream_rounds, previousSteps));
                 }
-            }
-            if (!isUser && !messageContent && !(activity?.active && activity.messageId === message.reply_to_id)) {
-                const text = document.createElement("div");
-                text.className = "chat-message-text";
-                text.textContent = "Response incomplete.";
-                bubble.append(text);
             }
 
             if (bubble.childNodes.length) {
@@ -1464,7 +1521,7 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
             appendRow(key, signature, () => row);
 
             if (activity?.messageId === message.id
-                && !responseFailure?.retrying && !messages.some((item) => item.content?.role === "agent" && item.reply_to_id === message.id)) {
+                && !isRetrying(message.id) && !messages.some((item) => item.content?.role === "agent" && item.reply_to_id === message.id)) {
                 appendRow(`activity:${message.id}`, JSON.stringify(activity), () => this.activityRow(activity));
             }
 
@@ -1485,10 +1542,16 @@ customElements.define("nim-chat-transcript", class extends HTMLElement {
         }
 
         for (const row of [...chatMessageList.children]) {
-            if (!nextRows.has(row.dataset.rowKey) || nextRows.get(row.dataset.rowKey).row !== row) row.remove();
+            if (!nextRows.has(row.dataset.rowKey) || nextRows.get(row.dataset.rowKey).row !== row) {
+                this.responseObserver.unobserve(row);
+                row.remove();
+            }
         }
 
         this.rows = nextRows;
+        for (const { row } of nextRows.values()) {
+            if (row.dataset.responseId) this.responseObserver.observe(row);
+        }
 
         if (this.emotionPopover && !this.emotionPopover.trigger.isConnected) this.closeEmotionPopover();
 

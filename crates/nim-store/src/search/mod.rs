@@ -153,22 +153,7 @@ impl<'a> SearchStorage<'a> {
                         JOIN artifacts ON artifacts.id = messages_artifacts.artifact_id
                         WHERE messages_artifacts.message_id = messages.id
                     ), '[]'::jsonb),
-                    'tasks', COALESCE((
-                        SELECT jsonb_agg(
-                            jsonb_build_object(
-                                'id', tasks.id,
-                                'name', tasks.name,
-                                'source', tasks.source,
-                                'status', tasks.status,
-                                'external_id', messages_tasks.external_id,
-                                'created_at', tasks.created_at,
-                                'updated_at', tasks.updated_at
-                            ) ORDER BY messages_tasks.created_at, tasks.id
-                        )
-                        FROM messages_tasks
-                        JOIN tasks ON tasks.id = messages_tasks.task_id
-                        WHERE messages_tasks.message_id = messages.id
-                    ), '[]'::jsonb)
+                    'tasks', (SELECT COUNT(*) FROM messages_tasks WHERE messages_tasks.message_id = messages.id)
                 )) AS "inner"
             FROM messages
             LEFT JOIN LATERAL (
@@ -208,7 +193,8 @@ impl<'a> SearchStorage<'a> {
                 (1 - LEAST(artifacts.embedding <=> $1::vector, annotations.distance))::real AS similarity,
                 (to_jsonb(artifacts) || jsonb_build_object(
                     'embedding', artifacts.embedding::text::jsonb,
-                    'annotations', COALESCE(to_jsonb(artifact_annotation_partials.annotations), '[]'::jsonb)
+                    'annotations', COALESCE(to_jsonb(artifact_annotation_partials.annotations), '[]'::jsonb),
+                    'tasks', (SELECT COUNT(*) FROM artifacts_tasks WHERE artifacts_tasks.artifact_id = artifacts.id)
                 )) AS "inner"
             FROM artifacts
             LEFT JOIN LATERAL (
@@ -260,7 +246,8 @@ impl<'a> SearchStorage<'a> {
                     (1 - artifacts.distance)::real AS similarity,
                     (to_jsonb(artifacts) || jsonb_build_object(
                         'embedding', artifacts.embedding::text::jsonb,
-                        'annotations', COALESCE(to_jsonb(artifact_annotation_partials.annotations), '[]'::jsonb)
+                        'annotations', COALESCE(to_jsonb(artifact_annotation_partials.annotations), '[]'::jsonb),
+                    'tasks', (SELECT COUNT(*) FROM artifacts_tasks WHERE artifacts_tasks.artifact_id = artifacts.id)
                     )) - 'distance' AS "inner"
                 FROM artifact_distances AS artifacts
                 LEFT JOIN LATERAL (
@@ -304,22 +291,7 @@ impl<'a> SearchStorage<'a> {
                             JOIN artifacts ON artifacts.id = messages_artifacts.artifact_id
                             WHERE messages_artifacts.message_id = messages.id
                         ), '[]'::jsonb),
-                        'tasks', COALESCE((
-                            SELECT jsonb_agg(
-                                jsonb_build_object(
-                                    'id', tasks.id,
-                                    'name', tasks.name,
-                                    'source', tasks.source,
-                                    'status', tasks.status,
-                                    'external_id', messages_tasks.external_id,
-                                    'created_at', tasks.created_at,
-                                    'updated_at', tasks.updated_at
-                                ) ORDER BY messages_tasks.created_at, tasks.id
-                            )
-                            FROM messages_tasks
-                            JOIN tasks ON tasks.id = messages_tasks.task_id
-                            WHERE messages_tasks.message_id = messages.id
-                        ), '[]'::jsonb)
+                        'tasks', (SELECT COUNT(*) FROM messages_tasks WHERE messages_tasks.message_id = messages.id)
                     )) AS "inner"
                 FROM messages
                 LEFT JOIN LATERAL (

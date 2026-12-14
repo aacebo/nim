@@ -1,4 +1,4 @@
-use crate::{Source, Version};
+use crate::{CountOrArray, Source, Version};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Task {
@@ -9,6 +9,8 @@ pub struct Task {
     pub source: Source,
     #[serde(flatten)]
     pub status: TaskStatus,
+    #[serde(default)]
+    pub events: CountOrArray<TaskEventEntry>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
@@ -21,8 +23,8 @@ pub struct TaskPartial {
     pub source: Source,
     #[serde(flatten)]
     pub status: TaskStatus,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub events: Vec<TaskEventEntry>,
+    #[serde(default)]
+    pub events: CountOrArray<TaskEventEntry>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
@@ -39,7 +41,7 @@ impl TryFrom<serde_json::Value> for TaskPartial {
             status: TaskStatus,
             external_id: Option<String>,
             #[serde(default)]
-            events: Vec<TaskEventEntry>,
+            events: CountOrArray<TaskEventEntry>,
             created_at: chrono::DateTime<chrono::Utc>,
             updated_at: chrono::DateTime<chrono::Utc>,
         }
@@ -127,6 +129,7 @@ impl TryFrom<nim_store::TaskRow> for Task {
             name: value.name,
             source: serde_json::from_value(value.source)?,
             status: serde_json::from_value(value.status)?,
+            events: serde_json::from_value(value.events)?,
             created_at: value.created_at,
             updated_at: value.updated_at,
         })
@@ -183,6 +186,8 @@ pub enum TaskEventEntry {
         id: TaskEventId,
         name: String,
         created_at: chrono::DateTime<chrono::Utc>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        content: Option<TaskContent>,
     },
     Group {
         name: String,

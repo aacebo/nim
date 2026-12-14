@@ -2,15 +2,11 @@ use crate::{Page, PageResponse, TaskEvent, TaskEventEntry, TaskEventId, TaskId, 
 
 impl<'a> TaskService<'a> {
     #[tracing::instrument(skip(self))]
-    pub async fn count_events(&self, task_id: TaskId) -> nim_error::Result<i64> {
-        Ok(self.storage.task_events().count_by_task_id(task_id.into()).await?)
-    }
+    pub async fn find_events(&self, task_id: TaskId, page: Page) -> nim_error::Result<PageResponse<TaskEventEntry>> {
+        let rows = self.storage.task_events().find_by_task_id(task_id.into(), page).await?;
 
-    #[tracing::instrument(skip(self))]
-    pub async fn find_events(&self, task_id: TaskId) -> nim_error::Result<Vec<TaskEventEntry>> {
-        let rows = self.storage.task_events().find_by_task_id(task_id.into()).await?;
-
-        Ok(rows
+        let data = rows
+            .data
             .into_iter()
             .map(|row| {
                 if row.count == 1 {
@@ -18,6 +14,7 @@ impl<'a> TaskService<'a> {
                         id: row.first_id.into(),
                         name: row.name,
                         created_at: row.created_at,
+                        content: None,
                     }
                 } else {
                     TaskEventEntry::Group {
@@ -29,7 +26,13 @@ impl<'a> TaskService<'a> {
                     }
                 }
             })
-            .collect())
+            .collect();
+
+        Ok(PageResponse {
+            size: rows.size,
+            next: rows.next,
+            data,
+        })
     }
 
     #[tracing::instrument(skip(self))]
@@ -45,6 +48,6 @@ impl<'a> TaskService<'a> {
             .task_events()
             .find_group(task_id.into(), first.into(), last.into(), page)
             .await?;
-        Ok(rows.try_into()?)
+        rows.try_into()
     }
 }

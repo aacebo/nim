@@ -15,15 +15,8 @@ pub struct GroupParams {
     last: nim::state::TaskEventId,
 }
 
-pub async fn groups(
-    ctx: HttpContext,
-    Path(params): Path<TaskParams>,
-) -> nim::error::Result<axum::Json<Vec<nim::state::TaskEventEntry>>> {
-    Ok(axum::Json(ctx.services().tasks().find_events(params.task_id).await?))
-}
-
 #[derive(serde::Deserialize, serde_valid::Validate)]
-pub struct EventQuery {
+pub struct TaskEventsQuery {
     cursor: Option<nim::state::Cursor>,
     direction: Option<nim::state::Direction>,
 
@@ -33,10 +26,32 @@ pub struct EventQuery {
     limit: usize,
 }
 
+pub async fn groups(
+    ctx: HttpContext,
+    Path(params): Path<TaskParams>,
+    Query(query): Query<TaskEventsQuery>,
+) -> nim::error::Result<axum::Json<nim::state::PageResponse<nim::state::TaskEventEntry>>> {
+    query.validate()?;
+    let events = ctx
+        .services()
+        .tasks()
+        .find_events(
+            params.task_id,
+            nim::state::Page {
+                cursor: query.cursor,
+                direction: query.direction.unwrap_or(nim::state::Direction::Desc),
+                limit: query.limit,
+            },
+        )
+        .await?;
+
+    Ok(axum::Json(events))
+}
+
 pub async fn events(
     ctx: HttpContext,
     Path(params): Path<GroupParams>,
-    Query(query): Query<EventQuery>,
+    Query(query): Query<TaskEventsQuery>,
 ) -> nim::error::Result<axum::Json<nim::state::PageResponse<nim::state::TaskEvent>>> {
     query.validate()?;
     Ok(axum::Json(

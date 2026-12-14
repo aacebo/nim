@@ -11,36 +11,37 @@ pub struct Params {
 pub async fn route(ctx: HttpContext, params: axum::extract::Path<Params>) -> nim::error::Result<impl IntoResponse> {
     let message = ctx.services().messages().find_by_id(params.message_id).await?;
 
-    if message.chat_id != params.chat_id || !matches!(message.content, nim::chat::ChatMessage::User(_)) {
+    if message.chat_id != params.chat_id
+        || !matches!(&message.content, nim::chat::ChatMessage::Agent(agent) if agent.tool_calls.is_empty())
+    {
         return Ok(axum::http::StatusCode::NOT_FOUND);
     }
 
-    let messages = ctx
-        .services()
-        .messages()
-        .find_by_chat_id(
-            params.chat_id,
-            nim::state::Page {
-                cursor: None,
-                direction: nim::state::Direction::Desc,
-                limit: 100,
-            },
-        )
-        .await?;
-    let latest = messages
-        .data
-        .iter()
-        .find(|item| matches!(item.content, nim::chat::ChatMessage::User(_)));
+    let Some(request_id) = message.reply_to_id else {
+        return Ok(axum::http::StatusCode::NOT_FOUND);
+    };
 
-    if latest.is_none_or(|item| item.id != message.id)
-        || messages.data.iter().any(|item| {
-            item.reply_to_id == Some(message.id)
-                && matches!(&item.content, nim::chat::ChatMessage::Agent(agent) if agent.content.is_some() && agent.tool_calls.is_empty())
-        })
-    {
-        return Ok(axum::http::StatusCode::CONFLICT);
+    let request = ctx.services().messages().find_by_id(request_id).await?;
+
+    if request.chat_id != params.chat_id || !matches!(request.content, nim::chat::ChatMessage::User(_)) {
+        return Ok(axum::http::StatusCode::NOT_FOUND);
     }
 
-    ctx.signals().publish("nim.message.response.retry", message).await?;
+    let Some(task) = ctx.services().tasks().claim_message_retry(message.id, request.id).await? else {
+        return Ok(axum::http::StatusCode::CONFLICT);
+    };
+
+    let publish = async {
+        let response = ctx.services().messages().find_by_id(message.id).await?;
+
+        ctx.signals().publish("nim.message.response.retry", response).await
+    }
+    .await;
+
+    if let Err(error) = publish {
+        ctx.services().tasks().delete(task.id).await?;
+        return Err(error);
+    }
+
     Ok(axum::http::StatusCode::ACCEPTED)
 }

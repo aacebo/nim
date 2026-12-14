@@ -8,7 +8,7 @@ pub struct MessageRow {
     pub context: sqlx::types::JsonValue,
     pub annotations: Vec<sqlx::types::JsonValue>,
     pub artifacts: sqlx::types::JsonValue,
-    pub tasks: Vec<sqlx::types::JsonValue>,
+    pub tasks: sqlx::types::JsonValue,
     pub summary: Option<String>,
     #[serde(skip)]
     pub embedding: Option<pgvector::Vector>,

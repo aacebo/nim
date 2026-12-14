@@ -1,6 +1,6 @@
 use crate::{
-    AnnotationContent, AnnotationId, AnnotationPartial, ArtifactPartial, ChatId, ContextAttribute, Embedding, Span, TaskId,
-    TaskPartial, Version,
+    AnnotationContent, AnnotationId, AnnotationPartial, ArtifactPartial, ChatId, ContextAttribute, CountOrArray, Embedding, Span,
+    TaskId, TaskPartial, Version,
 };
 use nim_chat::ChatMessage;
 
@@ -20,7 +20,8 @@ pub struct Message {
     pub strength: f32,
     pub annotations: Vec<AnnotationPartial>,
     pub artifacts: Vec<ArtifactPartial>,
-    pub tasks: Vec<TaskPartial>,
+    #[serde(default)]
+    pub tasks: CountOrArray<TaskPartial>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
@@ -115,11 +116,12 @@ impl TryFrom<nim_store::MessageRow> for Message {
                 .map(TryInto::try_into)
                 .collect::<nim_error::Result<_>>()?,
             artifacts: serde_json::from_value(value.artifacts)?,
-            tasks: value
-                .tasks
-                .into_iter()
-                .map(TryInto::try_into)
-                .collect::<nim_error::Result<_>>()?,
+            tasks: match serde_json::from_value::<CountOrArray<serde_json::Value>>(value.tasks)? {
+                CountOrArray::Count(count) => CountOrArray::Count(count),
+                CountOrArray::Array(tasks) => {
+                    CountOrArray::Array(tasks.into_iter().map(TryInto::try_into).collect::<nim_error::Result<_>>()?)
+                }
+            },
             created_at: value.created_at,
             updated_at: value.updated_at,
         })

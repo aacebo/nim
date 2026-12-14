@@ -306,7 +306,7 @@ socket.addEventListener("message", (event) => {
 const viewAssets = {
     artifact: {
         css: ["message/json-tree.css?v=1", "message/message.css?v=57", "artifact/artifact.css?v=15"],
-        js: ["https://unpkg.com/marked@15.0.7/marked.min.js", "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js", "message/json-tree.js?v=1", "message/events.js?v=5", "artifact/artifact.js?v=16"],
+        js: ["https://unpkg.com/marked@15.0.7/marked.min.js", "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js", "message/json-tree.js?v=1", "message/events.js?v=6", "artifact/artifact.js?v=17"],
     },
     chat: {
         css: ["message/json-tree.css?v=1", "chat/transcript/transcript.css?v=75", "chat/chat.css?v=56", "widget/widget.css"],
@@ -314,10 +314,10 @@ const viewAssets = {
             "https://unpkg.com/marked@15.0.7/marked.min.js",
             "https://unpkg.com/dompurify@3.2.6/dist/purify.min.js",
             "message/json-tree.js?v=1",
-            "widget/widget.js?v=2",
-            "chat/transcript/transcript.js?v=64",
+            "widget/widget.js?v=3",
+            "chat/transcript/transcript.js?v=72",
             "chat/composer.js?v=1",
-            "chat/chat.js?v=107",
+            "chat/chat.js?v=122",
         ],
     },
     memory: {
@@ -351,14 +351,31 @@ function loadAsset(path, type) {
     return load;
 }
 
-function renderSummaryMarkdown(content) {
+window.nimRenderMarkdown = (content) => {
     const renderer = new marked.Renderer();
     renderer.html = () => "";
+    const code = renderer.code.bind(renderer);
+    renderer.code = (token) => {
+        const language = (token.lang || "").trim().split(/\s+/, 1)[0].toLowerCase();
+        if (!/^[a-z0-9_+#.-]+$/.test(language) || !window.hljs?.getLanguage(language) || token.escaped) return code(token);
+
+        try {
+            const highlighted = window.hljs.highlight(token.text.replace(/\n$/, ""), { language, ignoreIllegals: true }).value;
+            return `<pre><code class="hljs language-${language}">${highlighted}\n</code></pre>\n`;
+        } catch {
+            return code(token);
+        }
+    };
     return DOMPurify.sanitize(marked.parse(content, { gfm: true, renderer }));
+};
+
+function renderSummaryMarkdown(content) {
+    return window.nimRenderMarkdown(content);
 }
 
 async function loadArtifactView() {
     await Promise.all(viewAssets.artifact.css.map((path) => loadAsset(path, "css")));
+    await loadAsset("https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js", "js").catch(() => {});
     for (const path of viewAssets.artifact.js) await loadAsset(path, "js");
 }
 
@@ -405,6 +422,9 @@ function loadView(name, path = name) {
             await loadArtifactView();
         }
         await Promise.all(viewAssets[name].css.map((path) => loadAsset(path, "css")));
+        if (name === "chat" || name === "memory") {
+            await loadAsset("https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js", "js").catch(() => {});
+        }
         for (const path of viewAssets[name].js) {
             await loadAsset(path, "js");
         }

@@ -5,13 +5,344 @@ use crate::SignalContext;
 
 #[tracing::instrument(skip(ctx, signal))]
 pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Result<()> {
-    let mut task = None;
-    let result = process_response(&ctx, &signal, &mut task).await;
+    respond(&ctx, &signal.content, None, None).await
+}
+
+#[tracing::instrument(skip(ctx, signal))]
+pub async fn on_response_retry(ctx: SignalContext, signal: Signal<Message>) -> nim::error::Result<()> {
+    let nim::state::CountOrArray::Array(tasks) = &signal.content.tasks else {
+        return Ok(());
+    };
+
+    let reserved = tasks
+        .iter()
+        .filter(|task| task.name == "nim.message.response")
+        .max_by_key(|task| (task.created_at, task.id));
+
+    let Some(reserved) = reserved.filter(|task| matches!(task.status, nim::state::TaskStatus::Pending)) else {
+        return Ok(());
+    };
+
+    let response = ctx.services().messages().find_by_id(signal.content.id).await?;
+    let request_id = response
+        .reply_to_id
+        .ok_or_else(|| nim::error::Diagnostic::message("response has no request"))?;
+    let request = ctx.services().messages().find_by_id(request_id).await?;
+
+    if request.chat_id != response.chat_id || !matches!(request.content, nim::chat::ChatMessage::User(_)) {
+        return Err(nim::error::Diagnostic::message("invalid response request"));
+    }
+
+    let mut cursor = None;
+    let task = loop {
+        let page = ctx
+            .services()
+            .tasks()
+            .find_by_message_id(
+                response.id,
+                nim::state::Page {
+                    cursor,
+                    limit: 100,
+                    direction: nim::state::Direction::Desc,
+                },
+            )
+            .await?;
+
+        if let Some(task) = page.data.into_iter().find(|task| task.name == "nim.message.response") {
+            break Some(task);
+        }
+
+        let Some(next) = page.next else {
+            break None;
+        };
+
+        cursor = Some(next);
+    };
+
+    let Some(task) = task.filter(|task| {
+        matches!(
+            task.status,
+            nim::state::TaskStatus::Pending | nim::state::TaskStatus::Started { .. }
+        )
+    }) else {
+        return Ok(());
+    };
+
+    let task_id = task.id;
+
+    if task_id != reserved.id {
+        return Ok(());
+    }
+
+    if !ctx
+        .services()
+        .tasks()
+        .start_message_retry(task_id, chrono::Utc::now())
+        .await?
+    {
+        return Ok(());
+    }
+
+    respond(&ctx, &request, Some(response), Some(task_id)).await
+}
+
+async fn respond(
+    ctx: &SignalContext,
+    request: &Message,
+    response: Option<Message>,
+    retry_task: Option<nim::state::TaskId>,
+) -> nim::error::Result<()> {
+    let mut active_task = retry_task.map(|id| (id, chrono::Utc::now()));
+    let result = async {
+        let message = ctx.services().messages().find_by_id(request.id).await?;
+        let replies = ctx
+            .services()
+            .messages()
+            .find_by_reply_to_id(
+                message.id,
+                nim::state::Page {
+                    cursor: None,
+                    limit: 500,
+                    direction: nim::state::Direction::Desc,
+                },
+            )
+            .await?;
+
+        if retry_task.is_none() && replies.data.iter().any(|reply| {
+            matches!(&reply.content, nim::chat::ChatMessage::Agent(agent) if agent.content.is_some() && agent.tool_calls.is_empty())
+        }) {
+            return Ok(());
+        }
+
+        let response_message = if let Some(response) = response.or_else(|| {
+            replies.data.into_iter().find(|reply| {
+                matches!(&reply.content, nim::chat::ChatMessage::Agent(agent) if agent.content.is_none() && agent.tool_calls.is_empty())
+            })
+        }) {
+            response
+        } else {
+            ctx.services()
+                .messages()
+                .create(nim::state::MessageCreate {
+                    chat_id: message.chat_id,
+                    reply_to_id: Some(message.id),
+                    content: nim::chat::ChatAgentMessage {
+                        name: None,
+                        content: None,
+                        annotations: Default::default(),
+                        tool_calls: Default::default(),
+                        extra: Default::default(),
+                    }
+                    .into(),
+                    context: message.context.clone(),
+                    artifacts: Default::default(),
+                })
+                .await?
+        };
+
+        let chat = ctx.services().chats().find_by_id(message.chat_id).await?;
+        let previous = if let Some(id) = chat.last_message_id {
+            let last = ctx.services().messages().find_by_id(id).await?;
+
+            if last.id != message.id && last.id != response_message.id && last.reply_to_id != Some(message.id) {
+                Some((last.id, last.created_at))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        if previous.is_none() {
+            ctx.services()
+                .chats()
+                .update(
+                    message.chat_id,
+                    nim::state::ChatUpdate {
+                        last_message_id: Some(response_message.id),
+                        last_message_at: Some(response_message.created_at),
+                        ..Default::default()
+                    },
+                )
+                .await?;
+        }
+
+        let task = if let Some(id) = retry_task {
+            ctx.services().tasks().find_by_id(id).await?
+        } else {
+            let task = ctx
+                .services()
+                .tasks()
+                .create(nim::state::TaskCreate {
+                    parent_id: None,
+                    name: "nim.message.response".into(),
+                    source: nim::state::Source::System,
+                })
+                .await?;
+
+            active_task = Some((task.id, chrono::Utc::now()));
+            ctx.services()
+                .messages()
+                .link_task(response_message.id, task.id, None)
+                .await?;
+
+            ctx.services().messages().link_task(message.id, task.id, None).await?;
+            task
+        };
+
+        let started_at = chrono::Utc::now();
+        active_task = Some((task.id, started_at));
+
+        ctx.services()
+            .tasks()
+            .update(
+                task.id,
+                nim::state::TaskUpdate {
+                    status: Some(nim::state::TaskStatus::Started {
+                        output: None,
+                        started_at,
+                    }),
+                    ..Default::default()
+                },
+            )
+            .await?;
+
+        let event = ctx
+            .services()
+            .tasks()
+            .create_event(
+                task.id,
+                "nim.message.response.started",
+                nim::state::TaskContent::Json {
+                    json: serde_json::json!({
+                        "chat_id": message.chat_id,
+                        "request_id": message.id,
+                        "response_id": response_message.id,
+                        "task_id": task.id,
+                    }),
+                },
+            )
+            .await?;
+
+        ctx.signals().publish(event.name.clone(), &event).await?;
+
+        let mut sequence = 0;
+
+        if retry_task.is_some() {
+            let mut groups = Vec::new();
+            let mut cursor = None;
+
+            loop {
+                let page = ctx
+                    .services()
+                    .tasks()
+                    .find_events(
+                        task.id,
+                        nim::state::Page {
+                            cursor,
+                            limit: 100,
+                            direction: nim::state::Direction::Asc,
+                        },
+                    )
+                    .await?;
+                groups.extend(page.data);
+                cursor = page.next;
+
+                if cursor.is_none() {
+                    break;
+                }
+            }
+
+            let groups = groups.into_iter().filter_map(|entry| match entry {
+                nim::state::TaskEventEntry::Event { id, name, .. } if name == "nim.message.response.delta" => Some((id, id)),
+                nim::state::TaskEventEntry::Group {
+                    first_id, last_id, name, ..
+                } if name == "nim.message.response.delta" => Some((first_id, last_id)),
+                _ => None,
+            });
+
+            let mut last_round = None;
+
+            for (first, last) in groups {
+                let mut cursor = None;
+
+                loop {
+                    let page = ctx
+                        .services()
+                        .tasks()
+                        .find_event_group(
+                            task.id,
+                            first,
+                            last,
+                            nim::state::Page {
+                                cursor,
+                                limit: 50,
+                                direction: nim::state::Direction::Asc,
+                            },
+                        )
+                        .await?;
+
+                    for event in &page.data {
+                        let nim::state::TaskContent::Json { json } = &event.content else {
+                            continue;
+                        };
+
+                        let event_sequence = json
+                            .get("sequence")
+                            .and_then(serde_json::Value::as_u64)
+                            .ok_or_else(|| nim::error::Diagnostic::message("response event has no sequence"))?;
+                        let event_round = json
+                            .get("round")
+                            .and_then(serde_json::Value::as_u64)
+                            .ok_or_else(|| nim::error::Diagnostic::message("response event has no round"))?;
+                        sequence = sequence.max(usize::try_from(event_sequence)?);
+                        last_round = Some(last_round.map_or(event_round, |round: u64| round.max(event_round)));
+                    }
+
+                    cursor = page.next;
+
+                    if cursor.is_none() {
+                        break;
+                    }
+                }
+            }
+
+            if let Some(last_round) = last_round {
+                for round in 0..=last_round {
+                    sequence += 1;
+                    let event = ctx
+                        .services()
+                        .tasks()
+                        .create_event(
+                            task.id,
+                            "nim.message.response.delta",
+                            nim::state::TaskContent::Json {
+                                json: serde_json::json!({
+                                    "chat_id": message.chat_id,
+                                    "request_id": message.id,
+                                    "task_id": task.id,
+                                    "sequence": sequence,
+                                    "round": round,
+                                    "attempt": 0,
+                                    "resume": round == 0,
+                                    "event": {"type": "reset"},
+                                }),
+                            },
+                        )
+                        .await?;
+                    ctx.signals().publish(event.name.clone(), &event).await?;
+                }
+            }
+        }
+
+        process_response(ctx, &message, &response_message, &task, started_at, previous, sequence).await
+    }
+    .await;
 
     if let Err(error) = &result {
         tracing::error!(%error, "message response failed");
 
-        if let Some((task_id, started_at)) = task {
+        if let Some((task_id, started_at)) = active_task {
             ctx.services()
                 .tasks()
                 .update(
@@ -35,7 +366,7 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
                     "nim.message.response.failed",
                     nim::state::TaskContent::Json {
                         json: serde_json::json!({
-                            "request": signal.content,
+                            "request": request,
                             "task_id": task_id,
                             "reason": error.to_string(),
                         }),
@@ -49,7 +380,7 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
                 .publish(
                     "nim.message.response.failed",
                     serde_json::json!({
-                        "request": signal.content,
+                        "request": request,
                         "reason": error.to_string(),
                     }),
                 )
@@ -62,54 +393,13 @@ pub async fn on_interpretation_completed(ctx: SignalContext, signal: Signal<Mess
 
 async fn process_response(
     ctx: &SignalContext,
-    signal: &Signal<Message>,
-    active_task: &mut Option<(nim::state::TaskId, chrono::DateTime<chrono::Utc>)>,
+    message: &Message,
+    response_message: &Message,
+    task: &nim::state::Task,
+    started_at: chrono::DateTime<chrono::Utc>,
+    previous: Option<(nim::state::MessageId, chrono::DateTime<chrono::Utc>)>,
+    mut sequence: usize,
 ) -> nim::error::Result<()> {
-    let message = ctx.services().messages().find_by_id(signal.content.id).await?;
-    let task = ctx
-        .services()
-        .tasks()
-        .create(nim::state::TaskCreate {
-            parent_id: None,
-            name: "nim.message.response".into(),
-            source: nim::state::Source::System,
-        })
-        .await?;
-
-    ctx.services().messages().link_task(message.id, task.id, None).await?;
-    let started_at = chrono::Utc::now();
-    *active_task = Some((task.id, started_at));
-    ctx.services()
-        .tasks()
-        .update(
-            task.id,
-            nim::state::TaskUpdate {
-                status: Some(nim::state::TaskStatus::Started {
-                    output: None,
-                    started_at,
-                }),
-                ..Default::default()
-            },
-        )
-        .await?;
-
-    let event = ctx
-        .services()
-        .tasks()
-        .create_event(
-            task.id,
-            "nim.message.response.started",
-            nim::state::TaskContent::Json {
-                json: serde_json::json!({
-                    "chat_id": message.chat_id,
-                    "request_id": message.id,
-                    "task_id": task.id,
-                }),
-            },
-        )
-        .await?;
-    ctx.signals().publish(event.name.clone(), &event).await?;
-
     let mut messages = ctx
         .services()
         .messages()
@@ -118,6 +408,28 @@ async fn process_response(
         .data;
 
     messages.sort_by_key(|value| (value.created_at, value.id));
+    let mut final_responses = Vec::new();
+    messages.retain(|value| {
+        if matches!(&value.content, nim::chat::ChatMessage::Agent(agent) if agent.tool_calls.is_empty())
+            && value.reply_to_id.is_some()
+        {
+            if value.content.content().is_some() {
+                final_responses.push(value.clone());
+            }
+
+            false
+        } else {
+            true
+        }
+    });
+
+    for response in final_responses {
+        let position = messages
+            .iter()
+            .rposition(|item| item.reply_to_id == response.reply_to_id || Some(item.id) == response.reply_to_id);
+        messages.insert(position.map_or(messages.len(), |position| position + 1), response);
+    }
+
     messages.push(message.clone());
 
     let mut history = Vec::with_capacity(messages.len());
@@ -133,7 +445,7 @@ async fn process_response(
 
     let mut request = format!(
         "Current request: {}",
-        Transform::<String>::transform(&message, &ctx.runtime().context()).await?
+        Transform::<String>::transform(message, &ctx.runtime().context()).await?
     );
 
     for previous in messages
@@ -257,7 +569,7 @@ async fn process_response(
     let mut parts = Vec::new();
     let mut tool_history = Vec::new();
     let mut rounds = 0;
-    let mut sequence = 0;
+
     let mut generation_seconds = 0.0;
     let mut usage = nim::chat::Usage {
         input_tokens: 0,
@@ -402,26 +714,43 @@ async fn process_response(
     }
     .into();
 
-    tool_history.push(response_content);
-    let mut response = None;
-
     for content in tool_history {
-        response = Some(
-            ctx.services()
-                .messages()
-                .create(nim::state::MessageCreate {
-                    chat_id: message.chat_id,
-                    reply_to_id: Some(message.id),
-                    content,
-                    context: message.context.clone(),
-                    artifacts: Default::default(),
-                })
-                .await?,
-        );
+        ctx.services()
+            .messages()
+            .create(nim::state::MessageCreate {
+                chat_id: message.chat_id,
+                reply_to_id: Some(message.id),
+                content,
+                context: message.context.clone(),
+                artifacts: Default::default(),
+            })
+            .await?;
     }
 
-    let response = response.ok_or_else(|| nim::error::Diagnostic::message("assistant response has no content"))?;
-    ctx.services().messages().link_task(response.id, task.id, None).await?;
+    let response = ctx
+        .services()
+        .messages()
+        .update(
+            response_message.id,
+            nim::state::MessageUpdate {
+                content: Some(response_content),
+                ..Default::default()
+            },
+        )
+        .await?;
+
+    ctx.services()
+        .chats()
+        .update(
+            message.chat_id,
+            nim::state::ChatUpdate {
+                last_message_id: Some(previous.map_or(response.id, |value| value.0)),
+                last_message_at: Some(previous.map_or(response.created_at, |value| value.1)),
+                ..Default::default()
+            },
+        )
+        .await?;
+
     ctx.services()
         .tasks()
         .update(

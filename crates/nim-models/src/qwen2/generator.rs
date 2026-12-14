@@ -14,7 +14,7 @@ use nim_chat::{
 
 use nim_ai::{Complete, Model, Summarize, SummarizeOptions, TextOutput};
 
-use crate::qwen::QwenSampler;
+use crate::qwen::{Presence, QwenSampler};
 
 pub struct Qwen2Generator {
     model: Mutex<Qwen2Runtime>,
@@ -135,13 +135,22 @@ impl Qwen2Generator {
                 let mut tokens = Vec::new();
                 let mut history = ids.to_vec();
                 let mut sampler = QwenSampler::new(temperature, top_p);
+                let mut presence = chat
+                    .presence_penalty
+                    .filter(|value| *value > 0.0)
+                    .map(|value| Presence::new(value, tokenizer));
 
                 let started_at = Instant::now();
-                let mut snapshot_at = started_at - std::time::Duration::from_millis(50);
+                let mut snapshot_at = started_at - std::time::Duration::from_millis(20);
 
                 for _ in 0..max_tokens {
                     let logits = network.forward(&input, offset)?;
                     let logits = apply_repeat_penalty(&logits, 1.1, &history)?;
+                    let logits = if let Some(presence) = &presence {
+                        presence.apply(&logits)?
+                    } else {
+                        logits
+                    };
                     let token = sampler.sample(&logits)?;
 
                     output_tokens += 1;
@@ -153,8 +162,12 @@ impl Qwen2Generator {
 
                     tokens.push(token);
 
+                    if let Some(presence) = &mut presence {
+                        presence.observe(tokenizer, token)?;
+                    }
+
                     if let Some(emit) = &mut emit
-                        && snapshot_at.elapsed() >= std::time::Duration::from_millis(50)
+                        && snapshot_at.elapsed() >= std::time::Duration::from_millis(20)
                     {
                         let text = tokenizer.decode(&tokens, false).map_err(nim_error::Diagnostic::message)?;
                         emit(crate::qwen::snapshot(&text))?;
@@ -249,7 +262,7 @@ impl nim_ai::StreamComplete for Qwen2Generator {
         let (sender, receiver) = tokio::sync::mpsc::channel(16);
 
         tokio::task::spawn_blocking(move || {
-            let mut last = Instant::now() - std::time::Duration::from_millis(50);
+            let mut last = Instant::now() - std::time::Duration::from_millis(20);
             let mut sequence = 0;
             let mut previous = Vec::new();
             let mut pending = None;
@@ -259,7 +272,7 @@ impl nim_ai::StreamComplete for Qwen2Generator {
                 }
 
                 if matches!(event, nim_chat::ChatMessageContentEvent::Replace { .. })
-                    && last.elapsed() < std::time::Duration::from_millis(50)
+                    && last.elapsed() < std::time::Duration::from_millis(20)
                 {
                     pending = Some(event);
                     return Ok(());

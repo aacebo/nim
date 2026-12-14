@@ -102,7 +102,8 @@ customElements.define("nim-artifact", class extends HTMLElement {
         const template = document.getElementById("artifact-template");
         this.artifact = JSON.parse(template.dataset.artifact);
         this.annotations = JSON.parse(template.dataset.annotations);
-        this.tasks = JSON.parse(template.dataset.tasks || "[]");
+        this.tasks = Array.isArray(this.artifact.tasks) ? this.artifact.tasks : [];
+        this.taskCount = Array.isArray(this.artifact.tasks) ? this.tasks.length : this.artifact.tasks || 0;
         this.append(template.content.cloneNode(true));
         this.dialog = this.querySelector("dialog");
         const body = this.querySelector(".message-view-body");
@@ -139,6 +140,7 @@ customElements.define("nim-artifact", class extends HTMLElement {
         const body = this.querySelector(".message-view-body");
         this.dialog.classList.remove("is-scrolled");
         body.scrollTop = 0;
+        body.querySelector(".message-task-list")?.disposeTaskList?.();
         body.querySelectorAll(".message-task-row").forEach((row) => row.disposeTaskEvents?.());
         body.classList.toggle("is-content", tab === "content");
         body.classList.toggle("is-json", tab === "json");
@@ -215,19 +217,17 @@ customElements.define("nim-artifact", class extends HTMLElement {
         const section = document.createElement("section");
         const list = document.createElement("div");
         section.className = "message-section message-tasks";
-        section.append(this.sectionHeader("Tasks", this.tasks.length, this.tasks.length === 1 ? "task" : "tasks"));
+        section.append(this.sectionHeader("Tasks", this.taskCount, this.taskCount === 1 ? "task" : "tasks"));
         list.className = "message-task-list";
 
-        if (!this.tasks.length) {
+        if (!this.taskCount) {
             const empty = document.createElement("p");
             empty.className = "message-empty";
             empty.textContent = "No tasks linked to this artifact.";
             list.append(empty);
         }
 
-        for (const { task, event_count } of this.tasks) {
-            list.append(window.nimTaskEvents(task, event_count, (value) => this.formatDate(value)));
-        }
+        window.nimTaskList(list, this.tasks, null, `/artifacts/${encodeURIComponent(this.artifact.id)}/tasks`, (value) => this.formatDate(value), this.taskCount);
 
         section.append(list);
         return section;
@@ -332,6 +332,7 @@ customElements.define("nim-artifact", class extends HTMLElement {
         this.dialog.showModal();
         this.prepareDownload();
         this.dialog.addEventListener("close", () => {
+            this.querySelector(".message-task-list")?.disposeTaskList?.();
             this.querySelectorAll(".message-task-row").forEach((row) => row.disposeTaskEvents?.());
             this.generation = (this.generation ?? 0) + 1;
             this.clearContent();

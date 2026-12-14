@@ -33,6 +33,7 @@ impl<'a> ArtifactService<'a> {
                 salience: value.salience.unwrap_or_default(),
                 strength: value.strength.unwrap_or_default(),
                 annotations: Default::default(),
+                tasks: serde_json::json!(0),
                 created_at: now,
                 updated_at: now,
             })

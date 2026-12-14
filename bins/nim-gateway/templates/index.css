@@ -66,6 +66,15 @@ nim-dev-tools {
 }
 
 nim-command-palette { display: contents; }
+pre code.hljs { color: #dce8f2; }
+pre code .hljs-comment, pre code .hljs-quote { color: #879994; }
+pre code .hljs-keyword, pre code .hljs-selector-tag, pre code .hljs-literal { color: #d0a7ed; }
+pre code .hljs-string, pre code .hljs-regexp, pre code .hljs-addition { color: #a8d99a; }
+pre code .hljs-number, pre code .hljs-symbol, pre code .hljs-bullet, pre code .hljs-variable { color: #edc18e; }
+pre code .hljs-title, pre code .hljs-section, pre code .hljs-function, pre code .hljs-name, pre code .hljs-tag { color: #8bc7ec; }
+pre code .hljs-built_in, pre code .hljs-type, pre code .hljs-class, pre code .hljs-attr, pre code .hljs-attribute { color: #e6ca8b; }
+pre code .hljs-meta, pre code .hljs-selector-id, pre code .hljs-selector-class, pre code .hljs-selector-pseudo { color: #e8abcf; }
+pre code .hljs-deletion { color: #f29494; }
 .command-palette { box-sizing: border-box; width: min(620px, calc(100vw - 32px)); max-height: min(70vh, 560px); margin: min(18vh, 140px) auto auto; padding: 4px; border: 1px solid rgb(20 81 180 / 65%); border-radius: 5px; background: rgb(0 0 0 / 92%); color: #e7eaf0; box-shadow: 0 16px 48px rgb(0 0 0 / 50%); font: 13px system-ui, sans-serif; }
 .command-palette::backdrop { background: rgb(0 0 0 / 35%); }
 .command-palette-input { position: relative; }

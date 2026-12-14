@@ -80,9 +80,7 @@ customElements.define("nim-widget", class extends HTMLElement {
             case "text":
                 node = document.createElement("div");
                 if (element.style === "markdown") {
-                    const renderer = new marked.Renderer();
-                    renderer.html = () => "";
-                    node.innerHTML = DOMPurify.sanitize(marked.parse(element.text || "", { gfm: true, renderer }));
+                    node.innerHTML = window.nimRenderMarkdown(element.text || "");
                     for (const link of node.querySelectorAll("a")) {
                         link.target = "_blank";
                         link.rel = "noopener noreferrer";

@@ -119,7 +119,9 @@ nim-chat-transcript {
 .chat-message-bubble {
     display: flex;
     flex-direction: column;
+    min-width: 0;
     min-height: 34px;
+    max-width: 100%;
     box-sizing: border-box;
     align-items: flex-start;
     margin: 0;
@@ -245,6 +247,8 @@ nim-chat-transcript {
 .chat-message-metadata dd { margin: 0; color: #e1edf4; font-family: ui-sans-serif, system-ui, sans-serif; font-size: 14px; }
 .chat-activity { padding: 10px 0; }
 .chat-message-text {
+    min-width: 0;
+    max-width: 100%;
     overflow-wrap: anywhere;
     font-size: 14px;
     line-height: 20px;

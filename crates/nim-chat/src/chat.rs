@@ -14,6 +14,7 @@ pub struct Chat {
     pub beams: Option<usize>,
     pub temperature: Option<f64>,
     pub top_p: Option<f64>,
+    pub presence_penalty: Option<f64>,
 
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
@@ -43,6 +44,15 @@ impl Chat {
         {
             return Err(nim_error::Diagnostic::message(
                 "top_p must be finite and greater than zero and at most one",
+            ));
+        }
+
+        if self
+            .presence_penalty
+            .is_some_and(|value| !value.is_finite() || !(0.0..=2.0).contains(&value))
+        {
+            return Err(nim_error::Diagnostic::message(
+                "presence_penalty must be finite and between zero and two",
             ));
         }
 

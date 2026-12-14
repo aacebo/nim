@@ -39,22 +39,47 @@ impl<'a> MessageStorage<'a> {
                     JOIN artifacts ON artifacts.id = messages_artifacts.artifact_id
                     WHERE messages_artifacts.message_id = messages.id
                 ), '[]'::jsonb) AS artifacts,
-                COALESCE((
-                    SELECT array_agg(
-                        jsonb_build_object(
-                            'id', tasks.id,
-                            'name', tasks.name,
-                            'source', tasks.source,
-                            'status', tasks.status,
-                            'external_id', messages_tasks.external_id,
-                            'created_at', tasks.created_at,
-                            'updated_at', tasks.updated_at
-                        ) ORDER BY messages_tasks.created_at, tasks.id
+                to_jsonb(ARRAY(
+                    SELECT
+                    jsonb_build_object(
+                        'id', tasks.id, 'name', tasks.name, 'source', tasks.source, 'status', tasks.status,
+                        'external_id', link.external_id, 'created_at', tasks.created_at, 'updated_at', tasks.updated_at,
+                        'events', COALESCE((
+                            SELECT jsonb_agg(
+                                CASE WHEN summary.count = 1 THEN
+                                    jsonb_build_object(
+                                        'type', 'event', 'id', 'task_event_' || replace(summary.first_id::text, '-', ''),
+                                        'name', summary.name, 'created_at', summary.created_at
+                                    ) || CASE WHEN summary.name LIKE 'nim.message.response.tool.%' THEN
+                                        jsonb_build_object('content', (SELECT content FROM task_events WHERE id = summary.first_id))
+                                    ELSE '{}'::jsonb END
+                                ELSE jsonb_build_object(
+                                    'type', 'group', 'name', summary.name, 'count', summary.count,
+                                    'first_id', 'task_event_' || replace(summary.first_id::text, '-', ''),
+                                    'last_id', 'task_event_' || replace(summary.last_id::text, '-', ''),
+                                    'created_at', summary.created_at
+                                ) END ORDER BY summary.created_at, summary.first_id
+                            ) FROM (
+                                SELECT name, (array_agg(id ORDER BY created_at, id))[1] AS first_id,
+                                    (array_agg(id ORDER BY created_at DESC, id DESC))[1] AS last_id,
+                                    count(*) AS count, min(created_at) AS created_at
+                                FROM (
+                                    SELECT *, sum(CASE WHEN name LIKE 'nim.message.response.tool.%'
+                                        OR name IS DISTINCT FROM previous THEN 1 ELSE 0 END)
+                                        OVER (ORDER BY created_at, id) AS group_id
+                                    FROM (
+                                        SELECT id, name, created_at, lag(name) OVER (ORDER BY created_at, id) AS previous
+                                        FROM task_events WHERE task_id = tasks.id
+                                    ) ordered
+                                ) grouped GROUP BY group_id, name
+                            ) summary
+                        ), '[]'::jsonb)
                     )
-                    FROM messages_tasks
-                    JOIN tasks ON tasks.id = messages_tasks.task_id
-                    WHERE messages_tasks.message_id = messages.id
-                ), ARRAY[]::jsonb[]) AS tasks,
+                    FROM messages_tasks link
+                    JOIN tasks ON tasks.id = link.task_id
+                    WHERE link.message_id = messages.id
+                    ORDER BY tasks.created_at, tasks.id
+                )) AS tasks,
                 summary,
                 embedding,
                 confidence,
@@ -113,22 +138,47 @@ impl<'a> MessageStorage<'a> {
                     JOIN artifacts ON artifacts.id = messages_artifacts.artifact_id
                     WHERE messages_artifacts.message_id = messages.id
                 ), '[]'::jsonb) AS artifacts,
-                COALESCE((
-                    SELECT array_agg(
-                        jsonb_build_object(
-                            'id', tasks.id,
-                            'name', tasks.name,
-                            'source', tasks.source,
-                            'status', tasks.status,
-                            'external_id', messages_tasks.external_id,
-                            'created_at', tasks.created_at,
-                            'updated_at', tasks.updated_at
-                        ) ORDER BY messages_tasks.created_at, tasks.id
+                to_jsonb(ARRAY(
+                    SELECT
+                    jsonb_build_object(
+                        'id', tasks.id, 'name', tasks.name, 'source', tasks.source, 'status', tasks.status,
+                        'external_id', link.external_id, 'created_at', tasks.created_at, 'updated_at', tasks.updated_at,
+                        'events', COALESCE((
+                            SELECT jsonb_agg(
+                                CASE WHEN summary.count = 1 THEN
+                                    jsonb_build_object(
+                                        'type', 'event', 'id', 'task_event_' || replace(summary.first_id::text, '-', ''),
+                                        'name', summary.name, 'created_at', summary.created_at
+                                    ) || CASE WHEN summary.name LIKE 'nim.message.response.tool.%' THEN
+                                        jsonb_build_object('content', (SELECT content FROM task_events WHERE id = summary.first_id))
+                                    ELSE '{}'::jsonb END
+                                ELSE jsonb_build_object(
+                                    'type', 'group', 'name', summary.name, 'count', summary.count,
+                                    'first_id', 'task_event_' || replace(summary.first_id::text, '-', ''),
+                                    'last_id', 'task_event_' || replace(summary.last_id::text, '-', ''),
+                                    'created_at', summary.created_at
+                                ) END ORDER BY summary.created_at, summary.first_id
+                            ) FROM (
+                                SELECT name, (array_agg(id ORDER BY created_at, id))[1] AS first_id,
+                                    (array_agg(id ORDER BY created_at DESC, id DESC))[1] AS last_id,
+                                    count(*) AS count, min(created_at) AS created_at
+                                FROM (
+                                    SELECT *, sum(CASE WHEN name LIKE 'nim.message.response.tool.%'
+                                        OR name IS DISTINCT FROM previous THEN 1 ELSE 0 END)
+                                        OVER (ORDER BY created_at, id) AS group_id
+                                    FROM (
+                                        SELECT id, name, created_at, lag(name) OVER (ORDER BY created_at, id) AS previous
+                                        FROM task_events WHERE task_id = tasks.id
+                                    ) ordered
+                                ) grouped GROUP BY group_id, name
+                            ) summary
+                        ), '[]'::jsonb)
                     )
-                    FROM messages_tasks
-                    JOIN tasks ON tasks.id = messages_tasks.task_id
-                    WHERE messages_tasks.message_id = messages.id
-                ), ARRAY[]::jsonb[]) AS tasks,
+                    FROM messages_tasks link
+                    JOIN tasks ON tasks.id = link.task_id
+                    WHERE link.message_id = messages.id
+                    ORDER BY tasks.created_at, tasks.id
+                )) AS tasks,
                 summary,
                 embedding,
                 confidence,
@@ -204,22 +254,7 @@ impl<'a> MessageStorage<'a> {
                     JOIN artifacts ON artifacts.id = messages_artifacts.artifact_id
                     WHERE messages_artifacts.message_id = messages.id
                 ), '[]'::jsonb) AS artifacts,
-                COALESCE((
-                    SELECT array_agg(
-                        jsonb_build_object(
-                            'id', tasks.id,
-                            'name', tasks.name,
-                            'source', tasks.source,
-                            'status', tasks.status,
-                            'external_id', messages_tasks.external_id,
-                            'created_at', tasks.created_at,
-                            'updated_at', tasks.updated_at
-                        ) ORDER BY messages_tasks.created_at, tasks.id
-                    )
-                    FROM messages_tasks
-                    JOIN tasks ON tasks.id = messages_tasks.task_id
-                    WHERE messages_tasks.message_id = messages.id
-                ), ARRAY[]::jsonb[]) AS tasks,
+                to_jsonb((SELECT COUNT(*) FROM messages_tasks WHERE messages_tasks.message_id = messages.id)) AS tasks,
                 summary,
                 embedding,
                 confidence,
@@ -286,22 +321,7 @@ impl<'a> MessageStorage<'a> {
                     JOIN artifacts ON artifacts.id = messages_artifacts.artifact_id
                     WHERE messages_artifacts.message_id = messages.id
                 ), '[]'::jsonb) AS artifacts,
-                COALESCE((
-                    SELECT array_agg(
-                        jsonb_build_object(
-                            'id', tasks.id,
-                            'name', tasks.name,
-                            'source', tasks.source,
-                            'status', tasks.status,
-                            'external_id', messages_tasks.external_id,
-                            'created_at', tasks.created_at,
-                            'updated_at', tasks.updated_at
-                        ) ORDER BY messages_tasks.created_at, tasks.id
-                    )
-                    FROM messages_tasks
-                    JOIN tasks ON tasks.id = messages_tasks.task_id
-                    WHERE messages_tasks.message_id = messages.id
-                ), ARRAY[]::jsonb[]) AS tasks,
+                to_jsonb((SELECT COUNT(*) FROM messages_tasks WHERE messages_tasks.message_id = messages.id)) AS tasks,
                 summary,
                 embedding,
                 confidence,
@@ -383,22 +403,7 @@ impl<'a> MessageStorage<'a> {
                     JOIN artifacts ON artifacts.id = messages_artifacts.artifact_id
                     WHERE messages_artifacts.message_id = messages.id
                 ), '[]'::jsonb) AS artifacts,
-                COALESCE((
-                    SELECT array_agg(
-                        jsonb_build_object(
-                            'id', tasks.id,
-                            'name', tasks.name,
-                            'source', tasks.source,
-                            'status', tasks.status,
-                            'external_id', messages_tasks.external_id,
-                            'created_at', tasks.created_at,
-                            'updated_at', tasks.updated_at
-                        ) ORDER BY messages_tasks.created_at, tasks.id
-                    )
-                    FROM messages_tasks
-                    JOIN tasks ON tasks.id = messages_tasks.task_id
-                    WHERE messages_tasks.message_id = messages.id
-                ), ARRAY[]::jsonb[]) AS tasks,
+                to_jsonb((SELECT COUNT(*) FROM messages_tasks WHERE messages_tasks.message_id = messages.id)) AS tasks,
                 summary,
                 embedding,
                 confidence,
@@ -485,7 +490,7 @@ impl<'a> MessageStorage<'a> {
                 context,
                 ARRAY[]::jsonb[] AS annotations,
                 '[]'::jsonb AS artifacts,
-                ARRAY[]::jsonb[] AS tasks,
+                to_jsonb((SELECT COUNT(*) FROM messages_tasks WHERE messages_tasks.message_id = messages.id)) AS tasks,
                 summary,
                 embedding,
                 confidence,
@@ -536,7 +541,7 @@ impl<'a> MessageStorage<'a> {
                 context,
                 ARRAY[]::jsonb[] AS annotations,
                 '[]'::jsonb AS artifacts,
-                ARRAY[]::jsonb[] AS tasks,
+                to_jsonb((SELECT COUNT(*) FROM messages_tasks WHERE messages_tasks.message_id = messages.id)) AS tasks,
                 summary,
                 embedding,
                 confidence,

@@ -3,6 +3,7 @@ use crate::{Category, Item, SafeSearch, TimeRange};
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[schemars(title = "Web Search Query", description = "search the web for some query", extend("additionalProperties" = false))]
 pub struct Query {
+    #[serde(alias = "text")]
     #[schemars(description = "The search query.", length(min = 1))]
     pub q: String,
 

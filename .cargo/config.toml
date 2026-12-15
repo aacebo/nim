@@ -1,6 +1,7 @@
 [build]
 jobs = -1
 warnings = "deny"
+incremental = true
 
 [source.crates-io]
 replace-with = "vendored-sources"

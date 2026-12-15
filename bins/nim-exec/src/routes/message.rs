@@ -403,7 +403,7 @@ async fn process_response(
     let mut messages = ctx
         .services()
         .messages()
-        .find_history(message.chat_id, message.id, 20)
+        .find_history(message.chat_id, message.id, 100)
         .await?
         .data;
 
@@ -436,16 +436,16 @@ async fn process_response(
     let mut documents = Vec::new();
 
     for item in &messages {
-        history.push(item.transform(&ctx.runtime().context()).await?);
+        history.push(item.transform(&ctx.runtime().context()?).await?);
 
         for artifact in &item.artifacts {
-            documents.push(artifact.transform(&ctx.runtime().context()).await?);
+            documents.push(artifact.transform(&ctx.runtime().context()?).await?);
         }
     }
 
     let mut request = format!(
         "Current request: {}",
-        Transform::<String>::transform(message, &ctx.runtime().context()).await?
+        Transform::<String>::transform(message, &ctx.runtime().context()?).await?
     );
 
     for previous in messages
@@ -458,7 +458,7 @@ async fn process_response(
         })
         .take(2)
     {
-        let previous: String = previous.transform(&ctx.runtime().context()).await?;
+        let previous: String = previous.transform(&ctx.runtime().context()?).await?;
 
         request.push_str("\nPrevious message: ");
         request.push_str(&previous);
@@ -470,7 +470,7 @@ async fn process_response(
         || request.to_lowercase().contains("show");
     let response = ctx
         .runtime()
-        .pipelines()
+        .pipelines()?
         .text()
         .complete(nim::runtime::TextCompleteOptions {
             model: "Qwen/Qwen2.5-1.5B-Instruct-GGUF".parse()?,
@@ -560,7 +560,7 @@ async fn process_response(
         "- Always reference Documents (aka Artifacts) provided by the user.\n".into(),
         // Tools
         "# High Priority Tool Rules".into(),
-        "- A small set of tools are loaded by default, others are available via `search_tool` tool.".into(),
+        "- A small set of tools are loaded by default, others are available via `tool_search` tool.".into(),
         "- **Never ask the user for permission to use a tool**!".into(),
         "- Copy user-provided paths exactly, including every slash, space, character, and capitalization".into(),
         "- Always wrap tool calls in <tool_call>{...}</tool_call>.".into(),
@@ -576,11 +576,10 @@ async fn process_response(
     }
 
     let model_id: nim::ai::ModelId = "Qwen/Qwen3-4B-GGUF".parse()?;
-    let context = ctx.runtime().context().load(&model_id).await?.into_chat(task.id, message.id);
+    let context = ctx.runtime().context()?.load(&model_id).await?.into_chat(task.id, message.id);
     let mut parts = Vec::new();
     let mut tool_history = Vec::new();
     let mut rounds = 0;
-
     let mut generation_seconds = 0.0;
     let mut usage = nim::chat::Usage {
         input_tokens: 0,
@@ -593,7 +592,7 @@ async fn process_response(
         let mut attempt = 0;
         let mut stream = ctx
             .runtime()
-            .pipelines()
+            .pipelines()?
             .text()
             .stream_complete(nim::runtime::TextCompleteOptions {
                 model: model_id.clone(),

@@ -5,12 +5,12 @@ use crate::SignalContext;
 
 #[tracing::instrument(skip(ctx, signal))]
 pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Result<()> {
-    let bytes = ctx.runtime().routines().artifacts().read(signal.content.id).await?;
+    let bytes = ctx.runtime().routines()?.artifacts().read(signal.content.id).await?;
     let text = String::from_utf8(bytes.content)?;
     tracing::debug!("summarizing...");
     let artifacts = ctx
         .runtime()
-        .pipelines()
+        .pipelines()?
         .text()
         .summarize(
             &[&text],
@@ -124,7 +124,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
 
     let categories = ctx
         .runtime()
-        .pipelines()
+        .pipelines()?
         .text()
         .classify(
             &[text.as_str()],
@@ -184,7 +184,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
     if !categories.is_empty() {
         let embeddings = ctx
             .runtime()
-            .pipelines()
+            .pipelines()?
             .text()
             .embed(
                 &[text.as_str()],
@@ -230,7 +230,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
 
     let classifications = ctx
         .runtime()
-        .pipelines()
+        .pipelines()?
         .text()
         .classify(
             &[&text],
@@ -252,7 +252,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
 
     let keywords = ctx
         .runtime()
-        .pipelines()
+        .pipelines()?
         .text()
         .classify(
             &[&text],
@@ -325,7 +325,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
         tracing::debug!("generating annotation embeddings...");
         let embeddings = ctx
             .runtime()
-            .pipelines()
+            .pipelines()?
             .text()
             .embed(
                 &values,

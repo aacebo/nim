@@ -10,14 +10,19 @@ impl ToolProvider for WebToolProvider {
         _ctx: &'a Context,
         name: &'a str,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<bool>> + Send + 'a>> {
-        Box::pin(async move { Ok(name == "web_search") })
+        Box::pin(async move { Ok(name == "web_search" || name == "web_fetch") })
     }
 
     fn list<'a>(
         &'a self,
         _ctx: &'a Context,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<Vec<nim_chat::Tool>>> + Send + 'a>> {
-        Box::pin(async move { Ok(vec![ToolErased::to_chat_tool(&WebSearchTool)?]) })
+        Box::pin(async move {
+            Ok(vec![
+                ToolErased::to_chat_tool(&WebSearchTool)?,
+                ToolErased::to_chat_tool(&WebFetchTool)?,
+            ])
+        })
     }
 
     fn call<'a>(
@@ -29,6 +34,12 @@ impl ToolProvider for WebToolProvider {
             match call.name.as_str() {
                 "web_search" => Ok(ToolErased::call(
                     &WebSearchTool,
+                    ctx,
+                    serde_json::from_value(serde_json::Value::Object(call.args))?,
+                )
+                .await?),
+                "web_fetch" => Ok(ToolErased::call(
+                    &WebFetchTool,
                     ctx,
                     serde_json::from_value(serde_json::Value::Object(call.args))?,
                 )
@@ -50,7 +61,7 @@ impl Tool for WebSearchTool {
     }
 
     fn description(&self) -> String {
-        "Search the web for information using the `q` query. Use `search_tool` to find tools instead.".into()
+        "Search the web for information using the `q` query.".into()
     }
 
     fn parameters(&self) -> serde_json::Value {
@@ -69,8 +80,64 @@ impl Tool for WebSearchTool {
 
         Ok(nim_chat::ChatMessageContent::Parts(vec![
             nim_chat::ChatMessageContentPart::Json {
-                json: serde_json::to_value(res.results.iter().take(10).collect::<Vec<_>>())?,
+                json: serde_json::to_value(
+                    res.results
+                        .iter()
+                        .take(5)
+                        .map(|v| {
+                            serde_json::json!({
+                                "title": &v.title,
+                                "url": &v.url,
+                                "content": &&v.content,
+                            })
+                        })
+                        .collect::<Vec<_>>(),
+                )?,
             },
         ]))
     }
+}
+
+pub struct WebFetchTool;
+
+impl Tool for WebFetchTool {
+    type Error = nim_error::Diagnostic;
+    type Args = WebFetchToolParams;
+
+    fn name(&self) -> &str {
+        "web_fetch"
+    }
+
+    fn description(&self) -> String {
+        "Fetch a given url.".into()
+    }
+
+    fn parameters(&self) -> serde_json::Value {
+        schemars::generate::SchemaSettings::default()
+            .with(|settings| {
+                settings.inline_subschemas = true;
+                settings.meta_schema = None;
+            })
+            .into_generator()
+            .into_root_schema_for::<Self::Args>()
+            .to_value()
+    }
+
+    async fn call(&self, ctx: &Context, args: Self::Args) -> Result<nim_chat::ChatMessageContent, Self::Error> {
+        let mut headers = reqwest::header::HeaderMap::new();
+
+        for (key, value) in &args.headers {
+            headers.insert(reqwest::header::HeaderName::from_bytes(key.as_bytes())?, value.parse()?);
+        }
+
+        let res = ctx.http().get(args.url.as_str()).headers(headers).send().await?;
+        let res = res.error_for_status()?;
+        Ok(nim_chat::ChatMessageContent::String(res.text().await?))
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+pub struct WebFetchToolParams {
+    pub url: url::Url,
+    pub headers: std::collections::BTreeMap<String, String>,
 }

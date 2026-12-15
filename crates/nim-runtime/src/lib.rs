@@ -32,22 +32,23 @@ pub struct Runtime {
     postgres: std::sync::Arc<nim_store::PgPool>,
     data_source: std::sync::Arc<dyn DataSource>,
     search: Option<std::sync::Arc<dyn nim_search::Search>>,
+    http: Option<reqwest::Client>,
 }
 
 impl Runtime {
-    pub fn pipelines(&self) -> Pipelines {
-        Pipelines::new(Context::from_runtime(self))
+    pub fn pipelines(&self) -> nim_error::Result<Pipelines> {
+        Ok(Pipelines::new(Context::from_runtime(self)?))
     }
 
-    pub fn routines(&self) -> Routines {
-        Routines::new(Context::from_runtime(self))
+    pub fn routines(&self) -> nim_error::Result<Routines> {
+        Ok(Routines::new(Context::from_runtime(self)?))
     }
 
     pub async fn tools(&self) -> nim_error::Result<Vec<nim_chat::Tool>> {
-        self.tools.list(&self.context()).await
+        self.tools.list(&self.context()?).await
     }
 
-    pub fn context(&self) -> Context {
+    pub fn context(&self) -> nim_error::Result<Context> {
         Context::from_runtime(self)
     }
 }
@@ -60,6 +61,7 @@ pub struct Builder {
     postgres: Option<std::sync::Arc<nim_store::PgPool>>,
     data_source: std::sync::Arc<dyn DataSource>,
     search: Option<std::sync::Arc<dyn nim_search::Search>>,
+    http: Option<reqwest::Client>,
 }
 
 impl Builder {
@@ -72,6 +74,7 @@ impl Builder {
             postgres: None,
             data_source: std::sync::Arc::new(nim_io::DefaultDataSource),
             search: None,
+            http: None,
         }
     }
 
@@ -100,6 +103,11 @@ impl Builder {
         self
     }
 
+    pub fn http(mut self, client: reqwest::Client) -> Self {
+        self.http = Some(client);
+        self
+    }
+
     pub fn adapter<T: Adapter + 'static>(mut self, adapter: T) -> nim_error::Result<Self> {
         self.adapters.register(adapter)?;
         Ok(self)
@@ -124,6 +132,7 @@ impl Builder {
             data_source: self.data_source,
             search: self.search,
             mcp: std::sync::Arc::new(self.mcp),
+            http: self.http,
             signals: self
                 .signals
                 .ok_or_else(|| nim_error::Diagnostic::message("signal client is required"))?,

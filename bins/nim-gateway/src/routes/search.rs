@@ -25,7 +25,7 @@ pub async fn route(
 ) -> nim::error::Result<impl axum::response::IntoResponse> {
     let artifacts = ctx
         .runtime()
-        .pipelines()
+        .pipelines()?
         .text()
         .embed(
             &[&query.text],

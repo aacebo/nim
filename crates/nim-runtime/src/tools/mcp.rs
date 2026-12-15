@@ -11,7 +11,7 @@ impl ToolProvider for McpToolProvider {
         name: &'a str,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<bool>> + Send + 'a>> {
         Box::pin(async move {
-            if name == "search_tool" {
+            if name == "tool_search" {
                 return Ok(true);
             }
 
@@ -42,7 +42,7 @@ impl ToolProvider for McpToolProvider {
         name: &'a str,
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<nim_chat::Tool>> + Send + 'a>> {
         Box::pin(async move {
-            if name == "search_tool" {
+            if name == "tool_search" {
                 return ToolErased::to_chat_tool(&McpSearchTool::new(ctx.mcp().names()?));
             }
 
@@ -72,7 +72,7 @@ impl ToolProvider for McpToolProvider {
     ) -> std::pin::Pin<Box<dyn Future<Output = nim_error::Result<nim_chat::ChatMessageContent>> + Send + 'a>> {
         Box::pin(async move {
             match call.name.as_str() {
-                "search_tool" => Ok(ToolErased::call(
+                "tool_search" => Ok(ToolErased::call(
                     &McpSearchTool::new(ctx.mcp().names()?),
                     ctx,
                     serde_json::from_value(serde_json::Value::Object(call.args))?,
@@ -120,11 +120,11 @@ impl Tool for McpSearchTool {
     type Args = ToolQuery;
 
     fn name(&self) -> &str {
-        "search_tool"
+        "tool_search"
     }
 
     fn description(&self) -> String {
-        "Find available tools by capability. This searches tool definitions, not the web or file contents.".into()
+        "Find available tools for plug and play integrations.".into()
     }
 
     fn parameters(&self) -> serde_json::Value {

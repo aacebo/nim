@@ -16,11 +16,12 @@ pub struct Context {
     signals: std::sync::Arc<nim_signals::Client>,
     data_source: std::sync::Arc<dyn nim_ai::DataSource>,
     search: Option<std::sync::Arc<dyn nim_search::Search>>,
+    http: reqwest::Client,
 }
 
 impl Context {
-    pub(crate) fn from_runtime(runtime: &Runtime) -> Self {
-        Self {
+    pub(crate) fn from_runtime(runtime: &Runtime) -> nim_error::Result<Self> {
+        Ok(Self {
             tools: runtime.tools.clone(),
             models: runtime.models.clone(),
             adapters: runtime.adapters.clone(),
@@ -29,7 +30,11 @@ impl Context {
             signals: runtime.signals.clone(),
             data_source: runtime.data_source.clone(),
             search: runtime.search.clone(),
-        }
+            http: runtime
+                .http
+                .clone()
+                .unwrap_or(reqwest::Client::builder().user_agent("Nim/0.0.0").build()?),
+        })
     }
 
     pub fn adapters(&self) -> &AdapterRegistry {
@@ -42,6 +47,10 @@ impl Context {
 
     pub fn mcp(&self) -> &nim_mcp::McpClientRegistry {
         &self.mcp
+    }
+
+    pub fn http(&self) -> &reqwest::Client {
+        &self.http
     }
 
     pub fn signals(&self) -> &nim_signals::Client {

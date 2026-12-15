@@ -115,7 +115,7 @@ async fn evaluate(ctx: &SignalContext, memory: &Memory) -> nim::error::Result<()
         .join("\n");
     let summary = ctx
         .runtime()
-        .pipelines()
+        .pipelines()?
         .text()
         .summarize(
             &[&summary],

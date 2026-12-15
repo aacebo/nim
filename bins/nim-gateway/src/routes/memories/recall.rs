@@ -14,7 +14,7 @@ pub async fn route(ctx: HttpContext, body: axum::extract::Json<Body>) -> nim::er
     let body = body.0;
     let artifacts = ctx
         .runtime()
-        .pipelines()
+        .pipelines()?
         .text()
         .embed(
             &[&body.text],

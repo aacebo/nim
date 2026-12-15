@@ -5,11 +5,11 @@ use crate::SignalContext;
 
 #[tracing::instrument(skip(ctx, signal))]
 pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::error::Result<()> {
-    let bytes = ctx.runtime().routines().artifacts().read(signal.content.id).await?;
+    let bytes = ctx.runtime().routines()?.artifacts().read(signal.content.id).await?;
     tracing::debug!("generating captions...");
     let captions = ctx
         .runtime()
-        .pipelines()
+        .pipelines()?
         .images()
         .captions(
             &[&bytes.content],
@@ -121,7 +121,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
 
     let classifications = ctx
         .runtime()
-        .pipelines()
+        .pipelines()?
         .images()
         .classify(
             &[&bytes.content],
@@ -145,7 +145,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
 
     let regions = ctx
         .runtime()
-        .pipelines()
+        .pipelines()?
         .images()
         .classify(
             &[&bytes.content],
@@ -172,7 +172,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
         tracing::debug!("generating label embeddings...");
         let embeddings = ctx
             .runtime()
-            .pipelines()
+            .pipelines()?
             .text()
             .embed(
                 &labels,
@@ -192,7 +192,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
 
         let label_classifications = ctx
             .runtime()
-            .pipelines()
+            .pipelines()?
             .text()
             .classify(
                 &labels,

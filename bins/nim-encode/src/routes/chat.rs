@@ -74,7 +74,7 @@ pub async fn on_summarization_started(ctx: SignalContext, signal: Signal<Chat>) 
     let text = summaries.join("\n");
     let artifacts = ctx
         .runtime()
-        .pipelines()
+        .pipelines()?
         .text()
         .summarize(
             &[&text],

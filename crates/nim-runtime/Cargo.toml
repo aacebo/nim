@@ -43,3 +43,4 @@ mime = { workspace = true }
 mime_guess = { workspace = true }
 reqwest = { workspace = true }
 tokio = { workspace = true, features = ["fs", "io-util", "rt"] }
+dom_smoothie = { version = "0.20", features = ["serde"] }

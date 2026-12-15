@@ -1,8 +1,14 @@
 [build]
 jobs = -1
 warnings = "deny"
+incremental = true
 
 [source.crates-io]
+replace-with = "vendored-sources"
+
+[source."git+https://github.com/aacebo/cubecl.git?rev=f2c30f70b6ea0dae1518d8d49e1b314a5070c79e"]
+git = "https://github.com/aacebo/cubecl.git"
+rev = "f2c30f70b6ea0dae1518d8d49e1b314a5070c79e"
 replace-with = "vendored-sources"
 
 [source.vendored-sources]

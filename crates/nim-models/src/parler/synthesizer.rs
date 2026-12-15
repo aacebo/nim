@@ -1,8 +1,6 @@
 use std::io::Cursor;
 use std::sync::Mutex;
 
-use candle_nn::VarBuilder;
-
 use nim_ai::{Model, Synthesize, SynthesizeOptions};
 
 use super::config::ParlerConfig;
@@ -21,15 +19,17 @@ struct ParlerGenerationConfig {
 }
 
 impl ParlerSynthesizer {
-    pub fn new(config: ParlerConfig, processor: ParlerProcessor, vars: VarBuilder<'static>) -> nim_error::Result<Self> {
-        let decoding = ParlerGenerationConfig {
-            sample_rate: config.model.audio_encoder.sampling_rate,
-        };
-
+    pub fn new(
+        config: ParlerConfig,
+        processor: ParlerProcessor,
+        weights: &crate::weights::Weights,
+        device: burn::tensor::Device,
+    ) -> nim_error::Result<Self> {
+        let sample_rate = config.model.audio_encoder.sampling_rate;
         Ok(Self {
-            model: Mutex::new(ParlerModel::new(&config, vars)?),
+            model: Mutex::new(ParlerModel::new(weights, &config, device)?),
             processor,
-            config: decoding,
+            config: ParlerGenerationConfig { sample_rate },
         })
     }
 }
@@ -50,17 +50,18 @@ impl Synthesize for ParlerSynthesizer {
                 bits_per_sample: 16,
                 sample_format: hound::SampleFormat::Int,
             };
+
             let mut output = Cursor::new(Vec::new());
             let mut writer = hound::WavWriter::new(&mut output, spec).map_err(nim_error::Diagnostic::message)?;
 
             for text in input {
                 for chunk in self.processor.chunks(text) {
-                    let (prompt, description) = self.processor.tensors(model, chunk, &description)?;
-                    let samples = self
+                    let (prompt, description) = self.processor.tokens(model, chunk, &description)?;
+                    let mut network = self
                         .model
                         .lock()
-                        .map_err(|_| nim_error::Diagnostic::message("synthesis model lock poisoned"))?
-                        .generate(&prompt, &description)?;
+                        .map_err(|_| nim_error::Diagnostic::message("synthesis model lock poisoned"))?;
+                    let samples = network.generate(&prompt, &description)?;
 
                     for sample in samples {
                         let sample = (sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;

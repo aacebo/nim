@@ -56,3 +56,6 @@ nim-store = { path = "crates/nim-store", version = "0.0.0" }
 nim-signals = { path = "crates/nim-signals", version = "0.0.0" }
 nim-search = { path = "crates/nim-search", version = "0.0.0" }
 nim-mcp = { path = "crates/nim-mcp", version = "0.0.0" }
+
+[patch.crates-io]
+cubecl-wgpu = { git = "https://github.com/aacebo/cubecl.git", rev = "f2c30f70b6ea0dae1518d8d49e1b314a5070c79e" }

@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use candle_core::{Device, Tensor};
+use burn::tensor::{Device, Tensor, TensorData};
 use image::{GenericImageView, ImageReader, imageops::FilterType};
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -41,7 +41,7 @@ impl Default for DetrProcessor {
 }
 
 impl DetrProcessor {
-    pub fn tensor(&self, bytes: &[u8], device: &Device) -> nim_error::Result<(Tensor, u32, u32)> {
+    pub fn tensor(&self, bytes: &[u8], device: &Device) -> nim_error::Result<(Tensor<4>, u32, u32)> {
         if !self.rescale_factor.is_finite()
             || self.image_mean.iter().any(|value| !value.is_finite())
             || self.image_std.iter().any(|value| !value.is_finite() || *value <= 0.0)
@@ -124,7 +124,7 @@ impl DetrProcessor {
             }
         }
 
-        let tensor = Tensor::from_vec(values, (1, 3, height as usize, width as usize), device)?;
+        let tensor = Tensor::from_data(TensorData::new(values, [1, 3, height as usize, width as usize]), device);
         Ok((tensor, source_width, source_height))
     }
 }

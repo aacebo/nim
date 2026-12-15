@@ -1,5 +1,4 @@
-use candle_core::{DType, IndexOp, Tensor};
-use candle_nn::VarBuilder;
+use burn::tensor::{Int, Tensor};
 
 use nim_ai::{Embed, EmbedMode, EmbedOptions, Forward, Model, Pooling};
 
@@ -14,15 +13,6 @@ pub struct BertEmbedder {
 }
 
 impl BertEmbedder {
-    pub fn new(vars: VarBuilder, config: &BertConfig) -> nim_error::Result<Self> {
-        Ok(Self {
-            bert: Bert::new(vars, config)?,
-            pooling: Pooling::Mean,
-            max_position_embeddings: config.max_position_embeddings,
-            tool_retrieval: false,
-        })
-    }
-
     pub fn pooling(mut self, pooling: Pooling) -> Self {
         self.pooling = pooling;
         self
@@ -33,15 +23,24 @@ impl BertEmbedder {
         self
     }
 
-    pub fn forward(&self, ids: &Tensor, mask: &Tensor) -> nim_error::Result<Tensor> {
+    pub fn forward(&self, ids: &Tensor<2, Int>, mask: &Tensor<2, Int>) -> nim_error::Result<Tensor<2>> {
         let hidden = self.bert.forward(ids, mask)?;
         normalize(&pool(&hidden, mask, self.pooling)?)
+    }
+
+    pub fn new(weights: &crate::weights::Weights, device: burn::tensor::Device, config: &BertConfig) -> nim_error::Result<Self> {
+        Ok(Self {
+            bert: Bert::new(weights, device, config)?,
+            pooling: Pooling::Mean,
+            max_position_embeddings: config.max_position_embeddings,
+            tool_retrieval: false,
+        })
     }
 }
 
 impl Forward for BertEmbedder {
-    type Input = (Tensor, Tensor);
-    type Output = Tensor;
+    type Input = (Tensor<2, Int>, Tensor<2, Int>);
+    type Output = Tensor<2>;
 
     fn forward(&self, (ids, mask): Self::Input) -> nim_error::Result<Self::Output> {
         self.forward(&ids, &mask)
@@ -83,7 +82,7 @@ impl Embed for BertEmbedder {
                 return Ok(Vec::new());
             }
 
-            let batch = if self.tool_retrieval {
+            let encodings = if self.tool_retrieval {
                 let mut tokenizer = model.tokenizer()?.clone();
                 tokenizer.with_padding(None);
                 tokenizer
@@ -105,31 +104,59 @@ impl Embed for BertEmbedder {
                         _ => text.to_string(),
                     })
                     .collect::<Vec<_>>();
-                let encodings = tokenizer.encode_batch(values, true).map_err(nim_error::Diagnostic::message)?;
-                nim_ai::Batch::new(encodings, model.device())?
+                tokenizer.encode_batch(values, true).map_err(nim_error::Diagnostic::message)?
             } else {
-                model.encode(&text)?
+                model
+                    .tokenizer()?
+                    .encode_batch(text, true)
+                    .map_err(nim_error::Diagnostic::message)?
             };
-            Ok(self.forward(&batch.ids, &batch.mask)?.to_vec2::<f32>()?)
+
+            let hidden = self.bert.forward_encodings(&encodings)?;
+            let width = encodings.iter().map(|encoding| encoding.get_ids().len()).max().unwrap_or(0);
+            let mut mask = Vec::with_capacity(encodings.len() * width);
+
+            for encoding in &encodings {
+                mask.extend(encoding.get_attention_mask().iter().map(|value| i64::from(*value)));
+                mask.extend(std::iter::repeat_n(0, width - encoding.get_ids().len()));
+            }
+
+            let mask = Tensor::<2, Int>::from_data(burn::tensor::TensorData::new(mask, [encodings.len(), width]), model.device());
+            let output = normalize(&pool(&hidden, &mask, self.pooling)?)?;
+            let [_, width] = output.dims();
+            let values = output
+                .try_into_data()
+                .map_err(nim_error::Diagnostic::message)?
+                .try_to_vec::<f32>()
+                .map_err(nim_error::Diagnostic::message)?;
+            Ok(values.chunks_exact(width).map(|row| row.to_vec()).collect())
         })
     }
 }
 
-fn pool(hidden: &Tensor, mask: &Tensor, pooling: Pooling) -> nim_error::Result<Tensor> {
+fn pool(hidden: &Tensor<3>, mask: &Tensor<2, Int>, pooling: Pooling) -> nim_error::Result<Tensor<2>> {
+    let [batch, seq, width] = hidden.dims();
+
     match pooling {
         Pooling::Mean => {
-            let mask = mask.to_dtype(DType::F32).and_then(|mask| mask.unsqueeze(2))?;
-            let summed = hidden.broadcast_mul(&mask).and_then(|v| v.sum(1))?;
-            let counts = mask.sum(1)?;
-            Ok(summed.broadcast_div(&counts)?)
+            let mask = mask.clone().float().unsqueeze_dim::<3>(2);
+            let summed = (hidden.clone() * mask.clone()).sum_dim(1).squeeze_dim::<2>(1);
+            let counts = mask.sum_dim(1).squeeze_dim::<2>(1);
+            Ok(summed / counts)
         }
-        Pooling::Cls => Ok(hidden.i((.., 0, ..))?),
-        Pooling::Max | Pooling::LastToken => {
-            let masks = mask.to_device(&candle_core::Device::Cpu)?.to_vec2::<u32>()?;
-            let mut vectors = Vec::with_capacity(masks.len());
 
-            for (row, mask) in masks.iter().enumerate() {
-                let indices = mask
+        Pooling::Cls => Ok(hidden.clone().slice([0..batch, 0..1, 0..width]).squeeze_dim::<2>(1)),
+        Pooling::Max | Pooling::LastToken => {
+            let masks = mask
+                .clone()
+                .try_into_data()
+                .map_err(nim_error::Diagnostic::message)?
+                .try_to_vec_as::<i64>()
+                .map_err(nim_error::Diagnostic::message)?;
+            let mut vectors = Vec::with_capacity(batch);
+
+            for (row, values) in masks.chunks_exact(seq).enumerate() {
+                let indices = values
                     .iter()
                     .enumerate()
                     .filter_map(|(index, value)| (*value != 0).then_some(index as u32))
@@ -139,23 +166,35 @@ fn pool(hidden: &Tensor, mask: &Tensor, pooling: Pooling) -> nim_error::Result<T
                     return Err(nim_error::Diagnostic::message("embedding input has no tokens"));
                 }
 
-                let hidden = hidden.i(row)?;
+                let hidden = hidden.clone().slice([row..row + 1, 0..seq, 0..width]);
                 let vector = if pooling == Pooling::Max {
-                    hidden
-                        .index_select(&Tensor::new(indices.as_slice(), hidden.device())?, 0)?
-                        .max(0)?
+                    let row_mask = mask.clone().slice([row..row + 1, 0..seq]).equal_elem(0).unsqueeze_dim::<3>(2);
+                    hidden.mask_fill(row_mask, f32::NEG_INFINITY).max_dim(1).squeeze_dim::<2>(1)
                 } else {
-                    hidden.i(*indices.last().expect("indices is not empty") as usize)?
+                    let index = *indices.last().expect("indices is not empty") as usize;
+                    hidden.slice([0..1, index..index + 1, 0..width]).squeeze_dim::<2>(1)
                 };
+
                 vectors.push(vector);
             }
 
-            Ok(Tensor::stack(&vectors, 0)?)
+            Ok(Tensor::cat(vectors, 0))
         }
     }
 }
 
-fn normalize(v: &Tensor) -> nim_error::Result<Tensor> {
-    let norm = v.sqr().and_then(|v| v.sum_keepdim(1)).and_then(|v| v.sqrt())?;
-    Ok(v.broadcast_div(&norm)?)
+fn normalize(v: &Tensor<2>) -> nim_error::Result<Tensor<2>> {
+    let norm = burn::tensor::linalg::vector_norm(v.clone(), 2.0, 1);
+    let values = norm
+        .clone()
+        .try_into_data()
+        .map_err(nim_error::Diagnostic::message)?
+        .try_to_vec_as::<f32>()
+        .map_err(nim_error::Diagnostic::message)?;
+
+    if values.iter().any(|value| !value.is_finite() || *value <= 0.0) {
+        return Err(nim_error::Diagnostic::message("invalid embedding norm"));
+    }
+
+    Ok(v.clone() / norm)
 }

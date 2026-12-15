@@ -1,68 +1,33 @@
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
-use candle_core::{DType, Device};
-use candle_nn::VarBuilder;
-use nim_ai::{Asset, AssetData, Repository};
+use nim_ai::Repository;
 
-pub async fn gguf(repo: &dyn Repository, id: &nim_ai::ModelId) -> nim_error::Result<String> {
-    let known = match id.to_string().as_str() {
-        crate::qwen2::QUANTIZED_MODEL => Some(crate::qwen2::WEIGHTS),
-        crate::qwen3::QUANTIZED_MODEL => Some(crate::qwen3::WEIGHTS),
-        crate::qwen3::COMPLETION_QUANTIZED_MODEL => Some(crate::qwen3::COMPLETION_WEIGHTS),
-        _ => None,
+pub async fn resolve(repo: &dyn Repository, name: &str) -> nim_error::Result<PathBuf> {
+    let resource = if name.ends_with(".safetensors") || name.ends_with(".bin") || name.ends_with(".bpk") {
+        wait_for("loading model weights", name, repo.resolve(Path::new(name))).await?
+    } else {
+        repo.resolve(Path::new(name)).await?
     };
 
-    if let Some(name) = known {
-        return Ok(name.to_string());
-    }
+    Ok(resource.path()?.to_path_buf())
+}
 
-    let mut directories = vec![PathBuf::new()];
-    let mut files = Vec::new();
+pub async fn wait_for<T>(stage: &str, name: &str, operation: impl Future<Output = nim_error::Result<T>>) -> nim_error::Result<T> {
+    let started = Instant::now();
+    tracing::info!(target: "nim_ai::models", stage, name, "model loading started");
+    let result = operation.await;
 
-    while let Some(directory) = directories.pop() {
-        let assets = match repo.read(&directory).await? {
-            AssetData::Directory(assets) => assets,
-            AssetData::File(_) => {
-                return Err(nim_error::Diagnostic::message(format!(
-                    "{} is not a directory",
-                    directory.display()
-                )));
-            }
-        };
-
-        for asset in assets {
-            match asset {
-                Asset::Directory(directory) => directories.push(directory.path().to_path_buf()),
-                Asset::File(file) => {
-                    let name = file.path().to_string_lossy().to_string();
-
-                    if name.to_ascii_lowercase().ends_with(".gguf") && !name.contains("-of-") {
-                        files.push(name);
-                    }
-                }
-            }
+    match &result {
+        Ok(_) => {
+            tracing::info!(target: "nim_ai::models", stage, name, elapsed_seconds = started.elapsed().as_secs(), "model loading step finished")
+        }
+        Err(error) => {
+            tracing::warn!(target: "nim_ai::models", stage, name, elapsed_seconds = started.elapsed().as_secs(), error = %error.source(), "model loading step failed")
         }
     }
 
-    files
-        .into_iter()
-        .min_by_key(|name| {
-            let name = name.to_ascii_lowercase();
-            let rank = if name.ends_with("q4_k_m.gguf") {
-                0
-            } else if name.ends_with("q8_0.gguf") {
-                1
-            } else {
-                2
-            };
-
-            (rank, name)
-        })
-        .ok_or_else(|| nim_error::Diagnostic::message(format!("{id} has no supported GGUF weights")))
-}
-
-pub async fn resolve(repo: &dyn Repository, name: &str) -> nim_error::Result<PathBuf> {
-    Ok(repo.resolve(Path::new(name)).await?.path()?.to_path_buf())
+    result
 }
 
 pub async fn json<T: serde::de::DeserializeOwned>(repo: &dyn Repository, name: &str) -> nim_error::Result<T> {
@@ -104,53 +69,4 @@ pub async fn tokenizer(repo: &dyn Repository) -> nim_error::Result<tokenizers::T
     };
 
     nim_ai::from_vocab(resolve(repo, "vocab.txt").await?, lowercase)
-}
-
-pub async fn vars(repo: &dyn Repository, device: &Device) -> nim_error::Result<VarBuilder<'static>> {
-    let paths = if repo.exists(Path::new("model.safetensors.index.json")).await {
-        #[derive(serde::Deserialize)]
-        struct Index {
-            weight_map: std::collections::BTreeMap<String, String>,
-        }
-
-        let index: Index = json(repo, "model.safetensors.index.json").await?;
-        let files = index.weight_map.into_values().collect::<std::collections::BTreeSet<_>>();
-
-        if files.is_empty() {
-            return Err(nim_error::Diagnostic::message("safetensors index contains no weights"));
-        }
-
-        let mut paths = Vec::new();
-
-        for file in files {
-            paths.push(resolve(repo, &file).await?);
-        }
-
-        paths
-    } else if repo.exists(Path::new("model.safetensors")).await {
-        vec![resolve(repo, "model.safetensors").await?]
-    } else {
-        Vec::new()
-    };
-
-    if !paths.is_empty() {
-        return Ok(unsafe { VarBuilder::from_mmaped_safetensors(&paths, DType::F32, device) }?);
-    }
-
-    Ok(VarBuilder::from_pth(
-        resolve(repo, "pytorch_model.bin").await?,
-        DType::F32,
-        device,
-    )?)
-}
-
-pub fn device() -> nim_error::Result<Device> {
-    #[cfg(target_os = "macos")]
-    {
-        Ok(Device::new_metal(0)?)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        Ok(Device::Cpu)
-    }
 }

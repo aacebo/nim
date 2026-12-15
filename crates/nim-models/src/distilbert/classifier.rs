@@ -1,5 +1,4 @@
-use candle_core::{IndexOp, Tensor};
-use candle_nn::{Linear, Module, VarBuilder, ops};
+use burn::tensor::{Int, Tensor, activation};
 
 use nim_ai::{
     Classification, Classify, ClassifyMode, ClassifyOptions, Forward, MediaType, Model,
@@ -7,32 +6,35 @@ use nim_ai::{
 };
 
 use super::config::DistilBertConfig;
-use super::model::DistilBert;
+use super::model::{DistilBert, DistilBertClassifierHead};
 
 pub struct DistilBertClassifier {
     distilbert: DistilBert,
-    pre_classifier: Option<Linear>,
-    classifier: Linear,
+    head: DistilBertClassifierHead,
     labels: Vec<String>,
     mode: ClassifyMode,
 }
 
 impl DistilBertClassifier {
-    pub fn new(vars: VarBuilder, config: &DistilBertConfig, mode: ClassifyMode) -> nim_error::Result<Self> {
-        let hidden = config.hidden_size();
+    pub fn new(
+        weights: &crate::weights::Weights,
+        device: burn::tensor::Device,
+        config: &DistilBertConfig,
+        mode: ClassifyMode,
+    ) -> nim_error::Result<Self> {
         let labels = config.labels()?;
-        let pre_classifier = vars
-            .contains_tensor("pre_classifier.weight")
-            .then(|| candle_nn::linear(hidden, hidden, vars.pp("pre_classifier")))
-            .transpose()?;
+        let head = DistilBertClassifierHead::new(weights, device.clone(), config.hidden_size(), labels.len())?;
 
         Ok(Self {
-            distilbert: DistilBert::new(vars.clone(), config)?,
-            pre_classifier,
-            classifier: candle_nn::linear(hidden, labels.len(), vars.pp("classifier"))?,
+            distilbert: DistilBert::new(weights, device, config)?,
+            head,
             labels,
             mode,
         })
+    }
+
+    pub fn forward_encodings(&self, encodings: &[tokenizers::Encoding]) -> nim_error::Result<Tensor<3>> {
+        self.head.forward(self.distilbert.forward_encodings(encodings)?)
     }
 
     fn text(&self, model: &Model, text: &[&str]) -> nim_error::Result<Vec<Vec<Classification>>> {
@@ -40,13 +42,21 @@ impl DistilBertClassifier {
             return Ok(Vec::new());
         }
 
-        let batch = model.encode(text)?;
-        let padding = batch.padding()?;
-        let logits = Forward::forward(self, (batch.ids, padding))?.i((.., 0))?;
-        let probabilities = ops::softmax(&logits, 1)?.to_vec2::<f32>()?;
+        let encodings = model
+            .tokenizer()?
+            .encode_batch(text.to_vec(), true)
+            .map_err(nim_error::Diagnostic::message)?;
+        let logits = self.forward_encodings(&encodings)?;
+        let [rows, _, labels] = logits.dims();
+        let logits = logits.slice([0..rows, 0..1, 0..labels]).reshape([rows, labels]);
+        let probabilities = activation::softmax(logits, 1)
+            .try_into_data()
+            .map_err(nim_error::Diagnostic::message)?
+            .try_to_vec::<f32>()
+            .map_err(nim_error::Diagnostic::message)?;
 
         probabilities
-            .into_iter()
+            .chunks_exact(labels)
             .zip(text)
             .map(|(scores, text)| {
                 let (index, score) = scores
@@ -70,12 +80,14 @@ impl DistilBertClassifier {
                     return Ok(Vec::new());
                 }
 
-                let shape = (1, ids.len());
-                let input = Tensor::from_slice(ids, shape, model.device())?;
-                let mask = Tensor::from_slice(encoding.get_attention_mask(), shape, model.device())?;
-                let padding = (mask.ones_like()? - mask)?;
-                let logits = Forward::forward(self, (input, padding))?;
-                let probabilities = ops::softmax(&logits, 2)?.squeeze(0)?.to_vec2::<f32>()?;
+                let logits = self.forward_encodings(std::slice::from_ref(&encoding))?;
+                let labels = logits.dims()[2];
+                let values = activation::softmax(logits, 2)
+                    .try_into_data()
+                    .map_err(nim_error::Diagnostic::message)?
+                    .try_to_vec::<f32>()
+                    .map_err(nim_error::Diagnostic::message)?;
+                let probabilities = values.chunks_exact(labels).map(|row| row.to_vec()).collect::<Vec<_>>();
                 let words = aggregation::words(&probabilities, &encoding, &self.labels)?;
 
                 Ok(decode_entities(words, text, &self.labels))
@@ -85,17 +97,12 @@ impl DistilBertClassifier {
 }
 
 impl Forward for DistilBertClassifier {
-    type Input = (Tensor, Tensor);
-    type Output = Tensor;
+    type Input = (Tensor<2, Int>, Tensor<2, Int>);
+    type Output = Tensor<3>;
 
     fn forward(&self, (ids, padding): Self::Input) -> nim_error::Result<Self::Output> {
         let hidden = self.distilbert.forward(&ids, &padding)?;
-        let hidden = match &self.pre_classifier {
-            Some(layer) => layer.forward(&hidden)?.relu()?,
-            None => hidden,
-        };
-
-        Ok(self.classifier.forward(&hidden)?)
+        self.head.forward(hidden)
     }
 }
 

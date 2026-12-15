@@ -1,7 +1,6 @@
 use std::sync::Mutex;
 
-use candle_core::{IndexOp, Tensor};
-use candle_nn::{Linear, VarBuilder, embedding, linear};
+use burn::tensor::{Int, Tensor, TensorData};
 use tokenizers::{TruncationParams, TruncationStrategy};
 
 use nim_ai::{
@@ -10,13 +9,12 @@ use nim_ai::{
 };
 
 use super::config::BartConfig;
-use super::decoder::BartDecoder;
-use super::encoder::BartEncoder;
+use super::model::{BartClassifierHead, BartDecoder, BartEncoder, token_name};
 
 pub struct BartZeroShotClassifier {
     model: Mutex<(BartEncoder, BartDecoder)>,
-    dense: Linear,
-    classifier: Linear,
+    head: BartClassifierHead,
+    device: burn::tensor::Device,
     labels: Vec<String>,
     entailment: usize,
     contradiction: usize,
@@ -32,7 +30,7 @@ impl BartZeroShotClassifier {
             .all(|name| config.id2label.values().any(|label| label.eq_ignore_ascii_case(name)))
     }
 
-    pub fn new(config: &BartConfig, vars: VarBuilder) -> nim_error::Result<Self> {
+    pub fn new(config: &BartConfig, weights: &crate::weights::Weights, device: burn::tensor::Device) -> nim_error::Result<Self> {
         let labels = config.labels()?;
         let index = |name: &str| {
             labels
@@ -40,27 +38,18 @@ impl BartZeroShotClassifier {
                 .position(|label| label.eq_ignore_ascii_case(name))
                 .ok_or_else(|| nim_error::Diagnostic::message(format!("NLI model is missing {name}")))
         };
+
         let entailment = index("entailment")?;
         let contradiction = index("contradiction")?;
-        let model = vars.pp("model");
-        let shared = model.pp("shared");
-        let tokens = embedding(
-            config.vocab_size,
-            config.d_model,
-            if shared.contains_tensor("weight") {
-                shared
-            } else {
-                model.pp("encoder").pp("embed_tokens")
-            },
-        )?;
+        let tokens = token_name(weights, "model.shared")?;
 
         Ok(Self {
             model: Mutex::new((
-                BartEncoder::new(config, &tokens, model.pp("encoder"))?,
-                BartDecoder::new(config, &tokens, model.pp("decoder"))?,
+                BartEncoder::new(weights, config, device.clone(), tokens)?,
+                BartDecoder::new(weights, config, device.clone(), tokens)?,
             )),
-            dense: linear(config.d_model, config.d_model, vars.pp("classification_head").pp("dense"))?,
-            classifier: linear(config.d_model, labels.len(), vars.pp("classification_head").pp("out_proj"))?,
+            head: BartClassifierHead::new(weights, config, device.clone())?,
+            device,
             labels,
             entailment,
             contradiction,
@@ -70,10 +59,17 @@ impl BartZeroShotClassifier {
         })
     }
 
-    fn logits(&self, model: &Model, ids: &[u32]) -> nim_error::Result<Vec<f32>> {
-        let input = Tensor::from_slice(ids, (1, ids.len()), model.device())?;
+    fn logits(&self, ids: &[u32]) -> nim_error::Result<Vec<f32>> {
+        let input = Tensor::<2, Int>::from_data(
+            TensorData::new(ids.iter().map(|id| i64::from(*id)).collect(), [1, ids.len()]),
+            &self.device,
+        );
 
-        Ok(Forward::forward(self, input)?.squeeze(0)?.to_vec1::<f32>()?)
+        Forward::forward(self, input)?
+            .try_into_data()
+            .map_err(nim_error::Diagnostic::message)?
+            .try_to_vec::<f32>()
+            .map_err(nim_error::Diagnostic::message)
     }
 
     fn custom_text(&self, model: &Model, text: &[&str], options: ClassifyOptions) -> nim_error::Result<Vec<Vec<Classification>>> {
@@ -100,7 +96,7 @@ impl BartZeroShotClassifier {
                         let encoding = tokenizer
                             .encode((*text, hypothesis.as_str()), true)
                             .map_err(nim_error::Diagnostic::message)?;
-                        self.logits(model, encoding.get_ids())
+                        self.logits(encoding.get_ids())
                     })
                     .collect::<nim_error::Result<Vec<_>>>()?;
                 let scores = if options.multi_label || labels.len() == 1 {
@@ -117,7 +113,6 @@ impl BartZeroShotClassifier {
                     .zip(scores)
                     .map(|(label, score)| Classification {
                         name: String::from("classification"),
-
                         label: label.clone(),
                         score,
                         spans: vec![Span::Offset(Offset::new(0, text.chars().count() as u32))],
@@ -140,7 +135,7 @@ impl BartZeroShotClassifier {
         text.iter()
             .map(|text| {
                 let encoding = tokenizer.encode(*text, true).map_err(nim_error::Diagnostic::message)?;
-                let logits = self.logits(model, encoding.get_ids())?;
+                let logits = self.logits(encoding.get_ids())?;
                 let scores = softmax(&logits.into_iter().map(f64::from).collect::<Vec<_>>());
                 let (index, score) = scores
                     .into_iter()
@@ -150,7 +145,6 @@ impl BartZeroShotClassifier {
 
                 Ok(vec![Classification {
                     name: String::from("classification"),
-
                     label: self.labels[index].clone(),
                     score,
                     spans: vec![Span::Offset(Offset::new(0, text.chars().count() as u32))],
@@ -161,49 +155,55 @@ impl BartZeroShotClassifier {
 }
 
 impl Forward for BartZeroShotClassifier {
-    type Input = Tensor;
-    type Output = Tensor;
+    type Input = Tensor<2, Int>;
+    type Output = Tensor<2>;
 
     fn forward(&self, input: Self::Input) -> nim_error::Result<Self::Output> {
-        let (batch_size, seq_len) = input.dims2()?;
+        let [batch, seq] = input.dims();
 
-        if batch_size == 0 || seq_len == 0 {
+        if batch == 0 || seq == 0 {
             return Err(nim_error::Diagnostic::message("empty classification input"));
         }
 
-        let eos = input
-            .to_vec2::<u32>()?
-            .iter()
-            .map(|ids| {
-                ids.iter()
-                    .rposition(|id| *id == self.eos_token_id)
+        let ids = input
+            .clone()
+            .try_into_data()
+            .map_err(nim_error::Diagnostic::message)?
+            .try_to_vec_as::<i64>()
+            .map_err(nim_error::Diagnostic::message)?;
+        let eos = ids
+            .chunks_exact(seq)
+            .map(|row| {
+                row.iter()
+                    .rposition(|id| *id == i64::from(self.eos_token_id))
                     .ok_or_else(|| nim_error::Diagnostic::message("NLI input is missing EOS"))
             })
             .collect::<nim_error::Result<Vec<_>>>()?;
-        let start = Tensor::full(self.decoder_start_token_id, (batch_size, 1), input.device())?;
-        let shifted = Tensor::cat(&[&start, &input.narrow(1, 0, seq_len - 1)?], 1)?;
-        let mask: Vec<f32> = (0..seq_len)
-            .flat_map(|i| (0..seq_len).map(move |j| if j > i { f32::NEG_INFINITY } else { 0.0 }))
+        let start = Tensor::<2, Int>::full([batch, 1], i64::from(self.decoder_start_token_id), &self.device);
+        let shifted = Tensor::cat(vec![start, input.clone().slice([0..batch, 0..seq - 1])], 1);
+        let mask = (0..seq)
+            .flat_map(|i| (0..seq).map(move |j| if j > i { f32::NEG_INFINITY } else { 0.0 }))
             .collect();
-        let mask = Tensor::from_vec(mask, (seq_len, seq_len), input.device())?;
+        let mask = Tensor::from_data(TensorData::new(mask, [seq, seq]), &self.device);
         let mut model = self
             .model
             .lock()
             .map_err(|_| nim_error::Diagnostic::message("NLI model lock poisoned"))?;
         let (encoder, decoder) = &mut *model;
         decoder.reset_kv_cache();
-        let encoded = encoder.forward(&input)?;
-        let output = decoder.forward(&shifted, Some(&encoded), 0, &mask);
+        let encoded = encoder.forward(input)?;
+        let output = decoder.forward(shifted, Some(encoded), 0, mask);
         decoder.reset_kv_cache();
         let output = output?;
+        let hidden = output.dims()[2];
         let pooled = eos
             .into_iter()
             .enumerate()
-            .map(|(index, eos)| output.i((index, eos)))
-            .collect::<Result<Vec<_>, _>>()?;
-        let pooled = Tensor::stack(&pooled, 0)?;
-
-        Ok(pooled.apply(&self.dense)?.tanh()?.apply(&self.classifier)?)
+            .map(|(index, position)| output.clone().slice([index..index + 1, position..position + 1, 0..hidden]))
+            .collect();
+        let logits = self.head.forward(Tensor::cat(pooled, 0))?;
+        let labels = logits.dims()[2];
+        Ok(logits.reshape([batch, labels]))
     }
 }
 

@@ -1,6 +1,5 @@
 use std::collections::{HashSet, VecDeque};
 
-use candle_core::{Device, Tensor};
 use tokenizers::Tokenizer;
 
 pub struct Presence {
@@ -13,7 +12,7 @@ pub struct Presence {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Mode {
+enum Mode {
     Answer,
     Thinking,
     Tool,
@@ -35,20 +34,16 @@ impl Presence {
         }
     }
 
-    pub fn apply(&self, logits: &Tensor) -> nim_error::Result<Tensor> {
+    pub fn apply(&self, logits: &mut [f32]) {
         if self.mode != Mode::Answer || !self.tag.is_empty() || self.history.is_empty() {
-            return Ok(logits.clone());
+            return;
         }
 
-        let mut values = logits.to_device(&Device::Cpu)?.to_vec1::<f32>()?;
-
         for id in self.history.iter().copied().collect::<HashSet<_>>() {
-            if let Some(value) = values.get_mut(id as usize) {
+            if let Some(value) = logits.get_mut(id as usize) {
                 *value -= self.penalty;
             }
         }
-
-        Ok(Tensor::from_vec(values, logits.dim(0)?, &Device::Cpu)?)
     }
 
     pub fn observe(&mut self, tokenizer: &Tokenizer, id: u32) -> nim_error::Result<()> {
@@ -84,6 +79,7 @@ impl Presence {
                     "<tool_call>" => Mode::Tool,
                     _ => Mode::Answer,
                 };
+
                 self.tag.clear();
                 self.pending.clear();
                 pending_added = false;

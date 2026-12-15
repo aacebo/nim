@@ -22,4 +22,17 @@ pub struct GitVisionConfig {
     pub patch_size: usize,
     pub num_channels: usize,
     pub layer_norm_eps: f64,
+
+    #[serde(default)]
+    pub hidden_act: GitVisionActivation,
+}
+
+#[derive(Debug, Default, Copy, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitVisionActivation {
+    #[default]
+    QuickGelu,
+    Gelu,
+    GeluNew,
+    GeluPytorchTanh,
 }

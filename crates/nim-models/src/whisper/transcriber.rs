@@ -1,7 +1,6 @@
 use std::sync::Mutex;
 
-use candle_core::Tensor;
-use candle_nn::VarBuilder;
+use burn::tensor::{Tensor, activation};
 
 use nim_ai::{Model, TextOutput, Transcribe, TranscribeOptions};
 
@@ -29,7 +28,19 @@ struct WhisperGenerationConfig {
 }
 
 impl WhisperTranscriber {
-    pub fn new(config: WhisperConfig, processor: WhisperProcessor, vars: VarBuilder) -> nim_error::Result<Self> {
+    pub fn new(
+        config: WhisperConfig,
+        processor: WhisperProcessor,
+        weights: &crate::weights::Weights,
+        device: burn::tensor::Device,
+    ) -> nim_error::Result<Self> {
+        config.validate()?;
+
+        let model = WhisperModel::new(&config, weights, device)?;
+        Ok(Self::with_model(config, processor, model))
+    }
+
+    fn with_model(config: WhisperConfig, processor: WhisperProcessor, model: WhisperModel) -> Self {
         let decoding = WhisperGenerationConfig {
             start: config.decoder_start_token_id,
             eos: config.eos_token_id,
@@ -38,12 +49,12 @@ impl WhisperTranscriber {
             begin_suppress: config.begin_suppress_tokens.clone(),
         };
 
-        Ok(Self {
-            model: Mutex::new(WhisperModel::new(&config, vars)?),
+        Self {
+            model: Mutex::new(model),
             processor,
             model_config: config,
             config: decoding,
-        })
+        }
     }
 
     fn one(
@@ -64,6 +75,7 @@ impl WhisperTranscriber {
             Some(language) => language_token(model, language)?,
             None => self.detect_language(&mut network, &first)?,
         };
+
         let (transcript, used) = self.decode(model, &mut network, &first, language, beams, max_tokens)?;
         let mut remaining = max_tokens - used;
         let mut transcripts = vec![transcript];
@@ -83,8 +95,26 @@ impl WhisperTranscriber {
         Ok(transcripts.join(" "))
     }
 
-    fn detect_language(&self, model: &mut WhisperModel, audio: &Tensor) -> nim_error::Result<u32> {
-        let logits = model.logits(audio, &[self.config.start])?.to_vec1::<f32>()?;
+    fn detect_language(&self, model: &mut WhisperModel, audio: &Tensor<3>) -> nim_error::Result<u32> {
+        let logits = model
+            .logits(audio, &[self.config.start])?
+            .try_into_data()
+            .map_err(nim_error::Diagnostic::message)?
+            .try_to_vec::<f32>()
+            .map_err(nim_error::Diagnostic::message)?;
+
+        if logits.len() <= LAST_LANGUAGE_TOKEN as usize {
+            return Err(nim_error::Diagnostic::message(
+                "Whisper language tokens are unavailable in this vocabulary",
+            ));
+        }
+
+        if logits[FIRST_LANGUAGE_TOKEN as usize..=LAST_LANGUAGE_TOKEN as usize]
+            .iter()
+            .any(|value| !value.is_finite())
+        {
+            return Err(nim_error::Diagnostic::message("invalid Whisper language logits"));
+        }
 
         (FIRST_LANGUAGE_TOKEN..=LAST_LANGUAGE_TOKEN)
             .max_by(|left, right| logits[*left as usize].total_cmp(&logits[*right as usize]))
@@ -95,7 +125,7 @@ impl WhisperTranscriber {
         &self,
         model: &Model,
         network: &mut WhisperModel,
-        audio: &Tensor,
+        audio: &Tensor<3>,
         language: u32,
         beams: usize,
         max_tokens: usize,
@@ -110,7 +140,15 @@ impl WhisperTranscriber {
             let mut candidates = Vec::new();
 
             for (score, tokens) in &live {
-                let mut probabilities = candle_nn::ops::log_softmax(&network.logits(audio, tokens)?, 0)?.to_vec1::<f32>()?;
+                let mut probabilities = activation::log_softmax(network.logits(audio, tokens)?, 1)
+                    .try_into_data()
+                    .map_err(nim_error::Diagnostic::message)?
+                    .try_to_vec::<f32>()
+                    .map_err(nim_error::Diagnostic::message)?;
+
+                if probabilities.iter().any(|value| value.is_nan() || *value == f32::INFINITY) {
+                    return Err(nim_error::Diagnostic::message("invalid Whisper generation logits"));
+                }
 
                 for token in &self.config.suppress {
                     probabilities[*token as usize] = f32::NEG_INFINITY;
@@ -122,12 +160,24 @@ impl WhisperTranscriber {
                     }
                 }
 
-                let mut next: Vec<_> = probabilities.iter().enumerate().collect();
+                let mut next: Vec<_> = probabilities
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, value)| value.is_finite())
+                    .collect();
                 next.sort_by(|(_, left), (_, right)| right.total_cmp(left));
 
                 for (token, probability) in next.into_iter().take(beams.max(1)) {
                     candidates.push((*score + *probability as f64, tokens.clone(), token as u32));
                 }
+            }
+
+            if candidates.is_empty() {
+                if done.is_empty() {
+                    return Err(nim_error::Diagnostic::message("Whisper generation has no valid candidates"));
+                }
+
+                break;
             }
 
             candidates.sort_by(|left, right| right.0.total_cmp(&left.0));

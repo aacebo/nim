@@ -87,7 +87,7 @@ pub async fn on_summarization_started(ctx: SignalContext, signal: Signal<Chat>) 
                         ..Default::default()
                     },
                 },
-                model: nim::ai::id("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
+                model: nim::ai::id("Qwen/Qwen2.5-1.5B-Instruct")?,
                 ..Default::default()
             },
         )

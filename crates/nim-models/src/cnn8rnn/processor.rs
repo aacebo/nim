@@ -1,8 +1,5 @@
 use std::io::Cursor;
 
-use rustfft::FftPlanner;
-use rustfft::num_complex::Complex32;
-
 use super::config::Cnn8RnnConfig;
 
 pub struct Cnn8RnnProcessor {
@@ -29,48 +26,7 @@ impl Cnn8RnnProcessor {
             return Err(nim_error::Diagnostic::message("audio is too short after resampling"));
         }
 
-        let padding = self.window.len() / 2;
-        let mut padded = Vec::with_capacity(samples.len() + padding * 2);
-
-        for index in (1..=padding).rev() {
-            padded.push(samples[index.min(samples.len() - 1)]);
-        }
-
-        padded.extend(samples);
-
-        for index in 0..padding {
-            padded.push(padded[padded.len() - 2 - index]);
-        }
-
-        let mut fft = FftPlanner::new();
-        let fft = fft.plan_fft_forward(self.window.len());
-        let mut frames = Vec::new();
-
-        for offset in (0..=padded.len() - self.window.len()).step_by(config.sample_rate / 100) {
-            let mut input: Vec<_> = self
-                .window
-                .iter()
-                .enumerate()
-                .map(|(index, window)| Complex32::new(padded[offset + index] * window, 0.0))
-                .collect();
-            fft.process(&mut input);
-            let power: Vec<_> = input[..=self.window.len() / 2].iter().map(|value| value.norm_sqr()).collect();
-            let mut mel = vec![0.0; self.filters[0].len()];
-
-            for (bin, weights) in self.filters.iter().enumerate() {
-                for (mel, weight) in mel.iter_mut().zip(weights) {
-                    *mel += power[bin] * weight;
-                }
-            }
-
-            frames.push(mel);
-        }
-
-        let maximum = frames.iter().flatten().copied().fold(f32::MIN, f32::max).max(1e-10).log10() * 10.0;
-
-        for value in frames.iter_mut().flatten() {
-            *value = (10.0 * value.max(1e-10).log10()).max(maximum - 80.0);
-        }
+        let frames = crate::audio::mel(&samples, &self.filters, &self.window, config.sample_rate)?;
 
         Ok((frames, duration))
     }
@@ -112,7 +68,11 @@ fn resample((samples, source): (Vec<f32>, u32), target: usize) -> nim_error::Res
         return Ok(samples);
     }
 
-    let length = samples.len() * target / source as usize;
+    let length = samples
+        .len()
+        .checked_mul(target)
+        .ok_or_else(|| nim_error::Diagnostic::message("resampled audio length overflows"))?
+        / source as usize;
     Ok((0..length)
         .map(|index| {
             let position = index as f64 * source as f64 / target as f64;

@@ -1,6 +1,4 @@
-use std::sync::Mutex;
-
-use candle_nn::VarBuilder;
+use burn::tensor::activation;
 
 use nim_ai::{Caption, CaptionOptions, MediaType, Model, TextOutput};
 
@@ -9,7 +7,7 @@ use super::model::GitModel;
 use super::processor::GitProcessor;
 
 pub struct GitCaptioner {
-    model: Mutex<GitModel>,
+    model: GitModel,
     processor: GitProcessor,
     config: GitGenerationConfig,
 }
@@ -22,7 +20,12 @@ struct GitGenerationConfig {
 }
 
 impl GitCaptioner {
-    pub fn new(config: GitConfig, processor: GitProcessor, vars: VarBuilder) -> nim_error::Result<Self> {
+    pub fn new(
+        config: GitConfig,
+        processor: GitProcessor,
+        weights: &crate::weights::Weights,
+        device: burn::tensor::Device,
+    ) -> nim_error::Result<Self> {
         let decoding = GitGenerationConfig {
             bos: config.bos_token_id,
             eos: config.eos_token_id,
@@ -30,7 +33,7 @@ impl GitCaptioner {
         };
 
         Ok(Self {
-            model: Mutex::new(GitModel::new(&config, vars)?),
+            model: GitModel::new(weights, &config, device)?,
             processor,
             config: decoding,
         })
@@ -38,11 +41,7 @@ impl GitCaptioner {
 
     fn one(&self, model: &Model, bytes: &[u8], beams: usize, max_tokens: usize) -> nim_error::Result<String> {
         let image = self.processor.tensor(bytes, model.device())?;
-        let mut network = self
-            .model
-            .lock()
-            .map_err(|_| nim_error::Diagnostic::message("image-to-text model lock poisoned"))?;
-        let visual = network.vision(&image)?;
+        let visual = self.model.vision(image)?;
         let limit = nim_ai::output_limit("GIT", self.config.max_positions, 1, Some(max_tokens))?;
         let beams = beams.max(1);
         let mut live = vec![(0f64, vec![self.config.bos])];
@@ -52,18 +51,37 @@ impl GitCaptioner {
             let mut candidates = Vec::new();
 
             for (score, tokens) in &live {
-                let logits = network.logits(&visual, tokens)?;
-                let probabilities = candle_nn::ops::log_softmax(&logits, 1)?.to_vec2::<f32>()?;
+                let logits = self.model.logits(&visual, tokens)?;
+                let probabilities = activation::log_softmax(logits, 1)
+                    .try_into_data()
+                    .map_err(nim_error::Diagnostic::message)?
+                    .try_to_vec::<f32>()
+                    .map_err(nim_error::Diagnostic::message)?;
 
-                for (token, probability) in probabilities[0].iter().enumerate() {
+                if probabilities.iter().any(|value| value.is_nan() || *value == f32::INFINITY) {
+                    return Err(nim_error::Diagnostic::message("invalid GIT generation logits"));
+                }
+
+                for (token, probability) in probabilities.iter().enumerate().filter(|(_, value)| value.is_finite()) {
                     candidates.push((*score + *probability as f64, tokens.clone(), token as u32));
                 }
+            }
+
+            if candidates.is_empty() {
+                if done.is_empty() {
+                    return Err(nim_error::Diagnostic::message("GIT generation has no valid candidates"));
+                }
+
+                break;
             }
 
             candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
             live.clear();
 
-            for (score, mut tokens, token) in candidates.into_iter().take(if beams == 1 { 1 } else { beams * 2 }) {
+            for (score, mut tokens, token) in candidates
+                .into_iter()
+                .take(if beams == 1 { 1 } else { beams.saturating_mul(2) })
+            {
                 tokens.push(token);
 
                 if token == self.config.eos {

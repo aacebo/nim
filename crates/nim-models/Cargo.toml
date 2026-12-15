@@ -13,7 +13,7 @@ workspace = true
 
 [features]
 default = []
-audio = ["dep:hound", "dep:rustfft", "nim-ai/audio"]
+audio = ["dep:hound", "dep:rustfft", "nim-ai/audio", "burn/signal"]
 vision = ["dep:image", "nim-ai/vision"]
 hf = ["nim-io/hf"]
 http = ["nim-io/http"]
@@ -29,11 +29,11 @@ serde_json = { workspace = true }
 tracing = { workspace = true }
 rand = { workspace = true }
 futures-util = { workspace = true }
-tokio = { workspace = true, features = ["rt", "sync"] }
+tokio = { workspace = true, features = ["fs", "rt", "sync"] }
+sha2 = "0.10"
+dirs = "6"
 
-candle-core = { version = "0.11" }
-candle-nn = { version = "0.11" }
-candle-transformers = { version = "0.11" }
+burn = { version = "=0.22.1", default-features = false, features = ["std", "cpu", "safetensors", "pytorch", "extension", "cubecl", "linalg", "tracing"] }
 tokenizers = { version = "0.23" }
 llguidance = { version = "1.9" }
 
@@ -42,6 +42,7 @@ hound = { version = "3.5", optional = true }
 rustfft = { version = "6", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-candle-core = { version = "0.11", features = ["accelerate", "metal"] }
-candle-nn = { version = "0.11", features = ["accelerate", "metal"] }
-candle-transformers = { version = "0.11", features = ["accelerate", "metal"] }
+burn = { version = "=0.22.1", default-features = false, features = ["metal"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+burn = { version = "=0.22.1", default-features = false, features = ["vulkan"] }

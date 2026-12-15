@@ -1,7 +1,6 @@
 use std::sync::Mutex;
 
-use candle_core::Tensor;
-use candle_nn::VarBuilder;
+use burn::tensor::{Tensor, activation};
 
 use nim_ai::{Caption, CaptionOptions, MediaType, Model, TextOutput};
 
@@ -17,7 +16,19 @@ pub struct WhisperCaptioner {
 }
 
 impl WhisperCaptioner {
-    pub fn new(config: WhisperConfig, processor: WhisperProcessor, vars: VarBuilder) -> nim_error::Result<Self> {
+    pub fn new(
+        config: WhisperConfig,
+        processor: WhisperProcessor,
+        weights: &crate::weights::Weights,
+        device: burn::tensor::Device,
+    ) -> nim_error::Result<Self> {
+        config.validate()?;
+
+        let model = WhisperModel::new(&config, weights, device)?;
+        Ok(Self::with_model(config, processor, model))
+    }
+
+    fn with_model(config: WhisperConfig, processor: WhisperProcessor, model: WhisperModel) -> Self {
         let mut forced = config.forced_decoder_ids.clone();
         forced.sort_by_key(|(index, _)| *index);
         let prefix = std::iter::once(config.decoder_start_token_id)
@@ -31,12 +42,12 @@ impl WhisperCaptioner {
             begin_suppress: config.begin_suppress_tokens.clone(),
         };
 
-        Ok(Self {
-            model: Mutex::new(WhisperModel::new(&config, vars)?),
+        Self {
+            model: Mutex::new(model),
             processor,
             model_config: config,
             config: decoding,
-        })
+        }
     }
 
     fn one(&self, model: &Model, bytes: &[u8], beams: usize, max_tokens: usize) -> nim_error::Result<String> {
@@ -67,7 +78,7 @@ impl WhisperCaptioner {
         &self,
         model: &Model,
         network: &mut WhisperModel,
-        audio: &Tensor,
+        audio: &Tensor<3>,
         beams: usize,
         max_tokens: usize,
     ) -> nim_error::Result<(String, usize)> {
@@ -85,7 +96,15 @@ impl WhisperCaptioner {
             let mut candidates = Vec::new();
 
             for (score, tokens) in &live {
-                let mut probabilities = candle_nn::ops::log_softmax(&network.logits(audio, tokens)?, 0)?.to_vec1::<f32>()?;
+                let mut probabilities = activation::log_softmax(network.logits(audio, tokens)?, 1)
+                    .try_into_data()
+                    .map_err(nim_error::Diagnostic::message)?
+                    .try_to_vec::<f32>()
+                    .map_err(nim_error::Diagnostic::message)?;
+
+                if probabilities.iter().any(|value| value.is_nan() || *value == f32::INFINITY) {
+                    return Err(nim_error::Diagnostic::message("invalid Whisper generation logits"));
+                }
 
                 for token in &self.config.suppress {
                     probabilities[*token as usize] = f32::NEG_INFINITY;
@@ -97,7 +116,11 @@ impl WhisperCaptioner {
                     }
                 }
 
-                let mut next: Vec<_> = probabilities.iter().enumerate().collect();
+                let mut next: Vec<_> = probabilities
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, value)| value.is_finite())
+                    .collect();
                 next.sort_by(|(_, left), (_, right)| right.total_cmp(left));
 
                 for (token, probability) in next
@@ -107,6 +130,14 @@ impl WhisperCaptioner {
                 {
                     candidates.push((*score + *probability as f64, tokens.clone(), token as u32));
                 }
+            }
+
+            if candidates.is_empty() {
+                if done.is_empty() {
+                    return Err(nim_error::Diagnostic::message("Whisper generation has no valid candidates"));
+                }
+
+                break;
             }
 
             candidates.sort_by(|left, right| right.0.total_cmp(&left.0));

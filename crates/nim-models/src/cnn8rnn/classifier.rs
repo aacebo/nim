@@ -1,22 +1,23 @@
-use std::sync::Mutex;
-
-use candle_nn::VarBuilder;
-
 use nim_ai::{Classification, Classify, ClassifyMode, ClassifyOptions, MediaType, Model, Span, TimeRange};
 
 use super::config::Cnn8RnnConfig;
 use super::model::Cnn8RnnModel;
 
 pub struct Cnn8RnnClassifier {
-    model: Mutex<Cnn8RnnModel>,
+    model: Cnn8RnnModel,
     config: Cnn8RnnConfig,
     labels: Vec<String>,
 }
 
 impl Cnn8RnnClassifier {
-    pub fn new(config: Cnn8RnnConfig, labels: Vec<String>, vars: VarBuilder) -> nim_error::Result<Self> {
+    pub fn new(
+        config: Cnn8RnnConfig,
+        labels: Vec<String>,
+        weights: &crate::weights::Weights,
+        device: burn::tensor::Device,
+    ) -> nim_error::Result<Self> {
         Ok(Self {
-            model: Mutex::new(Cnn8RnnModel::new(&config, vars)?),
+            model: Cnn8RnnModel::new(weights, &config, device)?,
             config,
             labels,
         })
@@ -57,13 +58,8 @@ impl Classify for Cnn8RnnClassifier {
                         return Ok(Vec::new());
                     }
 
-                    let network = self
-                        .model
-                        .lock()
-                        .map_err(|_| nim_error::Diagnostic::message("audio classification model lock poisoned"))?;
-                    let (probabilities, duration) = network.forward(input, &self.config, model.device())?;
-                    let probabilities = probabilities.to_vec2::<f32>()?;
-                    let mut labels: Vec<_> = probabilities[0]
+                    let (probabilities, duration) = self.model.forward(input, &self.config)?;
+                    let mut labels: Vec<_> = probabilities
                         .iter()
                         .enumerate()
                         .map(|(index, score)| Classification {

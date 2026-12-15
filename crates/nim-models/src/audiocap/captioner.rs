@@ -1,6 +1,4 @@
-use std::sync::Mutex;
-
-use candle_nn::VarBuilder;
+use burn::tensor::{Tensor, activation};
 
 use nim_ai::{Caption, CaptionOptions, MediaType, Model, TextOutput};
 
@@ -11,24 +9,24 @@ const BOS: u32 = 1;
 const EOS: u32 = 2;
 
 pub struct AudioCapCaptioner {
-    model: Mutex<AudioCapModel>,
+    model: AudioCapModel,
     config: AudioCapConfig,
 }
 
 impl AudioCapCaptioner {
-    pub fn new(config: AudioCapConfig, vars: VarBuilder) -> nim_error::Result<Self> {
+    pub fn new(
+        config: AudioCapConfig,
+        weights: &crate::weights::Weights,
+        device: burn::tensor::Device,
+    ) -> nim_error::Result<Self> {
         Ok(Self {
-            model: Mutex::new(AudioCapModel::new(&config, vars)?),
+            model: AudioCapModel::new(weights, &config, device)?,
             config,
         })
     }
 
     fn one(&self, model: &Model, bytes: &[u8], beams: usize, max_tokens: usize) -> nim_error::Result<String> {
-        let network = self
-            .model
-            .lock()
-            .map_err(|_| nim_error::Diagnostic::message("audio-to-text model lock poisoned"))?;
-        let chunks = network.chunks(bytes, &self.config)?;
+        let chunks = self.model.chunks(bytes, &self.config)?;
         let mut captions = Vec::with_capacity(chunks.len());
         let mut remaining = max_tokens;
 
@@ -37,8 +35,8 @@ impl AudioCapCaptioner {
                 break;
             }
 
-            let audio = network.encode(chunk, model.device())?;
-            let (caption, used) = self.decode(model, &network, &audio, beams, remaining)?;
+            let audio = self.model.encode(chunk)?;
+            let (caption, used) = self.decode(model, &audio, beams, remaining)?;
             remaining -= used;
             captions.push(caption);
         }
@@ -47,14 +45,7 @@ impl AudioCapCaptioner {
         Ok(captions.join(" "))
     }
 
-    fn decode(
-        &self,
-        model: &Model,
-        network: &AudioCapModel,
-        audio: &candle_core::Tensor,
-        beams: usize,
-        max_tokens: usize,
-    ) -> nim_error::Result<(String, usize)> {
+    fn decode(&self, model: &Model, audio: &Tensor<3>, beams: usize, max_tokens: usize) -> nim_error::Result<(String, usize)> {
         let mut live = vec![(0f64, vec![BOS])];
         let mut done = Vec::new();
 
@@ -62,14 +53,35 @@ impl AudioCapCaptioner {
             let mut candidates = Vec::new();
 
             for (score, tokens) in &live {
-                let probabilities = candle_nn::ops::log_softmax(&network.logits(audio, tokens)?, 0)?.to_vec1::<f32>()?;
-                let mut next: Vec<_> = probabilities.iter().enumerate().collect();
+                let probabilities = activation::log_softmax(self.model.logits(audio, tokens)?, 1)
+                    .try_into_data()
+                    .map_err(nim_error::Diagnostic::message)?
+                    .try_to_vec::<f32>()
+                    .map_err(nim_error::Diagnostic::message)?;
+
+                if probabilities.iter().any(|value| value.is_nan() || *value == f32::INFINITY) {
+                    return Err(nim_error::Diagnostic::message("invalid AudioCap generation logits"));
+                }
+
+                let mut next: Vec<_> = probabilities
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, value)| value.is_finite())
+                    .collect();
 
                 next.sort_by(|(_, left), (_, right)| right.total_cmp(left));
 
                 for (token, probability) in next.into_iter().take(beams) {
                     candidates.push((*score + *probability as f64, tokens.clone(), token as u32));
                 }
+            }
+
+            if candidates.is_empty() {
+                if done.is_empty() {
+                    return Err(nim_error::Diagnostic::message("AudioCap generation has no valid candidates"));
+                }
+
+                break;
             }
 
             candidates.sort_by(|left, right| right.0.total_cmp(&left.0));

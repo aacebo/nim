@@ -1,10 +1,9 @@
 use std::collections::BTreeMap;
 
-use candle_core::Tensor;
-use candle_nn::{VarBuilder, ops};
+use burn::tensor::activation;
 use tokenizers::TruncationParams;
 
-use nim_ai::{ClassifyMode, Forward, Model, Split, SplitOptions, TextOutput, Word, tasks::aggregation};
+use nim_ai::{ClassifyMode, Model, Split, SplitOptions, TextOutput, Word, tasks::aggregation};
 
 use super::{DistilBertClassifier, DistilBertConfig};
 
@@ -14,9 +13,13 @@ pub struct DistilBertSplitter {
 }
 
 impl DistilBertSplitter {
-    pub fn new(vars: VarBuilder, config: &DistilBertConfig) -> nim_error::Result<Self> {
+    pub fn new(
+        weights: &crate::weights::Weights,
+        device: burn::tensor::Device,
+        config: &DistilBertConfig,
+    ) -> nim_error::Result<Self> {
         Ok(Self {
-            classifier: DistilBertClassifier::new(vars, config, ClassifyMode::Regions)?,
+            classifier: DistilBertClassifier::new(weights, device, config, ClassifyMode::Regions)?,
             max_positions: config.max_position_embeddings,
         })
     }
@@ -85,13 +88,14 @@ impl Split for DistilBertSplitter {
             let mut selected = BTreeMap::new();
 
             for window in std::iter::once(&encoding).chain(encoding.get_overflowing()) {
-                let ids = window.get_ids();
-                let shape = (1, ids.len());
-                let ids = Tensor::from_slice(ids, shape, model.device())?;
-                let mask = Tensor::from_slice(window.get_attention_mask(), shape, model.device())?;
-                let padding = (mask.ones_like()? - mask)?;
-                let logits = self.classifier.forward((ids, padding))?;
-                let probabilities = ops::softmax(&logits, 2)?.squeeze(0)?.to_vec2::<f32>()?;
+                let logits = self.classifier.forward_encodings(std::slice::from_ref(window))?;
+                let count = logits.dims()[2];
+                let values = activation::softmax(logits, 2)
+                    .try_into_data()
+                    .map_err(nim_error::Diagnostic::message)?
+                    .try_to_vec::<f32>()
+                    .map_err(nim_error::Diagnostic::message)?;
+                let probabilities = values.chunks_exact(count).map(|row| row.to_vec()).collect::<Vec<_>>();
                 let words = aggregation::words(&probabilities, window, &labels)?;
                 let mut previous = None;
                 let ids = window.get_word_ids().iter().filter_map(|id| {

@@ -128,7 +128,7 @@ async fn evaluate(ctx: &SignalContext, memory: &Memory) -> nim::error::Result<()
                         ..Default::default()
                     },
                 },
-                model: nim::ai::id("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
+                model: nim::ai::id("Qwen/Qwen2.5-1.5B-Instruct")?,
                 ..Default::default()
             },
         )

@@ -1,40 +1,24 @@
+pub mod config;
+mod embedding;
+mod formats;
+pub mod gguf;
+pub mod model;
+mod packed;
 mod presence;
 mod sampler;
 
 pub use presence::*;
-pub use sampler::*;
+pub use sampler::{QwenSampler, repeat_penalty};
 
-pub fn forward(
-    input: &candle_core::Tensor,
-    offset: usize,
-    forward: impl FnMut(&candle_core::Tensor, usize) -> nim_error::Result<candle_core::Tensor>,
-) -> nim_error::Result<candle_core::Tensor> {
-    forward_with_chunk(input, offset, 512, forward)
+#[derive(Default)]
+pub struct Cancellation {
+    pub flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
-pub(crate) fn forward_with_chunk(
-    input: &candle_core::Tensor,
-    offset: usize,
-    chunk_size: usize,
-    mut forward: impl FnMut(&candle_core::Tensor, usize) -> nim_error::Result<candle_core::Tensor>,
-) -> nim_error::Result<candle_core::Tensor> {
-    const PREFILL_THRESHOLD: usize = 2048;
-
-    let length = input.dim(1)?;
-
-    if !input.device().is_metal() || length < PREFILL_THRESHOLD && chunk_size == 512 {
-        return forward(input, offset);
+impl Drop for Cancellation {
+    fn drop(&mut self) {
+        self.flag.store(true, std::sync::atomic::Ordering::Relaxed);
     }
-
-    let mut position = 0;
-
-    while length - position > chunk_size {
-        let chunk = input.narrow(1, position, chunk_size)?;
-        forward(&chunk, offset + position)?;
-        position += chunk_size;
-    }
-
-    forward(&input.narrow(1, position, length - position)?, offset + position)
 }
 
 pub fn snapshot(raw: &str) -> nim_chat::ChatMessageContentEvent {
@@ -126,7 +110,27 @@ pub fn snapshot(raw: &str) -> nim_chat::ChatMessageContentEvent {
     nim_chat::ChatMessageContentEvent::Replace { content }
 }
 
-pub(crate) fn incremental(
+pub fn source_id(id: &nim_ai::ModelId) -> nim_error::Result<(nim_ai::ModelId, bool)> {
+    if let nim_ai::ModelId::Id { group, name } = id
+        && let Some(base) = name.strip_suffix("-GGUF")
+    {
+        if base.is_empty() {
+            return Err(nim_error::Diagnostic::message("invalid legacy model id"));
+        }
+
+        return Ok((
+            nim_ai::ModelId::Id {
+                group: group.clone(),
+                name: base.into(),
+            },
+            true,
+        ));
+    }
+
+    Ok((id.clone(), false))
+}
+
+pub fn incremental(
     previous: &mut Vec<nim_chat::ChatMessageContentDelta>,
     event: nim_chat::ChatMessageContentEvent,
 ) -> Option<nim_chat::ChatMessageContentEvent> {
@@ -172,6 +176,7 @@ pub(crate) fn incremental(
                         arguments: suffix.into(),
                     })
             }
+
             _ => None,
         }
     } else {

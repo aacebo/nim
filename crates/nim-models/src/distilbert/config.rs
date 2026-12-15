@@ -1,7 +1,5 @@
 use std::collections::HashMap;
 
-use candle_transformers::models::distilbert;
-
 use nim_ai::ModelType;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -19,6 +17,15 @@ pub struct DistilBertConfig {
     pub model_type: ModelType,
     #[serde(default)]
     pub id2label: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DistilBertActivation {
+    Gelu,
+    #[serde(rename = "gelu_approximate")]
+    GeluApproximate,
+    Relu,
 }
 
 impl DistilBertConfig {
@@ -75,11 +82,6 @@ impl DistilBertConfig {
 
         Ok(labels)
     }
-
-    pub fn to_candle(&self) -> nim_error::Result<distilbert::Config> {
-        let json = serde_json::to_value(self)?;
-        Ok(serde_json::from_value(json)?)
-    }
 }
 
 impl Default for DistilBertConfig {
@@ -98,13 +100,4 @@ impl Default for DistilBertConfig {
             id2label: HashMap::new(),
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum DistilBertActivation {
-    Gelu,
-    #[serde(rename = "gelu_approximate")]
-    GeluApproximate,
-    Relu,
 }

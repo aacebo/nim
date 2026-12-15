@@ -27,16 +27,20 @@ nim-chat = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 futures-util = { workspace = true }
+tracing = { workspace = true }
 
 url = { workspace = true }
 tokio = { workspace = true, features = ["fs", "io-util", "rt"] }
 
-candle-core = { version = "0.11" }
+burn = { version = "=0.22.1", default-features = false, features = ["std", "cpu", "flex", "extension", "rayon", "tracing"] }
 tokenizers = { version = "0.23" }
 unicode_categories = "0.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-candle-core = { version = "0.11", features = ["accelerate", "metal"] }
+burn = { version = "=0.22.1", default-features = false, features = ["metal"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+burn = { version = "=0.22.1", default-features = false, features = ["vulkan"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }

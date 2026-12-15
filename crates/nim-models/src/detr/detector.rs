@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 
-use candle_nn::{VarBuilder, ops};
+use burn::tensor::{Device, activation};
 
 use nim_ai::{BoundingBox, Classification, Classify, ClassifyMode, ClassifyOptions, MediaType, Model, Span};
 
-use super::{DetrConfig, DetrModel, DetrProcessor};
+use super::model::DetrModel;
+use super::{DetrConfig, DetrProcessor};
 
 pub struct DetrDetector {
     model: DetrModel,
@@ -13,22 +14,36 @@ pub struct DetrDetector {
 }
 
 impl DetrDetector {
-    pub fn new(vars: VarBuilder, config: DetrConfig, processor: DetrProcessor) -> nim_error::Result<Self> {
+    pub fn new(
+        weights: &crate::weights::Weights,
+        device: burn::tensor::Device,
+        config: DetrConfig,
+        processor: DetrProcessor,
+    ) -> nim_error::Result<Self> {
         Ok(Self {
-            model: DetrModel::new(&config, vars)?,
+            model: DetrModel::new(weights, &config, device)?,
             processor,
             labels: config.id2label,
         })
     }
 
-    fn regions(&self, model: &Model, input: &[u8], min_score: f64) -> nim_error::Result<Vec<Classification>> {
-        let (input, width, height) = self.processor.tensor(input, model.device())?;
-        let (logits, boxes) = self.model.forward(&input)?;
-        let probabilities = ops::softmax_last_dim(&logits)?.squeeze(0)?.to_vec2::<f32>()?;
-        let boxes = boxes.squeeze(0)?.to_vec2::<f32>()?;
+    fn regions(&self, input: &[u8], min_score: f64, device: &Device) -> nim_error::Result<Vec<Classification>> {
+        let (input, width, height) = self.processor.tensor(input, device)?;
+        let (logits, boxes) = self.model.forward(input)?;
+        let classes = logits.dims()[2];
+        let probabilities = activation::softmax(logits, 2)
+            .try_into_data()
+            .map_err(nim_error::Diagnostic::message)?
+            .try_to_vec::<f32>()
+            .map_err(nim_error::Diagnostic::message)?;
+        let boxes = boxes
+            .try_into_data()
+            .map_err(nim_error::Diagnostic::message)?
+            .try_to_vec::<f32>()
+            .map_err(nim_error::Diagnostic::message)?;
         let mut classifications = Vec::new();
 
-        for (scores, bbox) in probabilities.iter().zip(boxes) {
+        for (scores, bbox) in probabilities.chunks_exact(classes).zip(boxes.as_chunks::<4>().0.iter()) {
             let Some((class_id, &score)) = scores[..scores.len() - 1]
                 .iter()
                 .enumerate()
@@ -44,8 +59,8 @@ impl DetrDetector {
             let Some(label) = self.labels.get(&class_id) else {
                 continue;
             };
-            let [center_x, center_y, w, h] =
-                <[f32; 4]>::try_from(bbox).map_err(|_| nim_error::Diagnostic::message("invalid DETR box shape"))?;
+
+            let [center_x, center_y, w, h] = *bbox;
 
             classifications.push(Classification {
                 name: String::from("detection"),
@@ -97,13 +112,13 @@ impl Classify for DetrDetector {
                     }
 
                     let classifications = self.regions(
-                        model,
                         input,
                         if options.mode == ClassifyMode::Whole {
                             0.5
                         } else {
                             options.min_score
                         },
+                        model.device(),
                     )?;
                     let classifications = if options.mode == ClassifyMode::Whole {
                         let mut labels = BTreeMap::<String, f64>::new();

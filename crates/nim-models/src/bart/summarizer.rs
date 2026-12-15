@@ -1,7 +1,6 @@
 use std::sync::Mutex;
 
-use candle_core::Tensor;
-use candle_nn::VarBuilder;
+use burn::tensor::{Int, Tensor, TensorData};
 
 use nim_ai::{Model, Summarize, SummarizeOptions, TextOutput};
 
@@ -14,7 +13,7 @@ use super::model::Bart;
 /// `Bart` itself cannot implement the trait: decoding mutates its KV cache, so it needs
 /// `&mut self` while the trait -- being cached as `Arc<dyn Summarize>` and shared across threads --
 /// hands out `&self`. The mutex is what reconciles the two, and it lives here rather than in the
-/// model so the architecture stays a plain candle module.
+/// model so the architecture stays a plain model.
 pub struct BartSummarizer {
     model: Mutex<Bart>,
     decoding: generate::BartGenerationConfig,
@@ -22,9 +21,9 @@ pub struct BartSummarizer {
 }
 
 impl BartSummarizer {
-    pub fn new(config: &BartConfig, vars: VarBuilder) -> nim_error::Result<Self> {
+    pub fn new(config: &BartConfig, weights: &crate::weights::Weights, device: burn::tensor::Device) -> nim_error::Result<Self> {
         Ok(Self {
-            model: Mutex::new(Bart::new(config, vars)?),
+            model: Mutex::new(Bart::new(weights, config, device)?),
             decoding: generate::BartGenerationConfig::from(config),
             max_position_embeddings: config.max_position_embeddings,
         })
@@ -59,6 +58,7 @@ impl Summarize for BartSummarizer {
             let max_tokens = nim_ai::output_limit("BART", self.max_position_embeddings, 1, options.max_tokens)?;
 
             decoding = decoding.max_length(max_tokens);
+            decoding.min_length = decoding.min_length.min(max_tokens);
             text.iter().map(|text| self.one(model, text, &decoding)).collect()
         })
     }
@@ -71,13 +71,16 @@ impl BartSummarizer {
 
         // The learned positional embeddings only cover `max_position_embeddings`.
         let ids = &ids[..ids.len().min(self.max_position_embeddings)];
-        let input = Tensor::from_slice(ids, (1, ids.len()), model.device())?;
+        let input = Tensor::<2, Int>::from_data(
+            TensorData::new(ids.iter().map(|id| i64::from(*id)).collect(), [1, ids.len()]),
+            model.device(),
+        );
         let mut network = self
             .model
             .lock()
             .map_err(|_| nim_error::Diagnostic::message("summarization model lock poisoned"))?;
 
-        let (tokens, confidence) = generate::run(&mut network, decoding, &input, model.device())?;
+        let (tokens, confidence) = generate::run(&mut network, decoding, input, model.device())?;
 
         model
             .tokenizer()?

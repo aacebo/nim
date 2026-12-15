@@ -1,74 +1,135 @@
-use candle_core::{DType, IndexOp, Tensor};
-use candle_nn::{
-    BatchNorm, Conv2d, Conv2dConfig, GRU, GRUConfig, Linear, Module, RNN, VarBuilder, batch_norm, conv2d_no_bias, embedding, gru,
-    linear,
-};
+use burn::tensor::{Device, Int, Tensor, TensorData, activation, module, ops::AvgPoolOptions};
+
+use crate::bf16_storage::StoredWeight;
+use crate::cnn8rnn::model::{Conv, Gru, Norm};
+use crate::encoder::{EncoderLinear, as_f32};
+use crate::weights::Weights;
 
 use super::config::AudioCapConfig;
 use super::processor::AudioCapProcessor;
 
 pub struct AudioCapModel {
+    device: Device,
     processor: AudioCapProcessor,
-    cnn: AudioCapCnn,
-    encoder: Vec<(AudioCapGru, AudioCapGru)>,
-    decoder: AudioCapDecoder,
+    norm: Norm,
+    blocks: Vec<Block>,
+    encoder: Vec<(Gru, Gru)>,
+    words: StoredWeight<2>,
+    temporal: StoredWeight<2>,
+    attention: EncoderLinear,
+    attention_vector: StoredWeight<1>,
+    context: EncoderLinear,
+    features: EncoderLinear,
+    decoder: Gru,
+    classifier: EncoderLinear,
+    decoder_size: usize,
 }
 
-struct AudioCapConvBlock {
-    conv1: Conv2d,
-    conv2: Conv2d,
-    bn1: BatchNorm,
-    bn2: BatchNorm,
-}
-
-struct AudioCapCnn {
-    bn: BatchNorm,
-    blocks: Vec<AudioCapConvBlock>,
-}
-
-struct AudioCapDecoder {
-    words: candle_nn::Embedding,
-    temporal: candle_nn::Embedding,
-    attention: AudioCapAttention,
-    context: Linear,
-    features: Linear,
-    gru: GRU,
-    classifier: Linear,
-}
-
-struct AudioCapAttention {
-    projection: Linear,
-    vector: Tensor,
-}
-
-struct AudioCapGru {
-    input: Tensor,
-    hidden: Tensor,
-    input_bias: Tensor,
-    hidden_bias: Tensor,
-    size: usize,
+struct Block {
+    first: Conv,
+    first_norm: Norm,
+    second: Conv,
+    second_norm: Norm,
 }
 
 impl AudioCapModel {
-    pub fn new(config: &AudioCapConfig, vars: VarBuilder) -> nim_error::Result<Self> {
-        let filter = vars.get((513, 64), "melspec_extractor.mel_scale.fb")?.to_vec2::<f32>()?;
-        let window = vars.get(1024, "melspec_extractor.spectrogram.window")?.to_vec1::<f32>()?;
-        let cnn = AudioCapCnn::new(vars.pp("cap_model.encoder.cnn"))?;
-        let encoder_vars = vars.pp("cap_model.encoder.rnn.network");
-        let encoder = (0..config.encoder_rnn_num_layers)
-            .map(|layer| {
-                Ok((
-                    AudioCapGru::new(config.encoder_rnn_hidden_size, layer, false, encoder_vars.clone())?,
-                    AudioCapGru::new(config.encoder_rnn_hidden_size, layer, true, encoder_vars.clone())?,
-                ))
-            })
-            .collect::<Result<Vec<_>, candle_core::Error>>()?;
+    pub fn new(weights: &Weights, config: &AudioCapConfig, device: Device) -> nim_error::Result<Self> {
+        let filter = as_f32(
+            weights
+                .parameter("melspec_extractor.mel_scale.fb", [513, 64], false)?
+                .value()?,
+        )
+        .try_into_data()
+        .map_err(nim_error::Diagnostic::message)?
+        .try_to_vec::<f32>()
+        .map_err(nim_error::Diagnostic::message)?;
+        let window = as_f32(
+            weights
+                .parameter("melspec_extractor.spectrogram.window", [1024], false)?
+                .value()?,
+        )
+        .try_into_data()
+        .map_err(nim_error::Diagnostic::message)?
+        .try_to_vec::<f32>()
+        .map_err(nim_error::Diagnostic::message)?;
+        let base = "cap_model.encoder.cnn";
+        let mut blocks = Vec::new();
 
+        for (index, (input, output)) in [(1, 64), (64, 128), (128, 256), (256, 512), (512, 1024), (1024, 2048)]
+            .into_iter()
+            .enumerate()
+        {
+            let name = format!("{base}.conv_block{}", index + 1);
+            blocks.push(Block {
+                first: Conv::new(weights, &format!("{name}.conv1.weight"), input, output)?,
+                first_norm: Norm::new(weights, &format!("{name}.bn1"), output)?,
+                second: Conv::new(weights, &format!("{name}.conv2.weight"), output, output)?,
+                second_norm: Norm::new(weights, &format!("{name}.bn2"), output)?,
+            });
+        }
+
+        let mut encoder = Vec::new();
+        let size = config.encoder_rnn_hidden_size;
+        let name = "cap_model.encoder.rnn.network";
+
+        for layer in 0..config.encoder_rnn_num_layers {
+            let input = if layer == 0 { 2048 } else { size * 2 };
+            encoder.push((
+                Gru::new(weights, name, &format!("_l{layer}"), input, size)?,
+                Gru::new(weights, name, &format!("_l{layer}_reverse"), input, size)?,
+            ));
+        }
+
+        let decoder = "cap_model.decoder";
         Ok(Self {
-            processor: AudioCapProcessor::new(filter, window),
-            cnn,
+            device,
+            processor: AudioCapProcessor::new(filter.as_chunks::<64>().0.iter().map(|row| row.to_vec()).collect(), window),
+            norm: Norm::new(weights, &format!("{base}.bn0"), 64)?,
+            blocks,
             encoder,
-            decoder: AudioCapDecoder::new(config, vars.pp("cap_model.decoder"))?,
+            words: weights.parameter(
+                &format!("{decoder}.word_embedding.weight"),
+                [config.vocab_size, config.decoder_emb_dim],
+                true,
+            )?,
+            temporal: weights.parameter(
+                &format!("{decoder}.temporal_embedding.weight"),
+                [4, config.decoder_emb_dim],
+                true,
+            )?,
+            attention: EncoderLinear::new(
+                weights,
+                &format!("{decoder}.attn.h2attn"),
+                config.attn_emb_dim + config.decoder_d_model,
+                512,
+            )?,
+            attention_vector: weights.parameter(&format!("{decoder}.attn.v"), [512], false)?,
+            context: EncoderLinear::new(
+                weights,
+                &format!("{decoder}.ctx_proj"),
+                config.attn_emb_dim,
+                config.decoder_emb_dim,
+            )?,
+            features: EncoderLinear::new(
+                weights,
+                &format!("{decoder}.fc_proj"),
+                config.fc_emb_dim,
+                config.decoder_emb_dim,
+            )?,
+            decoder: Gru::new(
+                weights,
+                &format!("{decoder}.model"),
+                "_l0",
+                config.decoder_emb_dim * 3,
+                config.decoder_d_model,
+            )?,
+            classifier: EncoderLinear::new(
+                weights,
+                &format!("{decoder}.classifier"),
+                config.decoder_d_model,
+                config.vocab_size,
+            )?,
+            decoder_size: config.decoder_d_model,
         })
     }
 
@@ -76,200 +137,78 @@ impl AudioCapModel {
         self.processor.chunks(bytes, config)
     }
 
-    pub fn encode(&self, features: Vec<Vec<f32>>, device: &candle_core::Device) -> nim_error::Result<Tensor> {
+    pub fn encode(&self, features: Vec<Vec<f32>>) -> nim_error::Result<Tensor<3>> {
         let frames = features.len();
+
+        if frames < 32 {
+            return Err(nim_error::Diagnostic::message("audio is too short for the captioning model"));
+        }
+
         let values = features.into_iter().flatten().collect::<Vec<_>>();
-        let input = Tensor::from_vec(values, (1, frames, 64), device)?.transpose(1, 2)?;
-        let mut output = self.cnn.forward(&input)?;
+        let mut output = Tensor::<4>::from_data(TensorData::new(values, [1, 1, frames, 64]), &self.device);
+        output = self.norm.forward(output.swap_dims(1, 3))?.swap_dims(1, 3);
+
+        for (index, block) in self.blocks.iter().enumerate() {
+            output = activation::relu(block.first_norm.forward(block.first.forward(output)?)?);
+            output = activation::relu(block.second_norm.forward(block.second.forward(output)?)?);
+
+            if index < 5 {
+                output = module::avg_pool2d(output, AvgPoolOptions::new([2, 2]));
+            }
+        }
+
+        let [batch, channels, frames, _] = output.dims();
+        let mut output = output.mean_dim(3).reshape([batch, channels, frames]).swap_dims(1, 2);
 
         for (forward, backward) in &self.encoder {
-            let left = forward.forward(&output)?;
-            let right = backward.forward(&output.contiguous()?.flip(&[1])?)?.flip(&[1])?;
-            output = Tensor::cat(&[left, right], 2)?;
+            let left = forward.forward(output.clone())?;
+            let right = backward.forward(output.flip([1]))?.flip([1]);
+            output = Tensor::cat(vec![left, right], 2);
         }
 
         Ok(output)
     }
 
-    pub fn logits(&self, audio: &Tensor, tokens: &[u32]) -> nim_error::Result<Tensor> {
-        let mut state = None;
-        let mut output = None;
+    pub fn logits(&self, audio: &Tensor<3>, tokens: &[u32]) -> nim_error::Result<Tensor<2>> {
+        if tokens.is_empty() {
+            return Err(nim_error::Diagnostic::message("caption decoder received no tokens"));
+        }
+
+        let [batch, frames, _] = audio.dims();
+
+        if batch != 1 {
+            return Err(nim_error::Diagnostic::message("caption decoder expects one audio input"));
+        }
+
+        let audio = audio.clone().to_device(&self.device);
+        let mut state = Tensor::<2>::zeros([batch, self.decoder_size], &self.device);
+        let features = self.features.forward(audio.clone().mean_dim(1))?;
 
         for (index, token) in tokens.iter().enumerate() {
-            let input = if index == 0 {
-                self.decoder.temporal.forward(&Tensor::new(&[3u32], audio.device())?)?
+            let (table, id) = if index == 0 {
+                (&self.temporal, 3)
             } else {
-                self.decoder.words.forward(&Tensor::new(&[*token], audio.device())?)?
+                (&self.words, *token)
             };
-            let (next, logits) = self.decoder.step(audio, &input, state.as_ref())?;
-            state = Some(next);
-            output = Some(logits);
-        }
 
-        output.ok_or_else(|| nim_error::Diagnostic::message("caption decoder received no tokens"))
-    }
-}
-
-impl AudioCapGru {
-    fn new(size: usize, layer: usize, reverse: bool, vars: VarBuilder) -> candle_core::Result<Self> {
-        let suffix = if reverse {
-            format!("_l{layer}_reverse")
-        } else {
-            format!("_l{layer}")
-        };
-
-        Ok(Self {
-            input: vars.get(
-                (size * 3, if layer == 0 { 2048 } else { size * 2 }),
-                &format!("weight_ih{suffix}"),
-            )?,
-            hidden: vars.get((size * 3, size), &format!("weight_hh{suffix}"))?,
-            input_bias: vars.get(size * 3, &format!("bias_ih{suffix}"))?,
-            hidden_bias: vars.get(size * 3, &format!("bias_hh{suffix}"))?,
-            size,
-        })
-    }
-
-    fn forward(&self, input: &Tensor) -> candle_core::Result<Tensor> {
-        let (batch, frames, _) = input.dims3()?;
-        let mut state = Tensor::zeros((batch, self.size), DType::F32, input.device())?;
-        let mut output = Vec::with_capacity(frames);
-
-        for frame in 0..frames {
-            let input = input.i((.., frame, ..))?.contiguous()?;
-            let input = input.matmul(&self.input.t()?)?.broadcast_add(&self.input_bias)?;
-            let hidden = state.matmul(&self.hidden.t()?)?.broadcast_add(&self.hidden_bias)?;
-            let input = input.chunk(3, 1)?;
-            let hidden = hidden.chunk(3, 1)?;
-            let reset = candle_nn::ops::sigmoid(&(&input[0] + &hidden[0])?)?;
-            let update = candle_nn::ops::sigmoid(&(&input[1] + &hidden[1])?)?;
-            let next = (&input[2] + (reset * &hidden[2])?)?.tanh()?;
-            state = (&update * &state - ((&update - 1.0)? * next)?)?;
-            output.push(state.clone());
-        }
-
-        Tensor::stack(&output, 1)
-    }
-}
-
-impl AudioCapCnn {
-    fn new(vars: VarBuilder) -> candle_core::Result<Self> {
-        Ok(Self {
-            bn: batch_norm(64, 1e-5, vars.pp("bn0"))?,
-            blocks: [(1, 64), (64, 128), (128, 256), (256, 512), (512, 1024), (1024, 2048)]
-                .into_iter()
-                .enumerate()
-                .map(|(index, (input, output))| {
-                    AudioCapConvBlock::new(input, output, vars.pp(format!("conv_block{}", index + 1)))
-                })
-                .collect::<Result<_, _>>()?,
-        })
-    }
-
-    fn forward(&self, input: &Tensor) -> candle_core::Result<Tensor> {
-        let mut output = input
-            .transpose(1, 2)?
-            .unsqueeze(1)?
-            .transpose(1, 3)?
-            .apply_t(&self.bn, false)?
-            .transpose(1, 3)?;
-
-        for (index, block) in self.blocks.iter().enumerate() {
-            output = block.forward(&output)?;
-
-            if index < 5 {
-                output = output.avg_pool2d((2, 2))?;
+            if id as usize >= table.dims()[0] {
+                return Err(nim_error::Diagnostic::message("caption token is out of range"));
             }
+
+            let ids = Tensor::<2, Int>::from_data(TensorData::new(vec![id as i64], [1, 1]), &self.device);
+            let token = module::embedding(as_f32(table.value()?), ids).squeeze_dim::<2>(1);
+            let query = state.clone().unsqueeze_dim::<3>(1).repeat_dim(1, frames);
+            let attention = activation::tanh(self.attention.forward(Tensor::cat(vec![audio.clone(), query], 2))?);
+            let scores = attention
+                .matmul(as_f32(self.attention_vector.value()?).reshape([1, 512, 1]))
+                .swap_dims(1, 2);
+            let context = activation::softmax(scores, 2).matmul(audio.clone());
+            let context = self.context.forward(context)?.squeeze_dim::<2>(1);
+            let input = Tensor::cat(vec![token, context, features.clone().squeeze_dim::<2>(1)], 1);
+            state = self.decoder.step(input, state)?;
         }
 
-        output.mean(3)?.transpose(1, 2)
-    }
-}
-
-impl AudioCapConvBlock {
-    fn new(input: usize, output: usize, vars: VarBuilder) -> candle_core::Result<Self> {
-        let config = Conv2dConfig {
-            padding: 1,
-            ..Default::default()
-        };
-
-        Ok(Self {
-            conv1: conv2d_no_bias(input, output, 3, config, vars.pp("conv1"))?,
-            conv2: conv2d_no_bias(output, output, 3, config, vars.pp("conv2"))?,
-            bn1: batch_norm(output, 1e-5, vars.pp("bn1"))?,
-            bn2: batch_norm(output, 1e-5, vars.pp("bn2"))?,
-        })
-    }
-
-    fn forward(&self, input: &Tensor) -> candle_core::Result<Tensor> {
-        input
-            .apply(&self.conv1)?
-            .apply_t(&self.bn1, false)?
-            .relu()?
-            .apply(&self.conv2)?
-            .apply_t(&self.bn2, false)?
-            .relu()
-    }
-}
-
-impl AudioCapDecoder {
-    fn new(config: &AudioCapConfig, vars: VarBuilder) -> candle_core::Result<Self> {
-        Ok(Self {
-            words: embedding(config.vocab_size, config.decoder_emb_dim, vars.pp("word_embedding"))?,
-            temporal: embedding(4, config.decoder_emb_dim, vars.pp("temporal_embedding"))?,
-            attention: AudioCapAttention::new(config.attn_emb_dim, config.decoder_d_model, vars.pp("attn"))?,
-            context: linear(config.attn_emb_dim, config.decoder_emb_dim, vars.pp("ctx_proj"))?,
-            features: linear(config.fc_emb_dim, config.decoder_emb_dim, vars.pp("fc_proj"))?,
-            gru: gru(
-                config.decoder_emb_dim * 3,
-                config.decoder_d_model,
-                GRUConfig::default(),
-                vars.pp("model"),
-            )?,
-            classifier: linear(config.decoder_d_model, config.vocab_size, vars.pp("classifier"))?,
-        })
-    }
-
-    fn step(
-        &self,
-        audio: &Tensor,
-        token: &Tensor,
-        state: Option<&candle_nn::rnn::GRUState>,
-    ) -> candle_core::Result<(candle_nn::rnn::GRUState, Tensor)> {
-        let state = match state {
-            Some(state) => state.clone(),
-            None => self.gru.zero_state(1)?,
-        };
-        let context = self.attention.forward(audio, state.h())?;
-        let features = audio.mean(1)?.apply(&self.features)?;
-        let context = context.apply(&self.context)?;
-        let input = Tensor::cat(&[token, &context, &features], 1)?;
-        let state = self.gru.step(&input, &state)?;
-        let logits = state.h().apply(&self.classifier)?;
-
-        Ok((state, logits.squeeze(0)?))
-    }
-}
-
-impl AudioCapAttention {
-    fn new(encoder: usize, decoder: usize, vars: VarBuilder) -> candle_core::Result<Self> {
-        Ok(Self {
-            projection: linear(encoder + decoder, 512, vars.pp("h2attn"))?,
-            vector: vars.get(512, "v")?,
-        })
-    }
-
-    fn forward(&self, audio: &Tensor, state: &Tensor) -> candle_core::Result<Tensor> {
-        let (_, frames, _) = audio.dims3()?;
-        let state = state.unsqueeze(1)?.broadcast_as((1, frames, state.dim(1)?))?;
-        let input = Tensor::cat(&[audio, &state], 2)?;
-        let scores = input
-            .apply(&self.projection)?
-            .tanh()?
-            .matmul(&self.vector.reshape((1, 512, 1))?)?
-            .squeeze(2)?;
-        let weights = candle_nn::ops::softmax_last_dim(&scores)?;
-
-        weights.unsqueeze(1)?.matmul(audio)?.squeeze(1)
+        let logits = self.classifier.forward(state.unsqueeze_dim::<3>(1))?;
+        Ok(logits.squeeze_dim::<2>(1))
     }
 }

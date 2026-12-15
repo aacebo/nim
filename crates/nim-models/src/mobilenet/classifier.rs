@@ -1,27 +1,27 @@
-use candle_core::Tensor;
-use candle_nn::{Linear, Module, VarBuilder, linear, ops};
+use burn::tensor::{Tensor, activation};
 
 use nim_ai::{Classification, Classify, ClassifyMode, ClassifyOptions, Forward, MediaType, Model, Span};
 
 use super::config::MobileNetConfig;
-use super::model::MobileNetV2;
+use super::model::MobileNetModel;
 use super::processor::MobileNetProcessor;
 
 pub struct MobileNetClassifier {
-    model: MobileNetV2,
-    classifier: Linear,
+    model: MobileNetModel,
     processor: MobileNetProcessor,
     labels: Vec<String>,
 }
 
 impl MobileNetClassifier {
-    pub fn new(vars: VarBuilder, config: MobileNetConfig, processor: MobileNetProcessor) -> nim_error::Result<Self> {
+    pub fn new(
+        weights: &crate::weights::Weights,
+        device: burn::tensor::Device,
+        config: MobileNetConfig,
+        processor: MobileNetProcessor,
+    ) -> nim_error::Result<Self> {
         let labels: Vec<String> = config.id2label.clone().into_values().collect();
-        let model = MobileNetV2::new(vars.clone(), &config)?;
-
         Ok(Self {
-            model,
-            classifier: linear(config.output_channels(), labels.len(), vars.pp("classifier"))?,
+            model: MobileNetModel::new(weights, &config, device, labels.len())?,
             processor,
             labels,
         })
@@ -29,11 +29,11 @@ impl MobileNetClassifier {
 }
 
 impl Forward for MobileNetClassifier {
-    type Input = Tensor;
-    type Output = Tensor;
+    type Input = Tensor<4>;
+    type Output = Tensor<2>;
 
     fn forward(&self, input: Self::Input) -> nim_error::Result<Self::Output> {
-        Ok(self.classifier.forward(&self.model.features(&input)?)?)
+        self.model.forward(input)
     }
 }
 
@@ -72,8 +72,12 @@ impl Classify for MobileNetClassifier {
                     }
 
                     let (input, bounds) = self.processor.tensor(input, model.device())?;
-                    let probabilities = ops::softmax(&Forward::forward(self, input)?, 1)?.to_vec2::<f32>()?;
-                    let mut labels: Vec<Classification> = probabilities[0]
+                    let probabilities = activation::softmax(Forward::forward(self, input)?, 1)
+                        .try_into_data()
+                        .map_err(nim_error::Diagnostic::message)?
+                        .try_to_vec::<f32>()
+                        .map_err(nim_error::Diagnostic::message)?;
+                    let mut labels: Vec<Classification> = probabilities
                         .iter()
                         .enumerate()
                         .map(|(index, score)| Classification {

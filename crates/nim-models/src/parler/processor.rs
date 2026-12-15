@@ -1,4 +1,3 @@
-use candle_core::Tensor;
 use tokenizers::Tokenizer;
 
 use nim_ai::{Model, SpeechRate, SynthesizeOptions};
@@ -20,7 +19,7 @@ impl ParlerProcessor {
         Ok(Self { description_tokenizer })
     }
 
-    pub fn tensors(&self, model: &Model, text: &str, description: &str) -> nim_error::Result<(Tensor, Tensor)> {
+    pub fn tokens(&self, model: &Model, text: &str, description: &str) -> nim_error::Result<(Vec<u32>, Vec<u32>)> {
         let prompt = model
             .tokenizer()?
             .encode(text, true)
@@ -29,10 +28,7 @@ impl ParlerProcessor {
             .description_tokenizer
             .encode(description, true)
             .map_err(nim_error::Diagnostic::message)?;
-        let prompt = Tensor::new(prompt.get_ids(), model.device())?.unsqueeze(0)?;
-        let description = Tensor::new(description.get_ids(), model.device())?.unsqueeze(0)?;
-
-        Ok((prompt, description))
+        Ok((prompt.get_ids().to_vec(), description.get_ids().to_vec()))
     }
 
     pub fn description(&self, options: &SynthesizeOptions) -> String {
@@ -42,6 +38,7 @@ impl ParlerProcessor {
             SpeechRate::Normal => "moderate",
             SpeechRate::Fast => "fast",
         };
+
         let language = match options.language.as_deref() {
             None | Some("en" | "en-us" | "en-gb") => "English",
             Some("es") => "Spanish",
@@ -75,6 +72,7 @@ impl ParlerProcessor {
                     .find(|(_, character)| character.is_whitespace())
                     .map_or(end, |(index, _)| index)
             };
+
             let chunk = text[..split].trim();
 
             if !chunk.is_empty() {

@@ -1,7 +1,6 @@
 use std::sync::Mutex;
 
-use candle_core::{IndexOp, Tensor};
-use candle_nn::{Embedding, Linear, Module, VarBuilder, embedding, ops};
+use burn::tensor::{Int, Tensor, TensorData, activation};
 
 use nim_ai::{
     Classification, Classify, ClassifyMode, ClassifyOptions, Forward, MediaType, Model,
@@ -9,35 +8,29 @@ use nim_ai::{
 };
 
 use super::config::BartConfig;
-use super::encoder::BartEncoder;
+use super::model::{BartClassifierHead, BartEncoder, token_name};
 
 pub struct BartClassifier {
     encoder: Mutex<BartEncoder>,
-    dense: Option<Linear>,
-    classifier: Linear,
+    head: BartClassifierHead,
+    device: burn::tensor::Device,
     labels: Vec<String>,
     mode: ClassifyMode,
 }
 
 impl BartClassifier {
-    pub fn new(config: &BartConfig, vars: VarBuilder, mode: ClassifyMode) -> nim_error::Result<Self> {
-        let labels = config.labels()?;
-        let model = vars.pp("model");
-        let embed_tokens: Embedding = embedding(config.vocab_size, config.d_model, model.pp("encoder").pp("embed_tokens"))?;
-        let dense = vars
-            .contains_tensor("classification_head.dense.weight")
-            .then(|| candle_nn::linear(config.d_model, config.d_model, vars.pp("classification_head").pp("dense")))
-            .transpose()?;
-        let classifier = match &dense {
-            Some(_) => candle_nn::linear(config.d_model, labels.len(), vars.pp("classification_head").pp("out_proj"))?,
-            None => candle_nn::linear(config.d_model, labels.len(), vars.pp("classifier"))?,
-        };
-
+    pub fn new(
+        weights: &crate::weights::Weights,
+        device: burn::tensor::Device,
+        config: &BartConfig,
+        mode: ClassifyMode,
+    ) -> nim_error::Result<Self> {
+        let tokens = token_name(weights, "model.encoder.embed_tokens")?;
         Ok(Self {
-            encoder: Mutex::new(BartEncoder::new(config, &embed_tokens, model.pp("encoder"))?),
-            dense,
-            classifier,
-            labels,
+            encoder: Mutex::new(BartEncoder::new(weights, config, device.clone(), tokens)?),
+            head: BartClassifierHead::new(weights, config, device.clone())?,
+            device,
+            labels: config.labels()?,
             mode,
         })
     }
@@ -52,10 +45,18 @@ impl BartClassifier {
                     return Err(nim_error::Diagnostic::message("empty classification input"));
                 }
 
-                let input = Tensor::from_slice(ids, (1, ids.len()), model.device())?;
+                let input = Tensor::<2, Int>::from_data(
+                    TensorData::new(ids.iter().map(|id| i64::from(*id)).collect(), [1, ids.len()]),
+                    &self.device,
+                );
                 let logits = Forward::forward(self, input)?;
-                let last = logits.i((0, logits.dim(1)? - 1))?;
-                let scores = ops::softmax(&last, 0)?.to_vec1::<f32>()?;
+                let [_, seq, labels] = logits.dims();
+                let last = logits.slice([0..1, seq - 1..seq, 0..labels]);
+                let scores = activation::softmax(last, 2)
+                    .try_into_data()
+                    .map_err(nim_error::Diagnostic::message)?
+                    .try_to_vec::<f32>()
+                    .map_err(nim_error::Diagnostic::message)?;
                 let (index, score) = scores
                     .iter()
                     .enumerate()
@@ -77,9 +78,18 @@ impl BartClassifier {
                     return Ok(Vec::new());
                 }
 
-                let input = Tensor::from_slice(ids, (1, ids.len()), model.device())?;
+                let input = Tensor::<2, Int>::from_data(
+                    TensorData::new(ids.iter().map(|id| i64::from(*id)).collect(), [1, ids.len()]),
+                    &self.device,
+                );
                 let logits = Forward::forward(self, input)?;
-                let probabilities = ops::softmax(&logits, 2)?.squeeze(0)?.to_vec2::<f32>()?;
+                let labels = logits.dims()[2];
+                let values = activation::softmax(logits, 2)
+                    .try_into_data()
+                    .map_err(nim_error::Diagnostic::message)?
+                    .try_to_vec::<f32>()
+                    .map_err(nim_error::Diagnostic::message)?;
+                let probabilities = values.chunks_exact(labels).map(|row| row.to_vec()).collect::<Vec<_>>();
                 let words = aggregation::words(&probabilities, &encoding, &self.labels)?;
 
                 Ok(decode_entities(words, text, &self.labels))
@@ -89,8 +99,8 @@ impl BartClassifier {
 }
 
 impl Forward for BartClassifier {
-    type Input = Tensor;
-    type Output = Tensor;
+    type Input = Tensor<2, Int>;
+    type Output = Tensor<3>;
 
     fn forward(&self, input: Self::Input) -> nim_error::Result<Self::Output> {
         let mut encoder = self
@@ -98,13 +108,8 @@ impl Forward for BartClassifier {
             .lock()
             .map_err(|_| nim_error::Diagnostic::message("entity classification model lock poisoned"))?;
 
-        let output = encoder.forward(&input)?;
-        let output = match &self.dense {
-            Some(dense) => dense.forward(&output)?.tanh()?,
-            None => output,
-        };
-
-        Ok(self.classifier.forward(&output)?)
+        let output = encoder.forward(input)?;
+        self.head.forward(output)
     }
 }
 

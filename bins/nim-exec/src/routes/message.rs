@@ -473,7 +473,7 @@ async fn process_response(
         .pipelines()
         .text()
         .complete(nim::runtime::TextCompleteOptions {
-            model: "Qwen/Qwen2.5-1.5B-Instruct-GGUF".parse()?,
+            model: "Qwen/Qwen2.5-1.5B-Instruct".parse()?,
             instructions: Some(vec![
                 "Predict the minimum reasoning effort needed to answer the following request reliably.".into(),
                 "Reply with exactly one word: small, medium, large, or xlarge.\n".into(),
@@ -575,7 +575,7 @@ async fn process_response(
         );
     }
 
-    let model_id: nim::ai::ModelId = "Qwen/Qwen3-4B-GGUF".parse()?;
+    let model_id: nim::ai::ModelId = "Qwen/Qwen3-4B".parse()?;
     let context = ctx.runtime().context().load(&model_id).await?.into_chat(task.id, message.id);
     let mut parts = Vec::new();
     let mut tool_history = Vec::new();

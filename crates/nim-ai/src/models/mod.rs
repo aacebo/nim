@@ -1,6 +1,7 @@
 mod architecture;
 mod batch;
 mod capabilities;
+mod execution;
 mod model_config;
 mod model_id;
 mod model_type;
@@ -8,36 +9,18 @@ mod tokenizer;
 
 pub use architecture::*;
 pub use batch::Batch;
+pub use execution::*;
 pub use model_config::*;
 pub use model_id::*;
 pub use model_type::*;
 pub use tokenizer::*;
 
-use candle_core::Device;
+use burn::tensor::Device;
 
 use crate::{Caption, Classify, Complete, Embed, Split, StreamComplete, Summarize};
 
 #[cfg(feature = "audio")]
 use crate::{Synthesize, Transcribe};
-
-pub trait Forward: Send + Sync {
-    type Input;
-    type Output;
-
-    fn forward(&self, input: Self::Input) -> nim_error::Result<Self::Output>;
-}
-
-pub fn id(value: impl AsRef<str>) -> nim_error::Result<ModelId> {
-    value.as_ref().parse::<ModelId>()
-}
-
-pub fn output_limit(model: &str, context: usize, prompt: usize, requested: Option<usize>) -> nim_error::Result<usize> {
-    let remaining = context
-        .checked_sub(prompt)
-        .filter(|remaining| *remaining > 0)
-        .ok_or_else(|| nim_error::Diagnostic::message(format!("{model} prompt exceeds the available context")))?;
-    Ok(requested.unwrap_or(1024).min(remaining))
-}
 
 #[derive(Clone)]
 pub struct Model {
@@ -58,6 +41,45 @@ pub struct Model {
 
     #[cfg(feature = "audio")]
     synthesizer: Option<std::sync::Arc<dyn Synthesize>>,
+}
+
+pub struct ModelBuilder {
+    id: ModelId,
+    device: Device,
+    config: Option<ModelConfig>,
+    tokenizer: Option<tokenizers::Tokenizer>,
+    embedder: Option<std::sync::Arc<dyn Embed>>,
+    classifier: Option<std::sync::Arc<dyn Classify>>,
+    captioner: Option<std::sync::Arc<dyn Caption>>,
+    summarizer: Option<std::sync::Arc<dyn Summarize>>,
+    completer: Option<std::sync::Arc<dyn Complete>>,
+    stream_completer: Option<std::sync::Arc<dyn StreamComplete>>,
+    splitter: Option<std::sync::Arc<dyn Split>>,
+
+    #[cfg(feature = "audio")]
+    transcriber: Option<std::sync::Arc<dyn Transcribe>>,
+
+    #[cfg(feature = "audio")]
+    synthesizer: Option<std::sync::Arc<dyn Synthesize>>,
+}
+
+pub trait Forward: Send + Sync {
+    type Input;
+    type Output;
+
+    fn forward(&self, input: Self::Input) -> nim_error::Result<Self::Output>;
+}
+
+pub fn id(value: impl AsRef<str>) -> nim_error::Result<ModelId> {
+    value.as_ref().parse::<ModelId>()
+}
+
+pub fn output_limit(model: &str, context: usize, prompt: usize, requested: Option<usize>) -> nim_error::Result<usize> {
+    let remaining = context
+        .checked_sub(prompt)
+        .filter(|remaining| *remaining > 0)
+        .ok_or_else(|| nim_error::Diagnostic::message(format!("{model} prompt exceeds the available context")))?;
+    Ok(requested.unwrap_or(1024).min(remaining))
 }
 
 impl Model {
@@ -172,38 +194,13 @@ impl Model {
     }
 }
 
-pub struct ModelBuilder {
-    id: ModelId,
-    device: Device,
-    config: Option<ModelConfig>,
-    tokenizer: Option<tokenizers::Tokenizer>,
-    embedder: Option<std::sync::Arc<dyn Embed>>,
-    classifier: Option<std::sync::Arc<dyn Classify>>,
-    captioner: Option<std::sync::Arc<dyn Caption>>,
-    summarizer: Option<std::sync::Arc<dyn Summarize>>,
-    completer: Option<std::sync::Arc<dyn Complete>>,
-    stream_completer: Option<std::sync::Arc<dyn StreamComplete>>,
-    splitter: Option<std::sync::Arc<dyn Split>>,
-
-    #[cfg(feature = "audio")]
-    transcriber: Option<std::sync::Arc<dyn Transcribe>>,
-
-    #[cfg(feature = "audio")]
-    synthesizer: Option<std::sync::Arc<dyn Synthesize>>,
-}
-
 impl ModelBuilder {
+    /// Creates a builder using CPU until a device is supplied explicitly.
+    /// Use `select_device` to apply the environment-driven device policy.
     pub fn new(id: ModelId) -> Self {
         Self {
             id,
-            device: {
-                #[cfg(target_os = "macos")]
-                {
-                    Device::new_metal(0).unwrap_or(Device::Cpu)
-                }
-                #[cfg(not(target_os = "macos"))]
-                Device::Cpu
-            },
+            device: Device::cpu(),
             config: None,
             tokenizer: None,
             embedder: None,

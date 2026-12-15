@@ -1,5 +1,4 @@
-use candle_core::{IndexOp, Tensor};
-use candle_nn::{Linear, Module, VarBuilder, ops};
+use burn::tensor::{Int, Tensor, activation};
 
 use nim_ai::{
     Classification, Classify, ClassifyMode, ClassifyOptions, Forward, MediaType, Model,
@@ -7,29 +6,32 @@ use nim_ai::{
 };
 
 use super::config::BertConfig;
-use super::model::Bert;
+use super::model::{Bert, BertClassifierHead};
 
 pub struct BertClassifier {
     bert: Bert,
-    pooler: Option<Linear>,
-    classifier: Linear,
+    head: BertClassifierHead,
     labels: Vec<String>,
     mode: ClassifyMode,
 }
 
 impl BertClassifier {
-    pub fn new(vars: VarBuilder, config: &BertConfig, mode: ClassifyMode) -> nim_error::Result<Self> {
+    pub fn new(
+        weights: &crate::weights::Weights,
+        device: burn::tensor::Device,
+        config: &BertConfig,
+        mode: ClassifyMode,
+    ) -> nim_error::Result<Self> {
         let labels = config.labels()?;
-        let pooler = vars
-            .contains_tensor("pooler.dense.weight")
-            .then(|| candle_nn::linear(config.hidden_size, config.hidden_size, vars.pp("pooler").pp("dense")))
-            .transpose()?;
-        let classifier = candle_nn::linear(config.hidden_size, labels.len(), vars.pp("classifier"))?;
+        let head = if config.model_type == nim_ai::ModelType::Roberta && mode == ClassifyMode::Whole {
+            BertClassifierHead::roberta(weights, device.clone(), config.hidden_size, labels.len())?
+        } else {
+            BertClassifierHead::new(weights, device.clone(), config.hidden_size, labels.len())?
+        };
 
         Ok(Self {
-            bert: Bert::new(vars, config)?,
-            pooler,
-            classifier,
+            bert: Bert::new(weights, device, config)?,
+            head,
             labels,
             mode,
         })
@@ -40,12 +42,21 @@ impl BertClassifier {
             return Ok(Vec::new());
         }
 
-        let batch = model.encode(text)?;
-        let logits = Forward::forward(self, (batch.ids, batch.mask))?.i((.., 0))?;
-        let probabilities = ops::softmax(&logits, 1)?.to_vec2::<f32>()?;
+        let encodings = model
+            .tokenizer()?
+            .encode_batch(text.to_vec(), true)
+            .map_err(nim_error::Diagnostic::message)?;
+        let logits = self.head.forward(self.bert.forward_encodings(&encodings)?)?;
+        let [rows, _, labels] = logits.dims();
+        let logits = logits.slice([0..rows, 0..1, 0..labels]).reshape([rows, labels]);
+        let probabilities = activation::softmax(logits, 1)
+            .try_into_data()
+            .map_err(nim_error::Diagnostic::message)?
+            .try_to_vec::<f32>()
+            .map_err(nim_error::Diagnostic::message)?;
 
         probabilities
-            .into_iter()
+            .chunks_exact(labels)
             .zip(text)
             .map(|(scores, text)| {
                 let (index, score) = scores
@@ -69,11 +80,16 @@ impl BertClassifier {
                     return Ok(Vec::new());
                 }
 
-                let shape = (1, ids.len());
-                let input = Tensor::from_slice(ids, shape, model.device())?;
-                let mask = Tensor::from_slice(encoding.get_attention_mask(), shape, model.device())?;
-                let logits = Forward::forward(self, (input, mask))?;
-                let probabilities = ops::softmax(&logits, 2)?.squeeze(0)?.to_vec2::<f32>()?;
+                let logits = self
+                    .head
+                    .forward(self.bert.forward_encodings(std::slice::from_ref(&encoding))?)?;
+                let labels = logits.dims()[2];
+                let values = activation::softmax(logits, 2)
+                    .try_into_data()
+                    .map_err(nim_error::Diagnostic::message)?
+                    .try_to_vec::<f32>()
+                    .map_err(nim_error::Diagnostic::message)?;
+                let probabilities = values.chunks_exact(labels).map(|row| row.to_vec()).collect::<Vec<_>>();
                 let words = aggregation::words(&probabilities, &encoding, &self.labels)?;
 
                 Ok(decode_entities(words, text, &self.labels))
@@ -83,17 +99,12 @@ impl BertClassifier {
 }
 
 impl Forward for BertClassifier {
-    type Input = (Tensor, Tensor);
-    type Output = Tensor;
+    type Input = (Tensor<2, Int>, Tensor<2, Int>);
+    type Output = Tensor<3>;
 
     fn forward(&self, (ids, mask): Self::Input) -> nim_error::Result<Self::Output> {
         let hidden = self.bert.forward(&ids, &mask)?;
-        let hidden = match &self.pooler {
-            Some(pooler) => pooler.forward(&hidden)?.tanh()?,
-            None => hidden,
-        };
-
-        Ok(self.classifier.forward(&hidden)?)
+        self.head.forward(hidden)
     }
 }
 

@@ -1,359 +1,271 @@
-use std::sync::Arc;
+use burn::tensor::{Device, Int, Tensor, TensorData, activation, module};
 
-use candle_core::{D, DType, Device, Module, Result, Tensor};
-use candle_nn::{Activation, Linear, VarBuilder, linear_b as linear};
+use crate::bf16_storage::StoredWeight;
+use crate::decoder::{DecoderLinear, DecoderNorm, rotary, rotate};
+use crate::encoder::as_f32;
+use crate::weights::Weights;
 
-#[derive(serde::Deserialize, Debug, Clone)]
-pub struct EmbeddingGemmaConfig {
-    pub attention_bias: bool,
-    pub head_dim: usize,
-    pub hidden_activation: Activation,
-    pub hidden_size: usize,
-    pub intermediate_size: usize,
-    pub num_attention_heads: usize,
-    pub num_hidden_layers: usize,
-    pub num_key_value_heads: usize,
-    pub rms_norm_eps: f64,
-    pub rope_theta: f64,
-    pub rope_local_base_freq: f64,
-    pub vocab_size: usize,
-    pub attn_logit_softcapping: Option<f64>,
-    pub sliding_window: usize,
-    #[serde(rename = "_sliding_window_pattern")]
-    pub sliding_window_pattern: usize,
-    pub max_position_embeddings: usize,
-}
+use super::config::{Activation, EmbeddingGemmaConfig};
 
-#[derive(Debug, Clone)]
-pub struct EmbeddingGemmaModel {
-    embed_tokens: candle_nn::Embedding,
-    layers: Vec<EmbeddingGemmaDecoderLayer>,
-    norm: EmbeddingGemmaRmsNorm,
-
+pub struct GemmaModel {
     device: Device,
-    dtype: DType,
-    hidden_size: usize,
-    sliding_window: usize,
+    config: EmbeddingGemmaConfig,
+    embeddings: StoredWeight<2>,
+    layers: Vec<GemmaLayer>,
+    norm: DecoderNorm,
+    dense: Vec<DecoderLinear>,
 }
 
-impl EmbeddingGemmaModel {
-    pub fn new(_use_flash_attn: bool, cfg: &EmbeddingGemmaConfig, vb: VarBuilder) -> Result<Self> {
-        let vb_m = vb.pp("model");
-        let embed_tokens = candle_nn::embedding(cfg.vocab_size, cfg.hidden_size, vb_m.pp("embed_tokens"))?;
-        let mut layers = Vec::with_capacity(cfg.num_hidden_layers);
-        let vb_l = vb_m.pp("layers");
+struct GemmaLayer {
+    query: DecoderLinear,
+    key: DecoderLinear,
+    value: DecoderLinear,
+    attention: DecoderLinear,
+    query_norm: DecoderNorm,
+    key_norm: DecoderNorm,
+    gate: DecoderLinear,
+    up: DecoderLinear,
+    down: DecoderLinear,
+    input_norm: DecoderNorm,
+    post_attention_norm: DecoderNorm,
+    pre_feedforward_norm: DecoderNorm,
+    post_feedforward_norm: DecoderNorm,
+    sliding: bool,
+}
 
-        for layer_idx in 0..cfg.num_hidden_layers {
-            let sliding_window = (layer_idx + 1) % cfg.sliding_window_pattern > 0;
-            let layer = EmbeddingGemmaDecoderLayer::new(cfg, vb_l.pp(layer_idx), sliding_window.then_some(cfg.sliding_window))?;
-            layers.push(layer)
+impl GemmaModel {
+    pub async fn new(
+        repo: &dyn nim_ai::Repository,
+        weights: Weights,
+        device: Device,
+        precision: Option<burn::tensor::DType>,
+        config: EmbeddingGemmaConfig,
+    ) -> nim_error::Result<Self> {
+        if config.num_attention_heads == 0
+            || config.num_key_value_heads == 0
+            || !config.num_attention_heads.is_multiple_of(config.num_key_value_heads)
+            || config.head_dim == 0
+            || !config.head_dim.is_multiple_of(2)
+            || !config.rope_theta.is_finite()
+            || config.rope_theta <= 0.0
+            || !config.rope_local_base_freq.is_finite()
+            || config.rope_local_base_freq <= 0.0
+            || config.sliding_window == 0
+            || config.sliding_window_pattern == 0
+            || config
+                .attn_logit_softcapping
+                .is_some_and(|value| !value.is_finite() || value <= 0.0)
+        {
+            return Err(nim_error::Diagnostic::message("invalid EmbeddingGemma configuration"));
         }
 
-        let norm = EmbeddingGemmaRmsNorm::new(cfg.hidden_size, cfg.rms_norm_eps, vb_m.pp("norm"))?;
+        let (config, embeddings, layers, norm) = tokio::task::spawn_blocking(move || {
+            let prefix = if weights.contains("model.embed_tokens.weight") {
+                "model."
+            } else {
+                ""
+            };
+
+            let embeddings = weights.parameter(
+                &format!("{prefix}embed_tokens.weight"),
+                [config.vocab_size, config.hidden_size],
+                true,
+            )?;
+            let mut layers = Vec::with_capacity(config.num_hidden_layers);
+
+            for index in 0..config.num_hidden_layers {
+                layers.push(GemmaLayer::new(&weights, &config, &format!("{prefix}layers.{index}"), index)?);
+            }
+
+            let norm = DecoderNorm::new(
+                &weights,
+                &format!("{prefix}norm"),
+                config.hidden_size,
+                config.rms_norm_eps,
+                1.0,
+            )?;
+
+            Ok::<_, nim_error::Diagnostic>((config, embeddings, layers, norm))
+        })
+        .await
+        .map_err(nim_error::Diagnostic::message)??;
+
+        let mut dense = Vec::new();
+
+        for name in ["2_Dense", "3_Dense"] {
+            #[derive(serde::Deserialize)]
+            struct DenseConfig {
+                in_features: usize,
+                out_features: usize,
+                bias: bool,
+            }
+
+            let dense_config: DenseConfig = crate::files::json(repo, &format!("{name}/config.json")).await?;
+            let dense_weights =
+                Weights::load_safetensors(repo, &format!("{name}/model.safetensors"), device.clone(), precision).await?;
+            let layer = tokio::task::spawn_blocking(move || {
+                DecoderLinear::new(
+                    &dense_weights,
+                    "linear",
+                    dense_config.in_features,
+                    dense_config.out_features,
+                    dense_config.bias,
+                )
+            })
+            .await
+            .map_err(nim_error::Diagnostic::message)??;
+
+            dense.push(layer);
+        }
 
         Ok(Self {
-            embed_tokens,
+            device,
+            config,
+            embeddings,
             layers,
             norm,
-
-            device: vb.device().clone(),
-            dtype: vb.dtype(),
-            hidden_size: cfg.hidden_size,
-            sliding_window: cfg.sliding_window,
+            dense,
         })
     }
 
-    pub fn forward(&mut self, input_ids: &Tensor, seqlen_offset: usize) -> Result<Tensor> {
-        let (batch, length) = input_ids.dims2()?;
-        let mut xs = (self.embed_tokens.forward(input_ids)? * (self.hidden_size as f64).sqrt())?;
-        let (full, sliding) = self.create_attention_masks(batch, length, seqlen_offset)?;
+    pub fn forward(&self, ids: &[u32]) -> nim_error::Result<Vec<f32>> {
+        let seq = ids.len();
 
-        for layer in &mut self.layers {
-            let mask = if layer.sliding_window.is_some() { &sliding } else { &full };
-            xs = layer.forward(&xs, mask.as_ref(), seqlen_offset)?;
+        if seq == 0 || seq > self.config.max_position_embeddings || ids.iter().any(|id| *id as usize >= self.config.vocab_size) {
+            return Err(nim_error::Diagnostic::message("invalid EmbeddingGemma input"));
         }
 
-        xs.apply(&self.norm)
-    }
-
-    fn create_attention_masks(
-        &self,
-        batch_size: usize,
-        seq_len: usize,
-        seqlen_offset: usize,
-    ) -> Result<(Option<Tensor>, Option<Tensor>)> {
-        if seq_len <= 1 {
-            return Ok((None, None));
-        }
-
-        let values = (0..seq_len)
+        let ids = Tensor::<2, Int>::from_data(
+            TensorData::new(ids.iter().map(|id| *id as i64).collect(), [1, seq]),
+            &self.device,
+        );
+        let mut hidden = module::embedding(as_f32(self.embeddings.value()?), ids) * (self.config.hidden_size as f32).sqrt();
+        let full = rotary(&self.device, self.config.head_dim, self.config.rope_theta, 0, seq);
+        let local = rotary(&self.device, self.config.head_dim, self.config.rope_local_base_freq, 0, seq);
+        let mask = (0..seq)
             .flat_map(|i| {
-                (0..seq_len).map(move |j| {
-                    if i.abs_diff(j) < self.sliding_window {
-                        0f32
+                (0..seq).map(move |j| {
+                    if i.abs_diff(j) < self.config.sliding_window {
+                        0.0
                     } else {
                         f32::NEG_INFINITY
                     }
                 })
             })
             .collect::<Vec<_>>();
-        let mask = Tensor::from_vec(values, (1, 1, seq_len, seq_len), &self.device)?
-            .to_dtype(self.dtype)?
-            .broadcast_as((batch_size, 1, seq_len, seq_len))?;
-        let _ = seqlen_offset;
-        Ok((None, Some(mask)))
+        let mask = Tensor::<4>::from_data(TensorData::new(mask, [1, 1, seq, seq]), &self.device);
+
+        for layer in &self.layers {
+            let (cos, sin) = if layer.sliding { &local } else { &full };
+            hidden = layer.forward(hidden, layer.sliding.then_some(&mask), cos, sin, &self.config)?;
+        }
+
+        let mut output = self.norm.forward(hidden)?.mean_dim(1);
+
+        for dense in &self.dense {
+            output = dense.forward(output)?;
+        }
+
+        output
+            .try_into_data()
+            .map_err(nim_error::Diagnostic::message)?
+            .try_to_vec::<f32>()
+            .map_err(nim_error::Diagnostic::message)
     }
 }
 
-#[derive(Debug, Clone)]
-struct EmbeddingGemmaRmsNorm {
-    weight: Tensor,
-    eps: f64,
-}
+impl GemmaLayer {
+    fn new(weights: &Weights, config: &EmbeddingGemmaConfig, name: &str, index: usize) -> nim_error::Result<Self> {
+        let hidden = config.hidden_size;
+        let query = config.num_attention_heads * config.head_dim;
+        let key = config.num_key_value_heads * config.head_dim;
+        let attention = format!("{name}.self_attn");
+        let mlp = format!("{name}.mlp");
+        let norm = |name: &str, size| DecoderNorm::new(weights, name, size, config.rms_norm_eps, 1.0);
 
-impl EmbeddingGemmaRmsNorm {
-    fn new(dim: usize, eps: f64, vb: VarBuilder) -> Result<Self> {
-        let weight = vb.get(dim, "weight")?;
-        Ok(Self { weight, eps })
+        Ok(Self {
+            query: DecoderLinear::new(weights, &format!("{attention}.q_proj"), hidden, query, config.attention_bias)?,
+            key: DecoderLinear::new(weights, &format!("{attention}.k_proj"), hidden, key, config.attention_bias)?,
+            value: DecoderLinear::new(weights, &format!("{attention}.v_proj"), hidden, key, config.attention_bias)?,
+            attention: DecoderLinear::new(weights, &format!("{attention}.o_proj"), query, hidden, config.attention_bias)?,
+            query_norm: norm(&format!("{attention}.q_norm"), config.head_dim)?,
+            key_norm: norm(&format!("{attention}.k_norm"), config.head_dim)?,
+            gate: DecoderLinear::new(weights, &format!("{mlp}.gate_proj"), hidden, config.intermediate_size, false)?,
+            up: DecoderLinear::new(weights, &format!("{mlp}.up_proj"), hidden, config.intermediate_size, false)?,
+            down: DecoderLinear::new(weights, &format!("{mlp}.down_proj"), config.intermediate_size, hidden, false)?,
+            input_norm: norm(&format!("{name}.input_layernorm"), hidden)?,
+            post_attention_norm: norm(&format!("{name}.post_attention_layernorm"), hidden)?,
+            pre_feedforward_norm: norm(&format!("{name}.pre_feedforward_layernorm"), hidden)?,
+            post_feedforward_norm: norm(&format!("{name}.post_feedforward_layernorm"), hidden)?,
+            sliding: !(index + 1).is_multiple_of(config.sliding_window_pattern),
+        })
     }
-}
 
-impl Module for EmbeddingGemmaRmsNorm {
-    fn forward(&self, x: &Tensor) -> Result<Tensor> {
-        let x_dtype = x.dtype();
-        let internal_dtype = match x_dtype {
-            DType::F16 | DType::BF16 => DType::F32,
-            d => d,
+    fn forward(
+        &self,
+        input: Tensor<3>,
+        mask: Option<&Tensor<4>>,
+        cos: &Tensor<4>,
+        sin: &Tensor<4>,
+        config: &EmbeddingGemmaConfig,
+    ) -> nim_error::Result<Tensor<3>> {
+        let [batch, seq, _] = input.dims();
+        let normalized = self.input_norm.forward(input.clone())?;
+        let query = self
+            .query
+            .forward(normalized.clone())?
+            .reshape([batch, seq, config.num_attention_heads, config.head_dim])
+            .swap_dims(1, 2);
+        let key = self
+            .key
+            .forward(normalized.clone())?
+            .reshape([batch, seq, config.num_key_value_heads, config.head_dim])
+            .swap_dims(1, 2);
+        let value = self
+            .value
+            .forward(normalized)?
+            .reshape([batch, seq, config.num_key_value_heads, config.head_dim])
+            .swap_dims(1, 2);
+        let query = rotate(self.query_norm.forward(query)?, cos, sin);
+        let key = rotate(self.key_norm.forward(key)?, cos, sin);
+        let groups = config.num_attention_heads / config.num_key_value_heads;
+        let key =
+            key.unsqueeze_dim::<5>(2)
+                .repeat_dim(2, groups)
+                .reshape([batch, config.num_attention_heads, seq, config.head_dim]);
+        let value =
+            value
+                .unsqueeze_dim::<5>(2)
+                .repeat_dim(2, groups)
+                .reshape([batch, config.num_attention_heads, seq, config.head_dim]);
+        let mut scores = query.matmul(key.swap_dims(2, 3)) / (config.head_dim as f32).sqrt();
+
+        if let Some(cap) = config.attn_logit_softcapping {
+            scores = (scores / cap).tanh() * cap;
+        }
+
+        if let Some(mask) = mask {
+            scores = scores + mask.clone();
+        }
+
+        let context = activation::softmax(scores, 3).matmul(value).swap_dims(1, 2).reshape([
+            batch,
+            seq,
+            config.num_attention_heads * config.head_dim,
+        ]);
+        let hidden = self.post_attention_norm.forward(self.attention.forward(context)?)? + input;
+        let normalized = self.pre_feedforward_norm.forward(hidden.clone())?;
+        let gate = self.gate.forward(normalized.clone())?;
+        let gate = match config.hidden_activation {
+            Activation::Gelu => activation::gelu(gate),
+            Activation::NewGelu | Activation::GeluPytorchTanh => activation::gelu_approximate(gate),
+            Activation::Silu | Activation::Swish => activation::silu(gate),
+            Activation::Relu => activation::relu(gate),
         };
 
-        let hidden_size = x.dim(D::Minus1)?;
-        let x = x.to_dtype(internal_dtype)?;
-        let norm_x = (x.sqr()?.sum_keepdim(D::Minus1)? / hidden_size as f64)?;
-        let x_normed = x.broadcast_div(&(norm_x + self.eps)?.sqrt()?)?;
-        x_normed.to_dtype(x_dtype)?.broadcast_mul(&(&self.weight + 1.0)?)
-    }
-}
-
-#[derive(Debug, Clone)]
-struct EmbeddingGemmaRotaryEmbedding {
-    sin: Tensor,
-    cos: Tensor,
-}
-
-impl EmbeddingGemmaRotaryEmbedding {
-    fn new(dtype: DType, cfg: &EmbeddingGemmaConfig, dev: &Device, sliding_window: Option<usize>) -> Result<Self> {
-        let dim = cfg.head_dim;
-        let max_seq_len = cfg.max_position_embeddings;
-        let rope_freq = if sliding_window.is_some() {
-            cfg.rope_local_base_freq
-        } else {
-            cfg.rope_theta
-        };
-
-        let inv_freq: Vec<_> = (0..dim)
-            .step_by(2)
-            .map(|i| 1f32 / rope_freq.powf(i as f64 / dim as f64) as f32)
-            .collect();
-        let inv_freq_len = inv_freq.len();
-        let inv_freq = Tensor::from_vec(inv_freq, (1, inv_freq_len), dev)?.to_dtype(dtype)?;
-        let t = Tensor::arange(0u32, max_seq_len as u32, dev)?
-            .to_dtype(dtype)?
-            .reshape((max_seq_len, 1))?;
-        let freqs = t.matmul(&inv_freq)?;
-        Ok(Self {
-            sin: freqs.sin()?,
-            cos: freqs.cos()?,
-        })
-    }
-
-    fn apply_rotary_emb_qkv(&self, q: &Tensor, k: &Tensor, seqlen_offset: usize) -> Result<(Tensor, Tensor)> {
-        let (_b_sz, _h, seq_len, _n_embd) = q.dims4()?;
-        let cos = self.cos.narrow(0, seqlen_offset, seq_len)?;
-        let sin = self.sin.narrow(0, seqlen_offset, seq_len)?;
-        let q_embed = candle_nn::rotary_emb::rope(&q.contiguous()?, &cos, &sin)?;
-        let k_embed = candle_nn::rotary_emb::rope(&k.contiguous()?, &cos, &sin)?;
-        Ok((q_embed, k_embed))
-    }
-}
-
-#[derive(Debug, Clone)]
-#[allow(clippy::upper_case_acronyms)]
-struct EmbeddingGemmaMLP {
-    gate_proj: Linear,
-    up_proj: Linear,
-    down_proj: Linear,
-    act_fn: candle_nn::Activation,
-}
-
-impl EmbeddingGemmaMLP {
-    fn new(cfg: &EmbeddingGemmaConfig, vb: VarBuilder) -> Result<Self> {
-        let hidden_sz = cfg.hidden_size;
-        let intermediate_sz = cfg.intermediate_size;
-        let gate_proj = linear(hidden_sz, intermediate_sz, false, vb.pp("gate_proj"))?;
-        let up_proj = linear(hidden_sz, intermediate_sz, false, vb.pp("up_proj"))?;
-        let down_proj = linear(intermediate_sz, hidden_sz, false, vb.pp("down_proj"))?;
-
-        Ok(Self {
-            gate_proj,
-            up_proj,
-            down_proj,
-            act_fn: cfg.hidden_activation,
-        })
-    }
-}
-
-impl Module for EmbeddingGemmaMLP {
-    fn forward(&self, xs: &Tensor) -> Result<Tensor> {
-        let lhs = xs.apply(&self.gate_proj)?.apply(&self.act_fn)?;
-        let rhs = xs.apply(&self.up_proj)?;
-        (lhs * rhs)?.apply(&self.down_proj)
-    }
-}
-
-#[derive(Debug, Clone)]
-struct EmbeddingGemmaAttention {
-    q_proj: Linear,
-    k_proj: Linear,
-    v_proj: Linear,
-    o_proj: Linear,
-    q_norm: EmbeddingGemmaRmsNorm,
-    k_norm: EmbeddingGemmaRmsNorm,
-    num_heads: usize,
-    num_kv_heads: usize,
-    num_kv_groups: usize,
-    head_dim: usize,
-    attn_logit_softcapping: Option<f64>,
-    rotary_emb: Arc<EmbeddingGemmaRotaryEmbedding>,
-}
-
-impl EmbeddingGemmaAttention {
-    fn new(
-        rotary_emb: Arc<EmbeddingGemmaRotaryEmbedding>,
-        cfg: &EmbeddingGemmaConfig,
-        _sliding_window: Option<usize>,
-        vb: VarBuilder,
-    ) -> Result<Self> {
-        let hidden_sz = cfg.hidden_size;
-        let num_heads = cfg.num_attention_heads;
-        let num_kv_heads = cfg.num_key_value_heads;
-        let num_kv_groups = num_heads / num_kv_heads;
-        let head_dim = cfg.head_dim;
-        let bias = cfg.attention_bias;
-        let q_proj = linear(hidden_sz, num_heads * head_dim, bias, vb.pp("q_proj"))?;
-        let k_proj = linear(hidden_sz, num_kv_heads * head_dim, bias, vb.pp("k_proj"))?;
-        let v_proj = linear(hidden_sz, num_kv_heads * head_dim, bias, vb.pp("v_proj"))?;
-        let o_proj = linear(num_heads * head_dim, hidden_sz, bias, vb.pp("o_proj"))?;
-        let q_norm = EmbeddingGemmaRmsNorm::new(head_dim, cfg.rms_norm_eps, vb.pp("q_norm"))?;
-        let k_norm = EmbeddingGemmaRmsNorm::new(head_dim, cfg.rms_norm_eps, vb.pp("k_norm"))?;
-
-        Ok(Self {
-            q_proj,
-            k_proj,
-            v_proj,
-            o_proj,
-            q_norm,
-            k_norm,
-            num_heads,
-            num_kv_heads,
-            num_kv_groups,
-            head_dim,
-            attn_logit_softcapping: cfg.attn_logit_softcapping,
-            rotary_emb,
-        })
-    }
-
-    fn forward(&mut self, xs: &Tensor, attention_mask: Option<&Tensor>, seqlen_offset: usize) -> Result<Tensor> {
-        let (b_sz, q_len, _) = xs.dims3()?;
-        let query_states = self.q_proj.forward(xs)?;
-        let key_states = self.k_proj.forward(xs)?;
-        let value_states = self.v_proj.forward(xs)?;
-        let query_states = query_states
-            .reshape((b_sz, q_len, self.num_heads, self.head_dim))?
-            .transpose(1, 2)?;
-        let key_states = key_states
-            .reshape((b_sz, q_len, self.num_kv_heads, self.head_dim))?
-            .transpose(1, 2)?;
-        let value_states = value_states
-            .reshape((b_sz, q_len, self.num_kv_heads, self.head_dim))?
-            .transpose(1, 2)?;
-        let query_states = self.q_norm.forward(&query_states)?;
-        let key_states = self.k_norm.forward(&key_states)?;
-        let (query_states, key_states) = self
-            .rotary_emb
-            .apply_rotary_emb_qkv(&query_states, &key_states, seqlen_offset)?;
-        let key_states = candle_transformers::utils::repeat_kv(key_states, self.num_kv_groups)?.contiguous()?;
-        let value_states = candle_transformers::utils::repeat_kv(value_states, self.num_kv_groups)?.contiguous()?;
-        let attn_output = {
-            let scale = 1f64 / f64::sqrt(self.head_dim as f64);
-            let attn_weights = (query_states.matmul(&key_states.transpose(2, 3)?)? * scale)?;
-
-            let attn_weights = match self.attn_logit_softcapping {
-                None => attn_weights,
-                Some(sc) => ((attn_weights / sc)?.tanh()? * sc)?,
-            };
-
-            let attn_weights = match attention_mask {
-                None => attn_weights,
-                Some(mask) => attn_weights.broadcast_add(mask)?,
-            };
-            let attn_weights = candle_nn::ops::softmax_last_dim(&attn_weights)?;
-            attn_weights.matmul(&value_states)?
-        };
-
-        attn_output.transpose(1, 2)?.reshape((b_sz, q_len, ()))?.apply(&self.o_proj)
-    }
-}
-
-#[derive(Debug, Clone)]
-struct EmbeddingGemmaDecoderLayer {
-    self_attn: EmbeddingGemmaAttention,
-    mlp: EmbeddingGemmaMLP,
-    input_layernorm: EmbeddingGemmaRmsNorm,
-    pre_feedforward_layernorm: EmbeddingGemmaRmsNorm,
-    post_feedforward_layernorm: EmbeddingGemmaRmsNorm,
-    post_attention_layernorm: EmbeddingGemmaRmsNorm,
-    sliding_window: Option<usize>,
-}
-
-impl EmbeddingGemmaDecoderLayer {
-    fn new(cfg: &EmbeddingGemmaConfig, vb: VarBuilder, sliding_window: Option<usize>) -> Result<Self> {
-        let rotary_emb = Arc::new(EmbeddingGemmaRotaryEmbedding::new(
-            vb.dtype(),
-            cfg,
-            vb.device(),
-            sliding_window,
-        )?);
-        let self_attn = EmbeddingGemmaAttention::new(rotary_emb, cfg, sliding_window, vb.pp("self_attn"))?;
-        let mlp = EmbeddingGemmaMLP::new(cfg, vb.pp("mlp"))?;
-        let input_layernorm = EmbeddingGemmaRmsNorm::new(cfg.hidden_size, cfg.rms_norm_eps, vb.pp("input_layernorm"))?;
-        let pre_feedforward_layernorm =
-            EmbeddingGemmaRmsNorm::new(cfg.hidden_size, cfg.rms_norm_eps, vb.pp("pre_feedforward_layernorm"))?;
-        let post_feedforward_layernorm =
-            EmbeddingGemmaRmsNorm::new(cfg.hidden_size, cfg.rms_norm_eps, vb.pp("post_feedforward_layernorm"))?;
-        let post_attention_layernorm =
-            EmbeddingGemmaRmsNorm::new(cfg.hidden_size, cfg.rms_norm_eps, vb.pp("post_attention_layernorm"))?;
-
-        Ok(Self {
-            self_attn,
-            mlp,
-            input_layernorm,
-            pre_feedforward_layernorm,
-            post_feedforward_layernorm,
-            post_attention_layernorm,
-            sliding_window,
-        })
-    }
-
-    fn forward(&mut self, xs: &Tensor, attention_mask: Option<&Tensor>, seqlen_offset: usize) -> Result<Tensor> {
-        let residual = xs;
-        let xs = self.input_layernorm.forward(xs)?;
-        let xs = self.self_attn.forward(&xs, attention_mask, seqlen_offset)?;
-        let xs = xs.apply(&self.post_attention_layernorm)?;
-        let xs = (xs + residual)?;
-        let residual = &xs;
-        let xs = xs.apply(&self.pre_feedforward_layernorm)?;
-        let xs = xs.apply(&self.mlp)?;
-        let xs = xs.apply(&self.post_feedforward_layernorm)?;
-        residual + xs
+        Ok(self
+            .post_feedforward_norm
+            .forward(self.down.forward(gate * self.up.forward(normalized)?)?)?
+            + hidden)
     }
 }

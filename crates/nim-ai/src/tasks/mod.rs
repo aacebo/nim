@@ -50,69 +50,6 @@ pub async fn classify(model: &Model, input: &[&[u8]], options: ClassifyOptions) 
     classify_with(model, model, input, options).await
 }
 
-async fn classify_with<C: Classify + ?Sized>(
-    classifier: &C,
-    model: &Model,
-    input: &[&[u8]],
-    options: ClassifyOptions,
-) -> nim_error::Result<Vec<Vec<Classification>>> {
-    options.validate()?;
-    let out = classifier.classify(model, input, options.clone()).await?;
-
-    if out.len() != input.len() {
-        return Err(nim_error::Diagnostic::message(
-            "classification output does not match input count",
-        ));
-    }
-
-    for (classifications, input) in out.iter().zip(input) {
-        for classification in classifications {
-            if !classification.score.is_finite()
-                || !(0.0..=1.0).contains(&classification.score)
-                || options
-                    .labels
-                    .as_ref()
-                    .is_some_and(|labels| !labels.contains(&classification.label))
-            {
-                return Err(nim_error::Diagnostic::message(
-                    "classification returned an invalid label or score",
-                ));
-            }
-
-            for span in &classification.spans {
-                match span {
-                    Span::Offset(offset) => {
-                        let text = span.text(input)?;
-
-                        if options.mode == ClassifyMode::Whole && (offset.begin != 0 || text.as_bytes() != *input) {
-                            return Err(nim_error::Diagnostic::message(
-                                "whole-text classification must span the full input",
-                            ));
-                        }
-                    }
-                    Span::Time(time) => {
-                        if !time.begin.is_finite() || !time.end.is_finite() || time.begin < 0.0 || time.begin > time.end {
-                            return Err(nim_error::Diagnostic::message("invalid audio time span"));
-                        }
-                    }
-                    Span::Space(bbox) => {
-                        if [bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax]
-                            .iter()
-                            .any(|value| !value.is_finite() || *value < 0.0)
-                            || bbox.xmin > bbox.xmax
-                            || bbox.ymin > bbox.ymax
-                        {
-                            return Err(nim_error::Diagnostic::message("invalid image bounding box"));
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    Ok(out)
-}
-
 pub async fn complete(model: &Model, chat: Chat) -> nim_error::Result<nim_chat::Response<nim_chat::ChatAgentMessage>> {
     chat.validate()?;
     model.complete(model, chat).await
@@ -186,12 +123,6 @@ pub fn decode_entities(words: Vec<Word>, text: &str, labels: &[String]) -> Vec<C
     }
 }
 
-/// Char offsets, not byte offsets: a span is reported in the units the caller sees.
-pub(crate) fn char_offset(text: &str, byte_offset: usize) -> u32 {
-    let byte_offset = byte_offset.min(text.len());
-    text.char_indices().take_while(|(index, _)| *index < byte_offset).count() as u32
-}
-
 pub fn response_text(content: Option<nim_chat::ChatMessageContent>) -> String {
     match content {
         Some(nim_chat::ChatMessageContent::String(text)) => text,
@@ -207,4 +138,73 @@ pub fn response_text(content: Option<nim_chat::ChatMessageContent>) -> String {
             .collect(),
         _ => String::new(),
     }
+}
+
+/// Char offsets, not byte offsets: a span is reported in the units the caller sees.
+fn char_offset(text: &str, byte_offset: usize) -> u32 {
+    let byte_offset = byte_offset.min(text.len());
+    text.char_indices().take_while(|(index, _)| *index < byte_offset).count() as u32
+}
+
+async fn classify_with<C: Classify + ?Sized>(
+    classifier: &C,
+    model: &Model,
+    input: &[&[u8]],
+    options: ClassifyOptions,
+) -> nim_error::Result<Vec<Vec<Classification>>> {
+    options.validate()?;
+    let out = classifier.classify(model, input, options.clone()).await?;
+
+    if out.len() != input.len() {
+        return Err(nim_error::Diagnostic::message(
+            "classification output does not match input count",
+        ));
+    }
+
+    for (classifications, input) in out.iter().zip(input) {
+        for classification in classifications {
+            if !classification.score.is_finite()
+                || !(0.0..=1.0).contains(&classification.score)
+                || options
+                    .labels
+                    .as_ref()
+                    .is_some_and(|labels| !labels.contains(&classification.label))
+            {
+                return Err(nim_error::Diagnostic::message(
+                    "classification returned an invalid label or score",
+                ));
+            }
+
+            for span in &classification.spans {
+                match span {
+                    Span::Offset(offset) => {
+                        let text = span.text(input)?;
+
+                        if options.mode == ClassifyMode::Whole && (offset.begin != 0 || text.as_bytes() != *input) {
+                            return Err(nim_error::Diagnostic::message(
+                                "whole-text classification must span the full input",
+                            ));
+                        }
+                    }
+                    Span::Time(time) => {
+                        if !time.begin.is_finite() || !time.end.is_finite() || time.begin < 0.0 || time.begin > time.end {
+                            return Err(nim_error::Diagnostic::message("invalid audio time span"));
+                        }
+                    }
+                    Span::Space(bbox) => {
+                        if [bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax]
+                            .iter()
+                            .any(|value| !value.is_finite() || *value < 0.0)
+                            || bbox.xmin > bbox.xmax
+                            || bbox.ymin > bbox.ymax
+                        {
+                            return Err(nim_error::Diagnostic::message("invalid image bounding box"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(out)
 }

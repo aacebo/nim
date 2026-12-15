@@ -23,7 +23,7 @@ pub async fn on_created(ctx: SignalContext, signal: Signal<Artifact>) -> nim::er
                         ..Default::default()
                     },
                 },
-                model: nim::ai::id("Qwen/Qwen2.5-1.5B-Instruct-GGUF")?,
+                model: nim::ai::id("Qwen/Qwen2.5-1.5B-Instruct")?,
                 ..Default::default()
             },
         )

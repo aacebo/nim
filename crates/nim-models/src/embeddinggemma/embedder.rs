@@ -1,50 +1,27 @@
-use candle_core::Tensor;
-
 use nim_ai::{Embed, EmbedMode, EmbedOptions, Model, Repository};
 
-use super::model;
+use super::config::EmbeddingGemmaConfig;
+use super::model::GemmaModel;
 
 pub struct EmbeddingGemmaEmbedder {
     max_position_embeddings: usize,
-    model: model::EmbeddingGemmaModel,
-    dense: Vec<candle_nn::Linear>,
+    model: GemmaModel,
 }
 
 impl EmbeddingGemmaEmbedder {
-    pub async fn new(repo: &dyn Repository, device: &candle_core::Device) -> nim_error::Result<Self> {
-        let config: model::EmbeddingGemmaConfig = crate::files::json(repo, "config.json").await?;
-        let vars = crate::files::vars(repo, device).await?;
-        let vars = if vars.contains_tensor("embed_tokens.weight") {
-            vars.rename_f(|name: &str| name.strip_prefix("model.").unwrap_or(name).to_string())
-        } else {
-            vars
-        };
-
-        let mut dense = Vec::new();
-
-        for path in ["2_Dense", "3_Dense"] {
-            #[derive(serde::Deserialize)]
-            struct DenseConfig {
-                in_features: usize,
-                out_features: usize,
-                bias: bool,
-            }
-
-            let config: DenseConfig = crate::files::json(repo, &format!("{path}/config.json")).await?;
-            let file = crate::files::resolve(repo, &format!("{path}/model.safetensors")).await?;
-            let vars = unsafe { candle_nn::VarBuilder::from_mmaped_safetensors(&[file], candle_core::DType::F32, device) }?;
-            dense.push(candle_nn::linear_b(
-                config.in_features,
-                config.out_features,
-                config.bias,
-                vars.pp("linear"),
-            )?);
-        }
+    pub async fn new(
+        repo: &dyn Repository,
+        weights: crate::weights::Weights,
+        device: burn::tensor::Device,
+        precision: Option<burn::tensor::DType>,
+    ) -> nim_error::Result<Self> {
+        let config: EmbeddingGemmaConfig = crate::files::json(repo, "config.json").await?;
+        let max_position_embeddings = config.max_position_embeddings;
+        let model = GemmaModel::new(repo, weights, device, precision, config).await?;
 
         Ok(Self {
-            max_position_embeddings: config.max_position_embeddings,
-            model: model::EmbeddingGemmaModel::new(false, &config, vars)?,
-            dense,
+            max_position_embeddings,
+            model,
         })
     }
 }
@@ -105,16 +82,7 @@ impl Embed for EmbeddingGemmaEmbedder {
                     return Err(nim_error::Diagnostic::message("embedding input has no tokens"));
                 }
 
-                let ids = Tensor::new(encoding.get_ids(), model.device())?.unsqueeze(0)?;
-                let mut network = self.model.clone();
-                let hidden = network.forward(&ids, 0)?;
-                let mut vector = hidden.mean(1)?;
-
-                for dense in &self.dense {
-                    vector = vector.apply(dense)?;
-                }
-
-                let mut vector = vector.flatten_all()?.to_vec1::<f32>()?;
+                let mut vector = self.model.forward(encoding.get_ids())?;
                 vector.truncate(dimensions);
                 let norm = vector.iter().map(|v| v * v).sum::<f32>().sqrt();
 

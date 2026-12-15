@@ -1,7 +1,5 @@
 use std::collections::HashMap;
 
-use candle_transformers::models::bert;
-
 use nim_ai::ModelType;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -24,6 +22,15 @@ pub struct BertConfig {
     pub model_type: ModelType,
     #[serde(default)]
     pub id2label: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BertActivation {
+    Gelu,
+    #[serde(rename = "gelu_approximate")]
+    GeluApproximate,
+    Relu,
 }
 
 impl BertConfig {
@@ -102,48 +109,6 @@ impl Default for BertConfig {
             classifier_dropout: None,
             model_type: ModelType::Bert,
             id2label: HashMap::new(),
-        }
-    }
-}
-
-impl From<&BertConfig> for bert::Config {
-    fn from(config: &BertConfig) -> Self {
-        Self {
-            vocab_size: config.vocab_size,
-            hidden_size: config.hidden_size,
-            num_hidden_layers: config.num_hidden_layers,
-            num_attention_heads: config.num_attention_heads,
-            intermediate_size: config.intermediate_size,
-            hidden_act: config.hidden_act.into(),
-            hidden_dropout_prob: config.hidden_dropout_prob,
-            max_position_embeddings: config.max_position_embeddings,
-            type_vocab_size: config.type_vocab_size,
-            initializer_range: config.initializer_range,
-            layer_norm_eps: config.layer_norm_eps,
-            pad_token_id: config.pad_token_id,
-            position_embedding_type: bert::PositionEmbeddingType::Absolute,
-            use_cache: false,
-            classifier_dropout: config.classifier_dropout,
-            model_type: Some(config.model_type.to_string()),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BertActivation {
-    Gelu,
-    #[serde(rename = "gelu_approximate")]
-    GeluApproximate,
-    Relu,
-}
-
-impl From<BertActivation> for bert::HiddenAct {
-    fn from(activation: BertActivation) -> Self {
-        match activation {
-            BertActivation::Gelu => Self::Gelu,
-            BertActivation::GeluApproximate => Self::GeluApproximate,
-            BertActivation::Relu => Self::Relu,
         }
     }
 }

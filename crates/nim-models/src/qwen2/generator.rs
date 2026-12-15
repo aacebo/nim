@@ -1,12 +1,6 @@
-use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use candle_core::{DType, Device, Tensor, quantized::gguf_file};
-use candle_nn::VarBuilder;
-use candle_transformers::models::qwen2::Config;
-use candle_transformers::models::{quantized_qwen2, qwen2};
-use candle_transformers::utils::apply_repeat_penalty;
 use nim_chat::{
     Chat, ChatAgentMessage, ChatMessage, ChatMessageContent, ChatMessageRole, ChatSystemMessage, ChatUserMessage, Format, Parser,
     Response, StopReason, Usage, format::chatml::ChatML,
@@ -14,59 +8,33 @@ use nim_chat::{
 
 use nim_ai::{Complete, Model, Summarize, SummarizeOptions, TextOutput};
 
-use crate::qwen::{Presence, QwenSampler};
+use crate::qwen::{Presence, QwenSampler, config::Config};
 
+#[derive(Clone)]
 pub struct Qwen2Generator {
-    model: Mutex<Qwen2Runtime>,
+    model: Arc<Mutex<crate::qwen::model::QwenModel>>,
     context_limit: usize,
 }
 
-enum Qwen2Runtime {
-    Safetensors(qwen2::ModelForCausalLM),
-    Quantized(quantized_qwen2::ModelWeights),
-}
-
-impl Qwen2Runtime {
-    fn clear_kv_cache(&mut self) {
-        match self {
-            Self::Safetensors(model) => model.clear_kv_cache(),
-            Self::Quantized(model) => model.clear_kv_cache(),
-        }
-    }
-
-    fn forward(&mut self, input: &Tensor, offset: usize) -> nim_error::Result<Tensor> {
-        let logits = crate::qwen::forward(input, offset, |input, offset| {
-            Ok(match self {
-                Self::Safetensors(model) => model.forward(input, offset)?,
-                Self::Quantized(model) => model.forward(input, offset)?,
-            })
-        })?;
-
-        Ok(logits.flatten_all()?.to_dtype(DType::F32)?)
-    }
-}
-
 impl Qwen2Generator {
-    pub fn new(config: &Config, vars: VarBuilder) -> nim_error::Result<Self> {
+    pub fn new(config: &Config, weights: &crate::weights::Weights, device: burn::tensor::Device) -> nim_error::Result<Self> {
+        let model = crate::qwen::model::QwenModel::new(weights, device, crate::qwen::model::QwenConfig::qwen2(config))?;
+
         Ok(Self {
-            model: Mutex::new(Qwen2Runtime::Safetensors(qwen2::ModelForCausalLM::new(config, vars)?)),
+            model: Arc::new(Mutex::new(model)),
             context_limit: config.max_position_embeddings,
         })
     }
 
-    pub fn quantized(config: &Config, path: impl AsRef<Path>, device: &Device) -> nim_error::Result<Self> {
-        let mut file = std::fs::File::open(path)?;
-        let content = gguf_file::Content::read(&mut file)?;
-        let context_limit = content
-            .metadata
-            .get("qwen2.context_length")
-            .ok_or_else(|| nim_error::Diagnostic::message("GGUF is missing qwen2.context_length"))?
-            .to_u32()? as usize;
-        let model = quantized_qwen2::ModelWeights::from_gguf(content, &mut file, device)?;
+    pub fn from_gguf(config: &Config, path: &std::path::Path, device: burn::tensor::Device) -> nim_error::Result<Self> {
+        let mut reader = crate::qwen::gguf::Reader::open(path)?;
+        reader.validate(config, "qwen2")?;
+        let context_limit = reader.context_limit("qwen2", config.max_position_embeddings)?;
+        let model = crate::qwen::model::QwenModel::from_gguf(&mut reader, device, crate::qwen::model::QwenConfig::qwen2(config))?;
 
         Ok(Self {
-            model: Mutex::new(Qwen2Runtime::Quantized(model)),
-            context_limit: config.max_position_embeddings.min(context_limit),
+            model: Arc::new(Mutex::new(model)),
+            context_limit,
         })
     }
 
@@ -75,6 +43,7 @@ impl Qwen2Generator {
         model: &Model,
         mut chat: Chat,
         mut emit: Option<&mut dyn FnMut(nim_chat::ChatMessageContentEvent) -> nim_error::Result<()>>,
+        cancelled: &dyn Fn() -> bool,
     ) -> nim_error::Result<Response<ChatAgentMessage>> {
         let tokenizer = model.tokenizer()?;
         let max_tokens = chat.max_tokens;
@@ -137,15 +106,26 @@ impl Qwen2Generator {
         let mut output_tokens = 0;
         let mut generation_seconds = 0.0;
         let result: nim_error::Result<String> = {
-            let mut network = self
-                .model
-                .lock()
-                .map_err(|_| nim_error::Diagnostic::message("Qwen model lock poisoned"))?;
+            let model_guard = loop {
+                if cancelled() {
+                    return Err(nim_error::Diagnostic::message("Qwen completion cancelled"));
+                }
+
+                match self.model.try_lock() {
+                    Ok(model) => break model,
+                    Err(std::sync::TryLockError::WouldBlock) => std::thread::sleep(std::time::Duration::from_millis(5)),
+                    Err(std::sync::TryLockError::Poisoned(_)) => {
+                        return Err(nim_error::Diagnostic::message("Qwen model lock poisoned"));
+                    }
+                }
+            };
+            let mut network = model_guard.clone();
 
             network.clear_kv_cache();
+            let prefill_chunk = network.prefill_chunk_size();
 
             let result = (|| {
-                let mut input = Tensor::from_slice(ids, (1, ids.len()), model.device())?;
+                let mut input = ids.to_vec();
                 let mut offset = 0;
                 let mut tokens = Vec::new();
                 let mut history = ids.to_vec();
@@ -157,18 +137,30 @@ impl Qwen2Generator {
 
                 let started_at = Instant::now();
                 let mut snapshot_at = started_at - std::time::Duration::from_millis(20);
+                let mut logged_at = started_at;
+                tracing::info!(target: "nim_ai::models", model = %model.id().name(), input_tokens = ids.len(), max_tokens, "generating model response");
 
                 for _ in 0..max_tokens {
-                    let logits = network.forward(&input, offset)?;
-                    let logits = apply_repeat_penalty(&logits, 1.1, &history)?;
-                    let logits = if let Some(presence) = &presence {
-                        presence.apply(&logits)?
-                    } else {
-                        logits
-                    };
+                    let mut logits = network
+                        .forward_tokens_with_cancellation(&input, offset, prefill_chunk, cancelled)?
+                        .try_into_data()
+                        .map_err(nim_error::Diagnostic::message)?
+                        .try_to_vec::<f32>()
+                        .map_err(nim_error::Diagnostic::message)?;
+                    crate::qwen::repeat_penalty(&mut logits, 1.1, &history);
+
+                    if let Some(presence) = &presence {
+                        presence.apply(&mut logits);
+                    }
+
                     let token = sampler.sample(&logits)?;
 
                     output_tokens += 1;
+
+                    if logged_at.elapsed() >= std::time::Duration::from_secs(15) {
+                        tracing::info!(target: "nim_ai::models", model = %model.id().name(), output_tokens, elapsed_seconds = started_at.elapsed().as_secs(), "model generation in progress");
+                        logged_at = Instant::now();
+                    }
 
                     if stops.contains(&token) {
                         stop_reason = Some(StopReason::EndToken);
@@ -190,8 +182,8 @@ impl Qwen2Generator {
                     }
 
                     history.push(token);
-                    offset += input.dim(1)?;
-                    input = Tensor::from_slice(&[token], (1, 1), model.device())?;
+                    offset += input.len();
+                    input = vec![token];
                 }
 
                 generation_seconds = started_at.elapsed().as_secs_f64();
@@ -224,13 +216,6 @@ impl Qwen2Generator {
             },
         };
 
-        tracing::info!(
-            ?stop_reason,
-            input_tokens = usage.input_tokens,
-            output_tokens = usage.output_tokens,
-            "Qwen completion finished"
-        );
-
         let text = result.map_err(|error| {
             nim_error::Diagnostic::message(format!(
                 "Qwen generation failed (stop reason: {stop_reason:?}, input tokens: {}, output tokens: {}): {error}",
@@ -238,12 +223,19 @@ impl Qwen2Generator {
             ))
         })?;
 
-        let body = nim_chat::format::chatml::parse_agent_message(&mut Parser::from_src(&text)).map_err(|error| {
+        let body = nim_chat::format::chatml::parse_agent_message(&mut Parser::from_src(&text)).map_err(|_| {
             nim_error::Diagnostic::message(format!(
-                "Qwen response parsing failed (stop reason: {stop_reason:?}, input tokens: {}, output tokens: {}): {error}",
+                "Qwen response parsing failed (stop reason: {stop_reason:?}, input tokens: {}, output tokens: {})",
                 usage.input_tokens, usage.output_tokens
             ))
         })?;
+
+        tracing::info!(
+            ?stop_reason,
+            input_tokens = usage.input_tokens,
+            output_tokens = usage.output_tokens,
+            "Qwen completion finished"
+        );
 
         Ok(Response {
             meta: Default::default(),
@@ -267,7 +259,18 @@ impl Complete for Qwen2Generator {
                 return Err(nim_error::Diagnostic::message("Qwen completion supports one beam"));
             }
 
-            self.one(model, chat, None)
+            let generator = self.clone();
+            let model = model.clone();
+            let cancellation = crate::qwen::Cancellation::default();
+            let cancelled = cancellation.flag.clone();
+
+            let result = tokio::task::spawn_blocking(move || {
+                generator.one(&model, chat, None, &|| cancelled.load(std::sync::atomic::Ordering::Relaxed))
+            })
+            .await
+            .map_err(nim_error::Diagnostic::message)?;
+            drop(cancellation);
+            result
         })
     }
 }
@@ -275,8 +278,10 @@ impl Complete for Qwen2Generator {
 impl nim_ai::StreamComplete for Qwen2Generator {
     fn stream_complete(self: std::sync::Arc<Self>, model: Model, chat: Chat) -> nim_ai::CompletionStream {
         let (sender, receiver) = tokio::sync::mpsc::channel(16);
+        let errors = sender.clone();
 
-        tokio::task::spawn_blocking(move || {
+        let worker = tokio::task::spawn_blocking(move || {
+            let cancellation = sender.clone();
             let mut last = Instant::now() - std::time::Duration::from_millis(20);
             let mut sequence = 0;
             let mut previous = Vec::new();
@@ -313,7 +318,7 @@ impl nim_ai::StreamComplete for Qwen2Generator {
                     return Err(nim_error::Diagnostic::message("completion supports one beam"));
                 }
 
-                self.one(&model, chat, Some(&mut emit))
+                self.one(&model, chat, Some(&mut emit), &|| cancellation.is_closed())
             });
 
             drop(emit);
@@ -335,6 +340,14 @@ impl nim_ai::StreamComplete for Qwen2Generator {
             });
 
             let _ = sender.blocking_send(event);
+        });
+
+        tokio::spawn(async move {
+            if worker.await.is_err() {
+                let _ = errors
+                    .send(Err(nim_error::Diagnostic::message("Qwen completion worker failed")))
+                    .await;
+            }
         });
 
         Box::pin(futures_util::stream::unfold(receiver, |mut receiver| async move {

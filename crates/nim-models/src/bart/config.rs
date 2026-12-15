@@ -1,5 +1,17 @@
 use std::collections::HashMap;
 
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Activation {
+    Gelu,
+    #[serde(alias = "gelu_new")]
+    NewGelu,
+    GeluPytorchTanh,
+    Relu,
+    Silu,
+    Swish,
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct BartConfig {
     pub vocab_size: usize,
@@ -10,7 +22,7 @@ pub struct BartConfig {
     pub decoder_attention_heads: usize,
     pub encoder_ffn_dim: usize,
     pub decoder_ffn_dim: usize,
-    pub activation_function: candle_nn::Activation,
+    pub activation_function: Activation,
     pub max_position_embeddings: usize,
     pub eos_token_id: u32,
     pub decoder_start_token_id: u32,
@@ -115,7 +127,7 @@ impl Default for BartConfig {
             decoder_attention_heads: 16,
             encoder_ffn_dim: 4_096,
             decoder_ffn_dim: 4_096,
-            activation_function: candle_nn::Activation::Gelu,
+            activation_function: Activation::Gelu,
             max_position_embeddings: 1_024,
             eos_token_id: 2,
             decoder_start_token_id: 2,

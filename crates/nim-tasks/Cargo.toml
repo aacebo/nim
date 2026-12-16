@@ -1,0 +1,23 @@
+[package]
+name = "nim-tasks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+readme.workspace = true
+authors.workspace = true
+categories.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+nim-error.workspace = true
+
+tracing = { workspace = true }
+tokio = { workspace = true, features = ["rt", "sync"] }
+tokio-stream = { workspace = true, features = ["sync"] }
+futures-util = { workspace = true }
+
+arc-swap = { version = "1.9" }
+sysinfo = { version = "0.40", features = ["gpu"] }

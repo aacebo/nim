@@ -33,6 +33,7 @@ url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["v7", "serde"] }
 tokio = { version = "1" }
 tokio-util = { version = "0.7" }
+tokio-stream = { version = "0.1" }
 tracing = { version = "0.1" }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 reqwest = { version = "0.13" }
@@ -56,3 +57,4 @@ nim-store = { path = "crates/nim-store", version = "0.0.0" }
 nim-signals = { path = "crates/nim-signals", version = "0.0.0" }
 nim-search = { path = "crates/nim-search", version = "0.0.0" }
 nim-mcp = { path = "crates/nim-mcp", version = "0.0.0" }
+nim-tasks = { path = "crates/nim-tasks", version = "0.0.0" }

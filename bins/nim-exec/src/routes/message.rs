@@ -571,12 +571,27 @@ async fn process_response(
     ];
 
     if mermaid {
-        instructions.push(
-            "For Mermaid charts, use the documented syntax. XY example:\n```mermaid\nxychart-beta\n    title \"Example\"\n    x-axis [\"A\", \"B\"]\n    y-axis \"Value\" 0 --> 10\n    line [2, 5]\n```\nPie example:\n```mermaid\npie title Example\n    \"A\" : 2\n    \"B\" : 5\n```\nUse actual data when available; identify illustrative values.".into(),
-        );
+        instructions.extend(vec![
+            "For Mermaid charts, use the documented syntax.".into(),
+            "XY example:".into(),
+            "```mermaid".into(),
+            "xychart-beta".into(),
+            "    title \"Example\"".into(),
+            "    x-axis [\"A\", \"B\"]".into(),
+            "    y-axis \"Value\" 0 --> 10".into(),
+            "    line [2, 5]".into(),
+            "```".into(),
+            "Pie example:".into(),
+            "```mermaid".into(),
+            "pie title Example".into(),
+            "    \"A\" : 2".into(),
+            "    \"B\" : 5".into(),
+            "```".into(),
+            "Use actual data when available; identify illustrative values.".into(),
+        ]);
     }
 
-    let model_id: nim::ai::ModelId = "Qwen/Qwen3-8B-GGUF".parse()?;
+    let model_id: nim::ai::ModelId = "Qwen/Qwen3-4B-GGUF".parse()?;
     let context = ctx.runtime().context()?.load(&model_id).await?.into_chat(task.id, message.id);
     let mut parts = Vec::new();
     let mut tool_history = Vec::new();

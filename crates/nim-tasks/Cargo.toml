@@ -15,9 +15,11 @@ workspace = true
 nim-error.workspace = true
 
 tracing = { workspace = true }
-tokio = { workspace = true, features = ["rt", "sync"] }
+tokio = { workspace = true, features = ["rt", "sync", "signal"] }
+tokio-util = { workspace = true, features = ["rt"] }
 tokio-stream = { workspace = true, features = ["sync"] }
 futures-util = { workspace = true }
+serde = { workspace = true }
 
 arc-swap = { version = "1.9" }
 sysinfo = { version = "0.40", features = ["gpu"] }

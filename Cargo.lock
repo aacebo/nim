@@ -3197,9 +3197,11 @@ dependencies = [
  "arc-swap",
  "futures-util",
  "nim-error",
+ "serde",
  "sysinfo 0.40.5",
  "tokio",
  "tokio-stream",
+ "tokio-util",
  "tracing",
 ]
 
@@ -5642,6 +5644,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "libc",
  "pin-project-lite",
  "tokio",
